@@ -1,8 +1,8 @@
 # 会话交接｜2026-11-29
 
-**当前正式版：WebGPU 共享演员骨缓冲，修复 PMX／PMD 与贴图兼容。** [正式站](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [`1e82e9d` 固定部署](https://56d6dd0b.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md)。
+**当前正式版：受限 IK 短弧、后相位 Type 0 跟骨和 Worker 按序求值。** [正式站](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [`81f38fd` 固定部署](https://764fbb28.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md)。
 
-**本轮已验：**海站首放、再放骨矩阵写入 **21→1**；同一原衣两种比例双眼本体和描边逐像素一致，原衣托衣、切回原 MMD、同一实例续播通过。成品从背包放下含转义贴图的夹具，离场释放共享 GPU 缓冲。1,208 项舞台、57 项工具测试及 [loader Node 22／24 CI](https://github.com/znzsofficial/three-mmd-loader/actions/runs/46252962348)通过。[GPU 对照](./performance/quest-harbour-2026-11-28.md#表面与描边共享骨矩阵缓冲) · [模型兼容](./performance/model-feature-coverage.md#pmx-赋予pmd-顶点禁边和贴图路径)。未测帧时收益与 Quest 实戴。
+**本轮已验：**铰链从约 `3.1 rad` 突转修为 `0.04 rad` 短弧；Type 0 跟骨体在移动当步推动动态体，演员移位缩放后实际手柄接触通过；Worker 在 transfer／SAB 拥塞下均保留七步。成品原衣屏幕播舞、暂停和模拟 XR 双眼通过。1,209 项舞台＋57 项工具、506 个旧 URL 和主域 43 项资源通过。[模型对照](./performance/model-feature-coverage.md#受限-ik-与后相位跟骨碰撞) · [Worker 回放](./performance/bullet-step-profile.md#bullet-worker-与舞台交互)。未测帧时与 Quest 实戴。
 
 ## 正式站能做什么
 
@@ -20,7 +20,7 @@
 
 ## 下次从哪里接
 
-**三项兼容修复：**JS 受限铰链跨 `±π`、后相位 Type 0 同一步接触、Worker 按序求值，已进入舞台候选。复编的原生 IK 同夹具也通过，待有可锁定的正式 WASM 制品；舞台实时手部物理继续同步。[PMX 验收](./performance/model-feature-coverage.md#受限-ik-与后相位跟骨碰撞) · [Worker 验收](./performance/bullet-step-profile.md#bullet-worker-与舞台交互)。
+**原生 IK 与 Worker 接入边界：**复编的原生铰链修复通过同一生成夹具，原衣普通舞段 48 帧与随包版逐值相同。正式站仍锁随 0.9.1 发布的 WASM；舞台实时手部物理仍同步，Worker 协议需先补独立物理增量、逐步碰撞槽和同一步的接触回包，再验等价。[原生候选](./three-mmd-loader-maintenance.md#仓库与依赖) · [Worker 回放](./performance/bullet-step-profile.md#bullet-worker-与舞台交互)。
 
 - **画面兼容：**[逐顶点线宽与透明投影](./performance/model-feature-coverage.md#逐顶点线宽和纹样投影)已验最终双眼、WebGL2 和专用自阴影；本机抽样未找到作者使用模式 3 的原衣。原鞋的动态淡入、归零已复跑。
 - **继续性能：**海站原衣首放和再放的骨骼写入已从 21 次降到 1 次。恢复计时时再按同机位、原衣与画质量双眼提交后一秒内的最长停顿。舞台仍用同步 Bullet；Worker 已补迟到保护和失败回退，交互协议仍需逐步碰撞及同一步触觉回包。[冷首放](./performance/quest-harbour-2026-11-28.md#表面与描边共享骨矩阵缓冲) · [Worker 对照](./performance/bullet-step-profile.md#bullet-worker-与舞台交互) · [Quest 72 Hz](./performance/README.md#下一轮海站-72-hz)。

@@ -12,6 +12,7 @@
 
 - **跨 `±π` 的单轴限位。** 同一生成 PMX/VMD 从 `3.12` 转到 `3.16 rad`，限位 `[0.01, 3.5]`、单步上限 `0.2 rad`。旧 JS／随包 WASM 实际转动约 `−3.08 / −3.11 rad`；[loader JS](https://github.com/znzsofficial/three-mmd-loader/commit/8a9b0ed) 与[原生候选](https://github.com/znzsofficial/mmd-anim/commit/a401dc4) 都走 `+0.04 rad`，单位长末端误差均小于 `3e-6`。反向、负半轴、整周和有限端点均作对照；倒回起点复现同样结果。[中立和偏轴膝链](https://github.com/znzsofficial/three-mmd-loader/commit/3259f1b)保留原求解，舞台交叠链继续使用原有全姿势摘要。正式补丁只含 JS 修复；原生候选用 Rust 1.88.0、锁文件及 wasm-bindgen 0.2.122 本地复编，未进入发布物。
 - **后相位 Type 0。** 同一 PMX 的 `0x1000` 骨随动作上移 `1.2`，旧跟骨体中心留在 `0.45`、无接触；[新输入](https://github.com/znzsofficial/three-mmd-loader/commit/5b56d2c)让中心到 `1.65`，同一步出现负距离接触并推开独立动态体。普通相位控制和无关的 Type 1／2 输出不变。classic／模块 Worker 的随包 Bullet 都通过首次播种、正常步进、定格及 seek 重种。舞台另从实际运行时验证：角色平移、转向并缩放到 `0.55×` 后，腰的 Type 0 随动作移动，手柄从外部进入衣片时报告接触，停放的另一侧为零。
+- **原生与原衣控制。** 官方 Windows mmd-anim 0.5.7 的 Bullet 烘焙中，移动 Type 0 的普通相位与后相位样本帧 1 动态体位置相同（Y `3.04917`），停放跟骨体的控制为 `1.79194`。这确认 native 分相入口已提供该夹具的当前 FK；loader 的输入修复随现有 Bullet 上线。另用一件 505 骨原衣：复编 IK 与随包 WASM 的 48 帧骨矩阵逐值相同；正式成品通过背包放置、开物理播舞、定格及模拟 XR 双眼绘制。屏幕实际抽取 129 帧，6 个膝肘骨的最大相邻转角 `0.024 rad`。原衣是普通舞段对照，跨界反例使用生成夹具。未测帧时与真机。
 
 ## 实模上场与缩放
 
