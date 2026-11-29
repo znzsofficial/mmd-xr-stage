@@ -1,8 +1,8 @@
 # 会话交接｜2026-11-29
 
-**当前正式版：可撕丝袜支持近抓与四款面料。** [正式站](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [`14873f6` 固定部署](https://af87e96d.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md)。
+**当前正式版：loader 0.9.1，使用上游材质形态、骨架同步和 Bullet。** [正式站](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [`e259605` 固定部署](https://a9fcdc22.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md)。
 
-**本轮已验：**桌面 WebGL 鼠标和模拟 WebGPU XR 的近处握持、徒手捏合、射线扳机和四款换穿；[全量 CI](https://github.com/znzsofficial/mmd-xr-stage/actions/runs/46216934081) 通过，主域入口与固定部署一致。[操作](./gameplay/actor-tools.md) · [原衣双眼对照](./performance/actor-tools-regression.md#外置丝袜的裂口与覆盖)。本版暂无实戴反馈。
+**本轮已验：**同一原衣实模在 WebGL 与模拟 WebGPU XR 的材质、描边和衣柜叠乘；新版 Bullet 的 336 帧接触对照；旧标签页跨版放置和行走；1,201 项舞台测试、56 项工具测试及主域资源核对通过。[实绘证据](./performance/model-feature-coverage.md#091-上游材质形态) · [Bullet 对照](./performance/bullet-step-profile.md#第二轮看舞时两只手柄都离开演员)。本版暂无 Quest 实戴数据。
 
 ## 正式站能做什么
 
@@ -22,7 +22,6 @@
 
 - **如果回访丝袜：**在同一原衣演员上只拉一侧，确认真机握持／捏合后有「抓住左袜／右袜」、拉开松手才形成破口。看不清 GPU 活动衣片的遮挡时仍拒绝抓取并说明原因；可关角色物理后重新点「开始撕扯」。
 - **如果继续性能：**同一海站长椅、原衣与画质，比较冷首放从确认到双眼提交后一秒内的最长停顿，另确认收回再放仍顺畅。上屏后的驱动等待与已上线的逐帧贴图上传分开看。[桌面对照与暂缓项](./performance/README.md#晚间收尾) · [Quest 72 Hz 按需回访](./performance/README.md#下一轮海站-72-hz)。
-- **依赖升级：**[Bullet #73](./three-mmd-loader-upstream.md#已合并bullet-空接触流形) 已在 `mmd-anim/develop`；等 loader 稳定包实际包含更新后的 Bullet WASM。材质 #51 单独跟踪，等正式包并通过原衣双后端回归，再移除重叠补丁。
 
 ## 场景与复现入口
 
@@ -42,9 +41,9 @@ WebGPU 大骨架容量是独立的兼容性问题，本轮不排。玩法候选�
 
 ## Loader 和上游 PR
 
-正式站使用官方 `three-mmd-loader 0.9.0`＋自有 fork `main@303bb7c` 的生成补丁，匹配 mmd-anim 0.5.5 和 Three r187；官方开发依赖仍锁 r184。[三方版本与特性归属](./three-mmd-loader-maintenance.md) · [精确来源与制品摘要](../loader-source.json) · [旧版排障归档](./three-mmd-loader-history.md)
+正式站使用官方 `three-mmd-loader 0.9.1`＋自有 fork `main@3c2f5ff` 的生成补丁，匹配 mmd-anim 0.5.7 和 Three r187；官方开发依赖仍锁 r184。[三方版本与特性归属](./three-mmd-loader-maintenance.md) · [精确来源与制品摘要](../loader-source.json) · [旧版排障归档](./three-mmd-loader-history.md)
 
-截至 2026-11-29，[#48 共享骨架 CPU 去重](https://github.com/yohawing/three-mmd-loader/pull/48) 已合入官方 `develop`（`708cc69`）；材质形态后续跟 [#51](https://github.com/yohawing/three-mmd-loader/pull/51)，它覆盖了 [#49](https://github.com/yohawing/three-mmd-loader/pull/49) 的透明度范围，尚未合并。官方 npm 仍是 `0.9.0`；舞台保留现有补丁，新包通过原衣实模回归后再清理重叠差异。[上游状态与验收](./three-mmd-loader-upstream.md)
+上游 [#48、#51 和 #73](./three-mmd-loader-upstream.md) 已随 0.9.1 接入并替换重叠的 fork 实现。保留独立 UV、求值器热切换、刚体中心读取和 GPU 形态缓存。WebGPU 换图复用上游的颜色与透明度节点。
 
 ## 未排期事项
 

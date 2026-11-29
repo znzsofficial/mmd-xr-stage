@@ -6,7 +6,7 @@
 
 | 截至 2026-11-29 | 使用的版本 | 去哪里核对 |
 |---|---|---|
-| 本项目 | loader 0.9.1 + fork `3c2f5ff`，Three r187 | [发布记录](./release-history.md) · [源码锁定清单](../loader-source.json)：349 个 loader `dist/` 文件 |
+| 本项目正式站 | loader 0.9.1 + fork `3c2f5ff`，Three r187 | [发布记录](./release-history.md) · [源码锁定清单](../loader-source.json)：349 个 loader `dist/` 文件 |
 | 我们的 fork | [`main@3c2f5ff`](https://github.com/znzsofficial/three-mmd-loader/commit/3c2f5ff) | 沿用官方材质形态与骨架同步；保留独立的舞台扩展。使用 npm 和 `package-lock.json` |
 | 官方 | [`v0.9.1@6d53bd1`](https://github.com/yohawing/three-mmd-loader/releases/tag/v0.9.1)，mmd-anim 0.5.7 | 开发依赖锁定 Three r184；舞台继续使用 r187 |
 
