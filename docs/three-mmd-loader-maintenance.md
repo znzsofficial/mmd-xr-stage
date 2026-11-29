@@ -6,11 +6,13 @@
 
 | 截至 2026-11-29 | 使用的版本 | 去哪里核对 |
 |---|---|---|
-| 正式站与当前检出 | 舞台 [`1e82e9d`](https://56d6dd0b.mmd-xr-stage.pages.dev)，loader 0.9.1 + fork `7f9afb7`，Three r187 | [发布记录](./release-history.md) · [源码锁定清单](../loader-source.json)：355 个 loader `dist/` 文件 |
-| 我们的 fork | [`main@7f9afb7`](https://github.com/znzsofficial/three-mmd-loader/commit/7f9afb7) | 添加按模型共享骨缓冲、PMX／PMD 原稿兼容、稳定阴影与 Worker 失败恢复。使用 npm 和 `package-lock.json` |
+| 舞台锁定版本 | loader 0.9.1 + fork `5b56d2c`，Three r187 | [发布记录](./release-history.md) · [源码锁定清单](../loader-source.json)：355 个 loader `dist/` 文件 |
+| 我们的 fork | [`main@5b56d2c`](https://github.com/znzsofficial/three-mmd-loader/commit/5b56d2c) | 共享骨缓冲、PMX／PMD 与阴影兼容，含 Type 0 跟骨、IK 单轴限位和 Worker 调度。使用 npm 和 `package-lock.json` |
 | 官方 | [`v0.9.1@6d53bd1`](https://github.com/yohawing/three-mmd-loader/releases/tag/v0.9.1)，mmd-anim 0.5.7 | 开发依赖锁定 Three r184；舞台继续使用 r187 |
 
 官方 tag 和 fork 都锁定 `mmd-anim@ea8153c`（0.5.7）。核心 WASM 与 `public/mmd/0.9.1/` 的 Bullet JS／WASM 来自完整性已核对的官方 npm 包。[Bullet #73](./three-mmd-loader-upstream.md#已合并bullet-空接触流形) 随包发布；两份 Bullet WASM 与此前复编回归候选逐字节一致。旧 Bullet 路径与解析 WASM 的哈希路径继续供已打开的标签页使用。
+
+[mmd-anim 的 IK 候选 `a401dc4`](https://github.com/znzsofficial/mmd-anim/commit/a401dc4)已复编并通过同一 PMX/VMD 回放。现行导出保持正式 0.9.1 的核心 WASM 与 Bullet 字节，不把本机候选混入发布物。
 
 上一版 `07742ab` 带 fork `55f30b5`；后续 `cd851d4` 修正 lint。按导出规范化换行后，当时只有 `subtexture-shadow.d.ts` 的类型导入有差异，[Node 22／24 CI](https://github.com/znzsofficial/three-mmd-loader/actions/runs/46249334218)通过。
 
@@ -23,7 +25,7 @@
 | 骨架和物理求值 | 官方在渲染同步中对每个共享骨架只更新一次。fork 优化 CCD 活跃骨链；`readRigidBodyCenters` 供失追后恢复，`createDetachedRuntime` / `exchangeRuntime` 用于开关物理时保留演员和动作。JS 位移赋予与 native 取相同绑定增量，保留原衣和动作帧。 |
 | WebGPU SDEF | fork 在 `positionNode` 前完成 SDEF，本体、边线和阴影共用变形；保留用来做表面查询的原始属性。普通模型沿用 Three 蒙皮。[实绘对照](./performance/model-feature-coverage.md#webgpu-xr-的-sdef) |
 | 材质、UV 与加载 | 官方求值材质形态。fork 让 PMX 模式 3 从已求值的附加 UV 取 RGBA，并为作者开边且会显现的材质保留描边。原 MMD 线宽读取作者的顶点倍率；WebGPU 换图只换底图。[纹样和描边实绘](./performance/model-feature-coverage.md#subtexture-与动态描边) |
-| Worker 求值 | fork 拒绝取消或旧代的回写，归还传输缓冲；启动失败可释放占用，回退恢复原绑定姿势。舞台的实时 Bullet 交互仍同步。[回放验证](./performance/bullet-step-profile.md#bullet-worker-与舞台交互) |
+| Worker 求值 | 无物理的相邻待处理预览可合并，精确帧及有状态的物理输入按序。取消或旧代的结果不回写，故障可从原绑定姿势回到同步求值。舞台的实时 Bullet 交互仍同步。[回放验证](./performance/bullet-step-profile.md#bullet-worker-与舞台交互) |
 | 帧时与诊断 | fork 提供可选的调试快照开关、矩阵传播合并及分段计时；舞台按需采样，不写入私有文件名。见[物理切换](./performance/physics-toggle.md)与[运行时测量](./performance/xr-runtime-performance.md)。 |
 | 玩家功能 | 背包、GLB/glTF 物件、衣柜、持物、GPU 裙摆与跨后端续场由舞台实现。它们不随官方 loader 单独发版。 |
 

@@ -1,6 +1,6 @@
 // Generated in memory only. One skirt panel skinned to an animated waist and
 // a solver-owned hem; a translation-limited joint attaches them in Bullet.
-export function clothSmokeFixture(actorHand=false) {
+export function clothSmokeFixture(actorHand=false, lateWaist=false) {
   const encoder = new TextEncoder();
   let bytes = [];
   const u8 = v => bytes.push(v & 255);
@@ -20,7 +20,7 @@ export function clothSmokeFixture(actorHand=false) {
   bytes.push(255,255,0,1,0); str(''); i32(6);
   i32(actorHand?5:2);
   for(const [name,y,parent] of [['waist',1,-1],['hem',.65,0]]) {
-    str(name);str(name);vec(0,y,0);u8(parent);i32(0);u16(0x1e);vec(0,-.35,0);
+    str(name);str(name);vec(0,y,0);u8(parent);i32(0);u16(lateWaist && parent < 0 ? 0x101e : 0x001e);vec(0,-.35,0);
   }
   if(actorHand)for(const [name,x,z,parent] of [['RightHand',0,-.10,-1],['RightIndex1',-.055,.08,2],['RightLittle1',.055,.08,2]]){
     str(name);str(name);vec(x,.24,z);u8(parent);i32(0);u16(0x1e);vec(0,0,.05);

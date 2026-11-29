@@ -54,9 +54,9 @@
 
 ### 有复现，适合先开兼容问题
 
-- **受限 IK 跨 `±π`。** 生成夹具里 JS 和 WASM 都可超过作者步幅，takahirox 的角连续性实现可作对照。用同一夹具向 loader／mmd-anim 报告，先确定两端应同样到达的结果，再分别修各自的求解入口。
-- **Type 0 刚体与后相位骨。** `0x1000` 的跟骨刚体在生成夹具中没有随骨移动到当步位置。适合向 mmd-anim 先报复现；需要确认读哪一帧的后相位姿势，并验暂停、seek 重种和实际接触。
-- **Worker 调度。** 单在途、合并预览和超时重建值得参考。现有回放证实 SAB 的普通请求可越过精确请求；简单改优先级会改变外部物理步进序列。先定义可覆盖的预览与必须按序的物理输入，以及同一步的接触回包。[队列对照](./performance/bullet-step-profile.md#bullet-worker-与舞台交互)
+- **受限 IK 跨 `±π`。** [takahirox 的单轴角连续性夹具](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/tests/ik.test.ts#L65-L77)作对照。已分别修 [loader JS](https://github.com/znzsofficial/three-mmd-loader/commit/8a9b0ed) 和 [mmd-anim](https://github.com/znzsofficial/mmd-anim/commit/a401dc4)；可独立提交，附同一 VMD 铰链的步幅、末端与停点。[两端生成夹具](./performance/model-feature-coverage.md#受限-ik-与后相位跟骨碰撞)
+- **Type 0 刚体与后相位骨。** 根因是 loader 给 Bullet 的预相位输入用绑定姿势替换了 `0x1000` 骨；[loader 修复](https://github.com/znzsofficial/three-mmd-loader/commit/5b56d2c)只为跟骨体提供当前动画的独立输入，用同一步动态体位移与碰撞验收。原生 mmd-anim 的分相入口已经传入该夹具的 FK，补回归即可；舞台手柄的坐标适配留游戏。
+- **Worker 调度。** [fork `00aa405`](https://github.com/znzsofficial/three-mmd-loader/commit/00aa405)统一了 transfer 和 SAB 的预览、精确帧与物理 tick 顺序，拥塞不静默少算一次物理。适合单提 Worker，请求队列与 XR 接触协议分开。[队列与回退对照](./performance/bullet-step-profile.md#bullet-worker-与舞台交互)
 
 现有实现已覆盖 PMX 骨／组合／材质／UV 形态、Type 2 回写和固定物理子步。额外阻尼、相连刚体互撞与默认预热会改变作者物理轨迹，采用前需各自对照。takahirox 的普通光照与贴图公式差异也留待同原衣、固定灯光比较。
 

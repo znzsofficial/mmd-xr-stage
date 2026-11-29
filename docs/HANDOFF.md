@@ -20,6 +20,8 @@
 
 ## 下次从哪里接
 
+**三项兼容修复：**JS 受限铰链跨 `±π`、后相位 Type 0 同一步接触、Worker 按序求值，已进入舞台候选。复编的原生 IK 同夹具也通过，待有可锁定的正式 WASM 制品；舞台实时手部物理继续同步。[PMX 验收](./performance/model-feature-coverage.md#受限-ik-与后相位跟骨碰撞) · [Worker 验收](./performance/bullet-step-profile.md#bullet-worker-与舞台交互)。
+
 - **画面兼容：**[逐顶点线宽与透明投影](./performance/model-feature-coverage.md#逐顶点线宽和纹样投影)已验最终双眼、WebGL2 和专用自阴影；本机抽样未找到作者使用模式 3 的原衣。原鞋的动态淡入、归零已复跑。
 - **继续性能：**海站原衣首放和再放的骨骼写入已从 21 次降到 1 次。恢复计时时再按同机位、原衣与画质量双眼提交后一秒内的最长停顿。舞台仍用同步 Bullet；Worker 已补迟到保护和失败回退，交互协议仍需逐步碰撞及同一步触觉回包。[冷首放](./performance/quest-harbour-2026-11-28.md#表面与描边共享骨矩阵缓冲) · [Worker 对照](./performance/bullet-step-profile.md#bullet-worker-与舞台交互) · [Quest 72 Hz](./performance/README.md#下一轮海站-72-hz)。
 - **如果回访丝袜：**在同一原衣演员上只拉一侧，确认真机握持／捏合后有「抓住左袜／右袜」、拉开松手才形成破口。看不清 GPU 活动衣片的遮挡时仍拒绝抓取并说明原因；可关角色物理后重新点「开始撕扯」。
@@ -42,7 +44,7 @@
 
 ## Loader 和上游 PR
 
-正式站和当前检出使用官方 `three-mmd-loader 0.9.1`＋自有 fork `main@7f9afb7` 的生成补丁，匹配 mmd-anim 0.5.7 和 Three r187；loader 开发依赖仍锁 r184。[三方版本与特性归属](./three-mmd-loader-maintenance.md) · [精确来源与制品摘要](../loader-source.json) · [旧版排障归档](./three-mmd-loader-history.md)
+舞台使用官方 `three-mmd-loader 0.9.1`＋[自有 fork](./three-mmd-loader-maintenance.md) 的生成补丁，匹配 mmd-anim 0.5.7 和 Three r187；loader 开发依赖仍锁 r184。[精确来源与制品摘要](../loader-source.json) · [旧版排障归档](./three-mmd-loader-history.md)
 
 上游 [#48、#51 和 #73](./three-mmd-loader-upstream.md) 已随 0.9.1 接入并替换重叠的 fork 实现。保留独立 UV、求值器热切换、刚体中心读取和 GPU 形态缓存。WebGPU 换图复用上游的颜色与透明度节点。
 

@@ -2,12 +2,12 @@
   "version": "0.9.1",
   "upstreamTag": "6d53bd114bb7f8f733b1b2aff6d6e12d84cbbb6b",
   "upstreamMain": "6d53bd114bb7f8f733b1b2aff6d6e12d84cbbb6b",
-  "forkCommit": "7f9afb7599d12b0d1e0ef32a0dfd2288a32c59eb",
+  "forkCommit": "5b56d2c37f6802586615cabb24e0585dbaba7248",
   "registryIntegrity": "sha512-tET35y2eWuUDhEmWr1EPIEUtfyd4jyxEXbPnBEj4QJp0Rj2rtnklgFBK3YqqIEuJAd26Htj6BB6i+xU85wwXCw==",
   "apiSha256": "745516abe905ffe5190d395597f81fd16d5989ce7ee04e68984eaf6432785c85",
   "dist": {
     "files": 355,
-    "sha256": "f77aba20bd6923960dc73504f3f3f3e64e50abb298d580dfadeebf14a2fefcbc"
+    "sha256": "db0003a54aba073fedb7882d1e6864788f75d378346fba2f5983c94b004be6cf"
   },
-  "patchSha256": "dd4bcb8ac64dd3a3cdcd5f9e0656d4303774efa3b740f4402d5a72634fb231ab"
+  "patchSha256": "0bdd005472593d8033e964328eb3c931cc194966a9725fee35d55b49e0b9b69c"
 }

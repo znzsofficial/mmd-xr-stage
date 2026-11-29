@@ -89,10 +89,10 @@ index 36336a6..c37a079 100644
 +export declare function createMmdAnimBulletPhysicsBackend(module: MmdAnimBulletModule, options?: BulletStepOptions): MmdAnimBulletPhysicsBackend;
 +export {};
 diff --git a/dist/physics/mmdAnimBullet.js b/dist/physics/mmdAnimBullet.js
-index ca36aed..fde16bb 100644
+index ca36aed..c667a09 100644
 --- a/dist/physics/mmdAnimBullet.js
 +++ b/dist/physics/mmdAnimBullet.js
-@@ -64,6 +64,8 @@ class MmdAnimBulletPhysicsBackendImpl {
+@@ -64,31 +64,42 @@ class MmdAnimBulletPhysicsBackendImpl {
      step(context) {
          if (this.disposedState)
              return { simulated: false, diagnostics: this.diagnostics() };
@@ -101,15 +101,25 @@ index ca36aed..fde16bb 100644
          if (!this.ensureModel(context)) {
              return { simulated: false, diagnostics: [{ level: "error", code: "PHYSICS_BACKEND_MODEL_UPLOAD_FAILED", message: "Failed to upload MMD model to mmd-anim Bullet." }] };
          }
-@@ -76,6 +78,7 @@ class MmdAnimBulletPhysicsBackendImpl {
+         const inputWorld = context.inputWorldMatricesColumnMajor;
++        const kinematicWorld = context.inputKinematicBoneWorldMatrices;
+         const toggles = context.bonePhysicsToggles;
+         const seedOnly = this.pendingReset || context.seeking === true;
+         if (inputWorld && !this.pendingReset && context.seeking !== true) {
+             // Dynamic-with-bone bodies are seeded on reset and remain solver-owned
+             // during forward steps. Reinjecting their animated pose teleports a
              // constrained hair chain and makes the tail explode after a few frames.
-             this.feedBodies(inputWorld, toggles, false, false);
+-            this.feedBodies(inputWorld, toggles, false, false);
++            this.feedBodies(inputWorld, kinematicWorld, toggles, false);
          }
 +        let nativeAt = 0;
          if (seedOnly) {
              this.module._mmd_anim_bullet_world_reset(this.world);
              if (inputWorld)
-@@ -85,10 +88,17 @@ class MmdAnimBulletPhysicsBackendImpl {
+-                this.feedBodies(inputWorld, undefined, true, true);
++                this.feedBodies(inputWorld, kinematicWorld, undefined, true);
+             // Reset/seek is a seed-only operation. Advancing Bullet here changes the
+             // animation pose at frame 0 before the first forward physics tick.
              this.module._mmd_anim_bullet_world_settle_to_current(this.world);
              this.pendingReset = false;
          }
@@ -129,7 +139,7 @@ index ca36aed..fde16bb 100644
          return { simulated: !seedOnly && updated > 0, updatedBoneCount: updated };
      }
      reset(_context) {
-@@ -115,10 +125,14 @@ class MmdAnimBulletPhysicsBackendImpl {
+@@ -115,10 +126,14 @@ class MmdAnimBulletPhysicsBackendImpl {
              : [];
      }
      debugContactCount() {
@@ -145,7 +155,7 @@ index ca36aed..fde16bb 100644
              return 0;
          this.module.refreshMemoryViews?.();
          return this.module.HEAPU32?.[this.contactCountPointer >>> 2] ?? 0;
-@@ -136,24 +150,24 @@ class MmdAnimBulletPhysicsBackendImpl {
+@@ -136,24 +151,24 @@ class MmdAnimBulletPhysicsBackendImpl {
          return this.readContacts(firstRigidBodyIndex, firstRigidBodyIndex + rigidBodyCount);
      }
      readContacts(first, end) {
@@ -178,7 +188,7 @@ index ca36aed..fde16bb 100644
          const contacts = [];
          for (let index = 0; index < written; index += 1) {
              const base = (this.contactBufferPointer + index * CONTACT_POINT_BYTES) >>> 2;
-@@ -173,6 +187,22 @@ class MmdAnimBulletPhysicsBackendImpl {
+@@ -173,6 +188,22 @@ class MmdAnimBulletPhysicsBackendImpl {
          }
          return contacts;
      }
@@ -201,6 +211,72 @@ index ca36aed..fde16bb 100644
      ensureModel(context) {
          const bodies = context.rigidBodies;
          if (!bodies)
+@@ -286,7 +317,7 @@ class MmdAnimBulletPhysicsBackendImpl {
+         this.modelKey = undefined;
+         this.bodyCount = 0;
+     }
+-    feedBodies(input, toggles, includeDynamic, includeDynamicWithBone) {
++    feedBodies(input, kinematicWorld, toggles, seed) {
+         const heap = this.module.HEAPF32;
+         if (!heap)
+             return;
+@@ -296,16 +327,18 @@ class MmdAnimBulletPhysicsBackendImpl {
+             if (boneIndex < 0)
+                 continue;
+             const physicsEnabled = toggles === undefined || toggles[boneIndex] !== 0;
+-            const shouldFeed = mode === "static" ||
+-                !physicsEnabled ||
+-                (includeDynamicWithBone && mode === "dynamicWithBone") ||
+-                (includeDynamic && mode === "dynamic");
++            const shouldFeed = mode === "static" || !physicsEnabled ||
++                (seed && (mode === "dynamicWithBone" || mode === "dynamic"));
+             if (!shouldFeed)
+                 continue;
+             const bodyFromBone = this.bodyFromBone[i];
+             if (!bodyFromBone)
+                 continue;
+-            this.scratchBone.fromArray(input, boneIndex * 16);
++            const target = mode === "static" ? kinematicWorld?.[boneIndex] : undefined;
++            if (target)
++                this.scratchBone.fromArray(target);
++            else
++                this.scratchBone.fromArray(input, boneIndex * 16);
+             this.scratchBody.multiplyMatrices(this.scratchBone, bodyFromBone);
+             this.scratchBody.decompose(this.scratchTranslation, this.scratchRotation, this.scratchScale);
+             this.scratchPosition[0] = this.scratchTranslation.x;
+diff --git a/dist/physics/stepContext.d.ts b/dist/physics/stepContext.d.ts
+index 01a024a..6d775d2 100644
+--- a/dist/physics/stepContext.d.ts
++++ b/dist/physics/stepContext.d.ts
+@@ -12,6 +12,10 @@ export interface MmdPhysicsStepContext {
+     readonly inputTranslations?: MmdPhysicsNumericBuffer;
+     readonly inputRotations?: MmdPhysicsNumericBuffer;
+     readonly inputWorldMatricesColumnMajor?: MmdPhysicsNumericBuffer;
++    /** Matrix basis for appended colliders. Unspecified uses the caller's world space. */
++    readonly inputWorldMatrixSpace?: "model" | "world";
++    /** Optional pre-solver animation targets for Type 0 only, indexed by bone and in the same space as the base input. */
++    readonly inputKinematicBoneWorldMatrices?: readonly (MmdPhysicsNumericBuffer | undefined)[];
+     readonly output?: MmdPhysicsOutputBuffers;
+     readonly bonePhysicsToggles?: readonly boolean[] | Uint8Array;
+     readonly morphImpulses?: readonly MmdPhysicsMorphImpulse[];
+diff --git a/dist/physics/stepContext.js b/dist/physics/stepContext.js
+index efcfc72..521e914 100644
+--- a/dist/physics/stepContext.js
++++ b/dist/physics/stepContext.js
+@@ -52,6 +52,13 @@ export function validateMmdPhysicsStepContext(context, options = {}) {
+     validateStepContextBuffer(context.inputTranslations, boneCount * 3, diagnostics, "inputTranslations", requireConcreteBackendFields);
+     validateStepContextBuffer(context.inputRotations, boneCount * 4, diagnostics, "inputRotations", requireConcreteBackendFields);
+     validateStepContextBuffer(context.inputWorldMatricesColumnMajor, boneCount * 16, diagnostics, "inputWorldMatricesColumnMajor", requireConcreteBackendFields);
++    context.inputKinematicBoneWorldMatrices?.forEach((matrix, index) => {
++        if (!matrix)
++            return;
++        const path = `inputKinematicBoneWorldMatrices[${index}]`;
++        validateIntegerIndex(index, boneCount, diagnostics, path);
++        validateStepContextBuffer(matrix, 16, diagnostics, path, false);
++    });
+     validateStepContextBuffer(context.output?.translations, boneCount * 3, diagnostics, "output.translations", requireConcreteBackendFields);
+     validateStepContextBuffer(context.output?.rotations, boneCount * 4, diagnostics, "output.rotations", requireConcreteBackendFields);
+     validateStepContextBuffer(context.output?.worldMatricesColumnMajor, boneCount * 16, diagnostics, "output.worldMatricesColumnMajor", requireConcreteBackendFields);
 diff --git a/dist/runtime/append.d.ts b/dist/runtime/append.d.ts
 index 27208f6..ac7bfd4 100644
 --- a/dist/runtime/append.d.ts
@@ -314,7 +390,7 @@ index bc9e38c..78e148b 100644
      private readonly scratchVector3A;
      private readonly scratchQuaternionA;
 diff --git a/dist/runtime/core.js b/dist/runtime/core.js
-index 0802695..864207c 100644
+index 0802695..f9d9879 100644
 --- a/dist/runtime/core.js
 +++ b/dist/runtime/core.js
 @@ -17,6 +17,9 @@ import { ensureTuple3ScratchLength } from "./defaultPhysics.js";
@@ -345,7 +421,7 @@ index 0802695..864207c 100644
          this.frameRate = normalizeFrameRate(options.frameRate ?? 30);
          this.physicsMode = options.physics ?? "none";
          this.physicsBackend = options.physicsBackend;
-@@ -92,24 +97,30 @@ export class DefaultMmdRuntime {
+@@ -92,33 +97,43 @@ export class DefaultMmdRuntime {
          this.state = createFrameState(options.initialSeconds ?? 0, this.frameRate);
      }
      evaluate(seconds, options) {
@@ -358,12 +434,14 @@ index 0802695..864207c 100644
 +        const defer = this.coalescePhysicsWorldUpdates && options?.physics !== false &&
 +            this.externalPhysicsStepper.activeBackend !== undefined;
          writeFrameState(this.state, seconds, this.frameRate);
++        let poseSampled = false;
          if (this.mesh && (this.mmdAnimation || options?.morphOverrides || this.hadMorphOverrides)) {
              this.applyCurrentMmdAnimation(this.state.frame, options?.morphOverrides);
              this.ikEnableState.update(this.mmdAnimation?.propertyFrames, this.state.frame, this.mesh.skeleton.bones);
 -            this.captureDebugStage("vmdInterpolation");
 +            if (!defer)
 +                this.captureDebugStage("vmdInterpolation");
++            poseSampled = true;
          }
          this.hadMorphOverrides = (options?.morphOverrides?.indices.length ?? 0) > 0;
          this.applyCurrentAppendTransforms();
@@ -380,16 +458,27 @@ index 0802695..864207c 100644
          if (options?.physics === false) {
              if (!this.physicsDisabled) {
                  this.resetPhysicsState();
-@@ -118,7 +129,7 @@ export class DefaultMmdRuntime {
+             }
++            if (poseSampled)
++                this.externalPhysicsStepper.invalidateKinematicTargets();
+             this.physicsDisabled = true;
          }
          else {
              this.stepStatefulSpringPhysics();
 -            this.externalPhysicsStepper.step(this.mesh, this.state, previousSeconds, this.bonePhysicsToggles);
-+            this.externalPhysicsStepper.step(this.mesh, this.state, previousSeconds, this.bonePhysicsToggles, started, this.onPhysicsPoseWork);
++            this.externalPhysicsStepper.step(this.mesh, this.state, previousSeconds, this.bonePhysicsToggles, poseSampled, started, this.onPhysicsPoseWork);
              this.physicsDisabled = false;
          }
          this.mesh?.skeleton.update();
-@@ -216,7 +227,6 @@ export class DefaultMmdRuntime {
+@@ -152,6 +167,7 @@ export class DefaultMmdRuntime {
+     resetPose() {
+         this.restoreRestTransforms();
+         this.syncPreAppendTransformsToCurrentPose();
++        this.externalPhysicsStepper.invalidateKinematicTargets();
+     }
+     clearAnimation() {
+         this.mmdAnimation = undefined;
+@@ -216,7 +232,6 @@ export class DefaultMmdRuntime {
          this.cachedAppendTransformOrder = appendTransformOrder(mesh.skeleton.bones);
          prepareVector3ScratchArray(this.scratchAppendTranslations, boneCount);
          prepareQuaternionScratchArray(this.scratchAppendRotations, boneCount);
@@ -397,7 +486,7 @@ index 0802695..864207c 100644
          prepareQuaternionScratchArray(this.scratchReapplyAppendRotations, boneCount);
          preparePreAppendTransforms(mesh.skeleton.bones, this.preAppendTransforms);
          this.restTransforms = mesh.skeleton.bones.map((bone) => ({
-@@ -281,10 +291,10 @@ export class DefaultMmdRuntime {
+@@ -281,10 +296,10 @@ export class DefaultMmdRuntime {
              transform.quaternion.copy(bone.quaternion);
          }
      }
@@ -410,7 +499,7 @@ index 0802695..864207c 100644
              this.reapplyCurrentAppendTransformsForSources(sourceBoneIndices);
              return sourceBoneIndices;
          }
-@@ -293,7 +303,7 @@ export class DefaultMmdRuntime {
+@@ -293,7 +308,7 @@ export class DefaultMmdRuntime {
          for (const chain of chains) {
              this.scratchSingleIkChain[0] = chain;
              this.scratchSingleIkChain.length = 1;
@@ -419,7 +508,7 @@ index 0802695..864207c 100644
              for (const index of chainSourceBoneIndices) {
                  changedBoneIndices.add(index);
              }
-@@ -331,10 +341,10 @@ export class DefaultMmdRuntime {
+@@ -331,10 +346,10 @@ export class DefaultMmdRuntime {
          this.bonePhysicsToggles = bonePhysicsToggles;
      }
      applyCurrentAppendTransforms() {
@@ -432,7 +521,7 @@ index 0802695..864207c 100644
      }
      stepStatefulSpringPhysics() {
          const mesh = this.mesh;
-@@ -365,6 +375,10 @@ export class DefaultMmdRuntime {
+@@ -365,6 +380,10 @@ export class DefaultMmdRuntime {
      }
      captureDebugStage(stage) {
          const mesh = this.mesh;
@@ -443,11 +532,50 @@ index 0802695..864207c 100644
          if (!mesh) {
              clearDebugStage(this.debugStages[stage]);
              return;
+diff --git a/dist/runtime/defaultPhysics.d.ts b/dist/runtime/defaultPhysics.d.ts
+index 8f2ad97..53acf75 100644
+--- a/dist/runtime/defaultPhysics.d.ts
++++ b/dist/runtime/defaultPhysics.d.ts
+@@ -5,3 +5,4 @@ export declare function ensureTuple3ScratchLength(scratch: Array<[number, number
+ export declare function resetDirectUpdatedBoneIndices(target: MmdPhysicsStepBuffers["updatedBoneIndices"] | undefined): MmdPhysicsStepBuffers["updatedBoneIndices"] | undefined;
+ export declare function acquireDirectStepBuffersIfPossible(backend: MmdPhysicsBackend, data: RuntimeExternalPhysicsData, layout: MmdPhysicsStepBufferLayout): MmdPhysicsStepBuffers | undefined;
+ export declare function extractMmdWorldMatricesIntoFloat32(mesh: THREE.SkinnedMesh, matrices: Float32Array<ArrayBuffer>): Float32Array<ArrayBuffer>;
++export declare function writeMmdMatrixInto(matrix: THREE.Matrix4, matrices: Float32Array, base: number): void;
+diff --git a/dist/runtime/defaultPhysics.js b/dist/runtime/defaultPhysics.js
+index 74b8ee2..7b45e06 100644
+--- a/dist/runtime/defaultPhysics.js
++++ b/dist/runtime/defaultPhysics.js
+@@ -43,15 +43,16 @@ function hasDirectStepBufferCapacity(buffers, boneCount) {
+ }
+ export function extractMmdWorldMatricesIntoFloat32(mesh, matrices) {
+     for (let boneIndex = 0; boneIndex < mesh.skeleton.bones.length; boneIndex += 1) {
+-        const bone = mesh.skeleton.bones[boneIndex];
+-        const elements = bone.matrixWorld.elements;
+-        const base = boneIndex * 16;
+-        for (let column = 0; column < 4; column += 1) {
+-            for (let row = 0; row < 4; row += 1) {
+-                matrices[base + column * 4 + row] =
+-                    mmdMatrixAxisSigns[row] * elements[column * 4 + row] * mmdMatrixAxisSigns[column];
+-            }
+-        }
++        writeMmdMatrixInto(mesh.skeleton.bones[boneIndex].matrixWorld, matrices, boneIndex * 16);
+     }
+     return matrices;
+ }
++export function writeMmdMatrixInto(matrix, matrices, base) {
++    const elements = matrix.elements;
++    for (let column = 0; column < 4; column += 1) {
++        for (let row = 0; row < 4; row += 1) {
++            matrices[base + column * 4 + row] =
++                mmdMatrixAxisSigns[row] * elements[column * 4 + row] * mmdMatrixAxisSigns[column];
++        }
++    }
++}
 diff --git a/dist/runtime/externalPhysicsStepper.d.ts b/dist/runtime/externalPhysicsStepper.d.ts
-index 61aab27..4a51b31 100644
+index 61aab27..f1425c4 100644
 --- a/dist/runtime/externalPhysicsStepper.d.ts
 +++ b/dist/runtime/externalPhysicsStepper.d.ts
-@@ -1,6 +1,6 @@
+@@ -1,9 +1,10 @@
  import * as THREE from "three";
  import type { MmdPhysicsBackend } from "../physics/index.js";
 -import type { MmdFrameState, RuntimeExternalPhysicsData } from "./types.js";
@@ -455,30 +583,77 @@ index 61aab27..4a51b31 100644
  export declare class ExternalPhysicsStepper {
      private readonly physicsBackend;
      private externalPhysicsData;
-@@ -18,5 +18,6 @@ export declare class ExternalPhysicsStepper {
++    private kinematicTargets;
+     private previousEvaluateSeconds;
+     private readonly directBuffers;
+     private readonly scratchExternalPhysicsInput;
+@@ -18,5 +19,7 @@ export declare class ExternalPhysicsStepper {
      });
      bind(data: RuntimeExternalPhysicsData | undefined): void;
      markEvaluated(seconds: number | undefined): void;
 -    step(mesh: THREE.SkinnedMesh | undefined, state: MmdFrameState, previousSeconds: number, bonePhysicsToggles: Record<string, number>): boolean;
++    invalidateKinematicTargets(): void;
 +    get activeBackend(): MmdPhysicsBackend | undefined;
-+    step(mesh: THREE.SkinnedMesh | undefined, state: MmdFrameState, previousSeconds: number, bonePhysicsToggles: Record<string, number>, started?: number, onPoseWork?: MmdRuntimeOptions["onPhysicsPoseWork"]): boolean;
++    step(mesh: THREE.SkinnedMesh | undefined, state: MmdFrameState, previousSeconds: number, bonePhysicsToggles: Record<string, number>, poseSampled: boolean, started?: number, onPoseWork?: MmdRuntimeOptions["onPhysicsPoseWork"]): boolean;
  }
 diff --git a/dist/runtime/externalPhysicsStepper.js b/dist/runtime/externalPhysicsStepper.js
-index a010d1f..538af1c 100644
+index a010d1f..ad93bdb 100644
 --- a/dist/runtime/externalPhysicsStepper.js
 +++ b/dist/runtime/externalPhysicsStepper.js
-@@ -74,12 +74,17 @@ export class ExternalPhysicsStepper {
+@@ -1,11 +1,12 @@
+ import * as THREE from "three";
+ import { writeBonePhysicsToggleBuffer } from "../physics/legacyPhysicsBridge.js";
+ import { copyFloat32ArrayToScratch, ensureFloat32ArrayLength, resetNumberArray, threeQuaternionToMmdInto, writeQuaternionToBuffer } from "./math.js";
+-import { applyPhysicsOutputToSkeleton, createPrePhysicsInputBuffersIfNeeded, mergePhysicsOutputDeltas } from "./physicsPose.js";
++import { AfterPhysicsKinematicTargets, applyPhysicsOutputToSkeleton, createPrePhysicsInputBuffersIfNeeded, mergePhysicsOutputDeltas } from "./physicsPose.js";
+ import { resetDirectUpdatedBoneIndices, acquireDirectStepBuffersIfPossible, extractMmdWorldMatricesIntoFloat32 } from "./defaultPhysics.js";
+ export class ExternalPhysicsStepper {
+     physicsBackend;
+     externalPhysicsData;
++    kinematicTargets;
+     previousEvaluateSeconds;
+     directBuffers;
+     scratchExternalPhysicsInput = {
+@@ -38,6 +39,7 @@ export class ExternalPhysicsStepper {
+         preTranslations: new Float32Array(0),
+         preRotations: new Float32Array(0),
+         preWorldMatricesColumnMajor: new Float32Array(0),
++        modelSpace: false,
+         composeWorldPositions: [],
+         composeWorldRotations: [],
+         composeMatrix: new THREE.Matrix4(),
+@@ -54,6 +56,7 @@ export class ExternalPhysicsStepper {
+     }
+     bind(data) {
+         this.externalPhysicsData = data;
++        this.kinematicTargets = data && AfterPhysicsKinematicTargets.forModel(data);
+         this.context.skeleton = undefined;
+         this.context.rigidBodies = undefined;
+         this.context.joints = undefined;
+@@ -61,6 +64,8 @@ export class ExternalPhysicsStepper {
+         this.context.inputTranslations = undefined;
+         this.context.inputRotations = undefined;
+         this.context.inputWorldMatricesColumnMajor = undefined;
++        this.context.inputWorldMatrixSpace = undefined;
++        this.context.inputKinematicBoneWorldMatrices = undefined;
+         this.context.bonePhysicsToggles = undefined;
+         this.output.translations = undefined;
+         this.output.rotations = undefined;
+@@ -74,12 +79,20 @@ export class ExternalPhysicsStepper {
      markEvaluated(seconds) {
          this.previousEvaluateSeconds = seconds;
      }
 -    step(mesh, state, previousSeconds, bonePhysicsToggles) {
 -        const data = this.externalPhysicsData;
++    invalidateKinematicTargets() {
++        this.kinematicTargets?.invalidate();
++    }
 +    get activeBackend() {
          const backend = this.physicsBackend;
 -        if (!mesh || !data || !backend || backend.disabled || backend.disposed) {
 +        return this.externalPhysicsData && backend && !backend.disabled && !backend.disposed ? backend : undefined;
 +    }
-+    step(mesh, state, previousSeconds, bonePhysicsToggles, started, onPoseWork) {
++    step(mesh, state, previousSeconds, bonePhysicsToggles, poseSampled, started, onPoseWork) {
 +        const data = this.externalPhysicsData;
 +        const backend = this.activeBackend;
 +        if (!mesh || !data || !backend) {
@@ -488,7 +663,25 @@ index a010d1f..538af1c 100644
          mesh.updateWorldMatrix(false, true);
          const boneCount = mesh.skeleton.bones.length;
          this.ensureLayout(boneCount);
-@@ -175,7 +180,9 @@ export class ExternalPhysicsStepper {
+@@ -127,6 +140,8 @@ export class ExternalPhysicsStepper {
+         const physicsInputTranslations = prePhysics?.preTranslations ?? inputTranslations;
+         const physicsInputRotations = prePhysics?.preRotations ?? inputRotations;
+         const physicsInputWorldMatricesColumnMajor = prePhysics?.preWorldMatricesColumnMajor ?? inputWorldMatricesColumnMajor;
++        const modelSpace = prePhysics?.modelSpace === true;
++        this.kinematicTargets?.sample(mesh, poseSampled, modelSpace);
+         let outputTranslations;
+         if (directBuffers) {
+             outputTranslations = directBuffers.outputTranslations;
+@@ -168,6 +183,8 @@ export class ExternalPhysicsStepper {
+         context.inputTranslations = physicsInputTranslations;
+         context.inputRotations = physicsInputRotations;
+         context.inputWorldMatricesColumnMajor = physicsInputWorldMatricesColumnMajor;
++        context.inputWorldMatrixSpace = modelSpace ? "model" : "world";
++        context.inputKinematicBoneWorldMatrices = this.kinematicTargets?.matrices;
+         context.bonePhysicsToggles = bonePhysicsToggleBuffer;
+         context.morphImpulses = data.morphImpulses;
+         this.output.translations = outputTranslations;
+@@ -175,7 +192,9 @@ export class ExternalPhysicsStepper {
          this.output.worldMatricesColumnMajor = outputWorldMatricesColumnMajor;
          this.output.updatedBoneIndices = resetDirectUpdatedBoneIndices(directBuffers?.updatedBoneIndices) ??
              resetNumberArray(this.scratchExternalPhysicsInput.updatedBoneIndices);
@@ -498,7 +691,7 @@ index a010d1f..538af1c 100644
          const updatedBoneCount = result.updatedBoneCount ?? context.output?.updatedBoneIndices?.length ?? 0;
          if (!result.simulated && updatedBoneCount === 0) {
              return false;
-@@ -184,6 +191,9 @@ export class ExternalPhysicsStepper {
+@@ -184,6 +203,9 @@ export class ExternalPhysicsStepper {
              mergePhysicsOutputDeltas(context, inputTranslations, inputRotations, prePhysics);
          }
          applyPhysicsOutputToSkeleton(mesh, context, this.scratchExternalPhysicsInput.appliedBones, updatedBoneCount);
@@ -508,6 +701,19 @@ index a010d1f..538af1c 100644
          return true;
      }
  }
+diff --git a/dist/runtime/hostRigPhysics.js b/dist/runtime/hostRigPhysics.js
+index 3d4d99c..6f7cb00 100644
+--- a/dist/runtime/hostRigPhysics.js
++++ b/dist/runtime/hostRigPhysics.js
+@@ -50,7 +50,7 @@ export class HostRigPhysics {
+         this.context = {
+             seconds: 0, deltaSeconds: 0, frame: 0, frameRate: 30, seeking: true,
+             skeleton: data.skeleton, rigidBodies: data.rigidBodies, joints: data.joints,
+-            inputTranslations: this.translations, inputRotations: this.rotations,
++            inputTranslations: this.translations, inputRotations: this.rotations, inputWorldMatrixSpace: "model",
+             output: { updatedBoneIndices: this.indices }
+         };
+     }
 diff --git a/dist/runtime/ik-bridge.d.ts b/dist/runtime/ik-bridge.d.ts
 index e67e531..f4ebd0a 100644
 --- a/dist/runtime/ik-bridge.d.ts
@@ -719,12 +925,13 @@ index 9f6c32e..97e7fc6 100644
      readonly quaternionScratch: MutableQuatTuple[];
  }): void;
 diff --git a/dist/runtime/ik/planeLink.js b/dist/runtime/ik/planeLink.js
-index ce0493b..7c61845 100644
+index ce0493b..16e8f90 100644
 --- a/dist/runtime/ik/planeLink.js
 +++ b/dist/runtime/ik/planeLink.js
 @@ -1,12 +1,12 @@
- import { applyEffectiveRotation, axisAngleQuaternionInto, clamp, dotVectors, invertQuaternionInto, multiplyQuaternionsInto, normalizeVectorInto, rotateVectorByQuaternionInto, subtractVectorsInto } from "./math.js";
+-import { applyEffectiveRotation, axisAngleQuaternionInto, clamp, dotVectors, invertQuaternionInto, multiplyQuaternionsInto, normalizeVectorInto, rotateVectorByQuaternionInto, subtractVectorsInto } from "./math.js";
 -import { composeWorldMatrices, matrixTranslationInto, transformDirectionByInverseMatrixInto } from "./worldMatrices.js";
++import { applyEffectiveRotation, axisAngleQuaternionInto, clamp, invertQuaternionInto, multiplyQuaternionsInto, normalizeVectorInto, rotateVectorByQuaternionInto, subtractVectorsInto } from "./math.js";
 +import { composeActiveMatrices, matrixTranslationInto, transformDirectionByInverseMatrixInto } from "./worldMatrices.js";
  function axisTupleInto(axisIndex, target) {
      target[0] = axisIndex === 0 ? 1 : 0;
@@ -737,7 +944,75 @@ index ce0493b..7c61845 100644
      const rotateAxis = axisTupleInto(axisIndex, vectorScratch[5]);
      const ikPosition = matrixTranslationInto(matrices, ikBoneIndex, vectorScratch[6]);
      const targetPosition = matrixTranslationInto(matrices, ikTargetIndex, vectorScratch[7]);
-@@ -54,5 +54,5 @@ export function solvePlaneLink({ bones, translations, baseRotations, ikRotations
+@@ -21,38 +21,51 @@ export function solvePlaneLink({ bones, translations, baseRotations, ikRotations
+         rotateVectorByQuaternionInto(chainIkVector, localAxisInverse, chainIkVector);
+         rotateVectorByQuaternionInto(chainTargetVector, localAxisInverse, chainTargetVector);
+     }
+-    const dot = clamp(dotVectors(chainTargetVector, chainIkVector), -1, 1);
+-    const rawAngle = Math.acos(dot);
+-    const angle = Math.min(rawAngle, limitAngle);
+-    const targetVec1 = rotateVectorByQuaternionInto(chainTargetVector, axisAngleQuaternionInto(rotateAxis, angle, quaternionScratch[0]), vectorScratch[3]);
+-    const targetVec2 = rotateVectorByQuaternionInto(chainTargetVector, axisAngleQuaternionInto(rotateAxis, -angle, quaternionScratch[0]), vectorScratch[4]);
++    const first = (axisIndex + 1) % 3;
++    const second = (axisIndex + 2) % 3;
++    const sine = chainTargetVector[first] * chainIkVector[second] -
++        chainTargetVector[second] * chainIkVector[first];
++    const cosine = chainTargetVector[first] * chainIkVector[first] +
++        chainTargetVector[second] * chainIkVector[second];
++    const baseRotation = baseRotations[link.boneIndex];
++    const lower = limits.lower[axisIndex];
++    const upper = limits.upper[axisIndex];
++    const turn = 2 * Math.PI;
++    const midpoint = (lower + upper) * 0.5;
+     const state = chainState[linkIndex];
+-    let newAngle = state.planeModeAngle;
+-    const signedAngle = dotVectors(targetVec1, chainIkVector) > dotVectors(targetVec2, chainIkVector) ? angle : -angle;
+-    newAngle += signedAngle;
+     if (iteration === 0) {
+-        const lower = limits.lower[axisIndex];
+-        const upper = limits.upper[axisIndex];
+-        if (newAngle < lower || newAngle > upper) {
+-            if (-newAngle > lower && -newAngle < upper) {
+-                newAngle *= -1;
+-            }
+-            else {
+-                const half = (lower + upper) * 0.5;
+-                if (Math.abs(half - newAngle) > Math.abs(half + newAngle)) {
+-                    newAngle *= -1;
+-                }
+-            }
++        const localBase = localAxisBasis && localAxisInverse
++            ? multiplyQuaternionsInto(multiplyQuaternionsInto(localAxisInverse, baseRotation, quaternionScratch[0]), localAxisBasis, quaternionScratch[0])
++            : baseRotation;
++        // Seed from the authored pose in the same turn as its limits. A delta
++        // measured from this pose must never be applied as an absolute angle.
++        const twist = 2 * Math.atan2(localBase[axisIndex], localBase[3]);
++        const start = twist + turn * Math.round((midpoint - twist) / turn);
++        if (start >= lower - 1e-7 && start <= upper + 1e-7) {
++            state.planeModeAngle = clamp(start, lower, upper);
++        }
++    }
++    if (Math.hypot(sine, cosine) < 1e-10)
++        return;
++    const step = clamp(Math.atan2(sine, cosine), -limitAngle, limitAngle);
++    let newAngle = state.planeModeAngle + step;
++    if (upper - lower < turn) {
++        // Preserve the initial knee bend choice from a neutral pose. Once a
++        // hinge is bent, never reflect it across the entire permitted interval.
++        if (iteration === 0 && state.planeModeAngle === 0 &&
++            (newAngle < lower || newAngle > upper) &&
++            Math.abs(midpoint + newAngle) < Math.abs(midpoint - newAngle)) {
++            newAngle *= -1;
+         }
++        newAngle = clamp(newAngle, lower, upper);
+     }
+-    newAngle = clamp(newAngle, limits.lower[axisIndex], limits.upper[axisIndex]);
++    // A full-turn interval has no physical stop at its equivalent endpoints.
+     state.planeModeAngle = newAngle;
+-    const baseRotation = baseRotations[link.boneIndex];
+     const localChainRotation = axisAngleQuaternionInto(rotateAxis, newAngle, quaternionScratch[2]);
+     const chainRotation = localAxisBasis && localAxisInverse
+         ? multiplyQuaternionsInto(multiplyQuaternionsInto(localAxisBasis, localChainRotation, quaternionScratch[0]), localAxisInverse, quaternionScratch[2])
          : localChainRotation;
      multiplyQuaternionsInto(chainRotation, invertQuaternionInto(baseRotation, quaternionScratch[3]), ikRotations[link.boneIndex]);
      applyEffectiveRotation(rotations, baseRotations, ikRotations, link.boneIndex);
@@ -796,6 +1071,155 @@ index abbe055..73829c0 100644
  export function composeWorldMatrices(bones, translations, rotations, matrices, local, states) {
      if (isParentBeforeChildOrdered(bones)) {
          for (let index = 0; index < bones.length; index += 1) {
+diff --git a/dist/runtime/mmdAnimRuntime.js b/dist/runtime/mmdAnimRuntime.js
+index 4d614a4..7a00e92 100644
+--- a/dist/runtime/mmdAnimRuntime.js
++++ b/dist/runtime/mmdAnimRuntime.js
+@@ -149,11 +149,13 @@ export class MmdAnimRuntime {
+             if (!this.physicsDisabled) {
+                 this.resetPhysicsState();
+             }
++            if (poseEvaluated)
++                this.externalPhysicsStepper.invalidateKinematicTargets();
+             this.physicsDisabled = true;
+         }
+         else {
+             const mesh = this.mesh;
+-            if (mesh && this.externalPhysicsStepper.step(mesh, this.state, previousSeconds, emptyBonePhysicsToggles)) {
++            if (mesh && this.externalPhysicsStepper.step(mesh, this.state, previousSeconds, emptyBonePhysicsToggles, poseEvaluated)) {
+                 mesh.skeleton.update();
+             }
+             this.physicsDisabled = false;
+@@ -300,6 +302,7 @@ export class MmdAnimRuntime {
+         this._restPoseDirty = false;
+         this.copyWasmOutput();
+         this.syncBoundMesh();
++        this.externalPhysicsStepper.invalidateKinematicTargets();
+     }
+     clearAnimation() {
+         this.releaseOwnedClip();
+diff --git a/dist/runtime/physicsPose.d.ts b/dist/runtime/physicsPose.d.ts
+index 8f293b4..9988f18 100644
+--- a/dist/runtime/physicsPose.d.ts
++++ b/dist/runtime/physicsPose.d.ts
+@@ -1,11 +1,12 @@
+-import type * as THREE from "three";
++import * as THREE from "three";
+ import type { MmdPhysicsBackend, MmdPhysicsStepContext } from "../physics/index.js";
+-import type { MmdFrameState } from "./types.js";
++import type { MmdFrameState, RuntimeExternalPhysicsData } from "./types.js";
+ declare function createPhysicsResetContext(state: MmdFrameState): NonNullable<Parameters<NonNullable<MmdPhysicsBackend["reset"]>>[0]>;
+ interface PrePhysicsScratch {
+     preTranslations: Float32Array;
+     preRotations: Float32Array;
+     preWorldMatricesColumnMajor: Float32Array;
++    modelSpace: boolean;
+     readonly composeWorldPositions: THREE.Vector3[];
+     readonly composeWorldRotations: THREE.Quaternion[];
+     readonly composeMatrix: THREE.Matrix4;
+@@ -16,6 +17,16 @@ interface PrePhysicsScratch {
+     readonly localPosition: THREE.Vector3;
+     readonly localRotation: THREE.Quaternion;
+ }
++export declare class AfterPhysicsKinematicTargets {
++    readonly matrices: (Float32Array | undefined)[];
++    private readonly bindings;
++    private readonly matrix;
++    private readonly parentInverse;
++    private sampled;
++    static forModel(data: RuntimeExternalPhysicsData): AfterPhysicsKinematicTargets | undefined;
++    invalidate(): void;
++    sample(mesh: THREE.SkinnedMesh, poseSampled: boolean, modelSpace: boolean): void;
++}
+ declare function createPrePhysicsInputBuffersIfNeeded(skeleton: NonNullable<MmdPhysicsStepContext["skeleton"]>, translations: Float32Array, rotations: Float32Array, fallbackWorldMatricesColumnMajor: Float32Array, scratch: PrePhysicsScratch): PrePhysicsScratch | undefined;
+ declare function mergePhysicsOutputDeltas(context: MmdPhysicsStepContext, targetTranslations: Float32Array, targetRotations: Float32Array, scratch: PrePhysicsScratch): void;
+ declare function applyPhysicsOutputToSkeleton(mesh: THREE.SkinnedMesh, context: MmdPhysicsStepContext, applied: Uint8Array, updatedBoneCount?: number): void;
+diff --git a/dist/runtime/physicsPose.js b/dist/runtime/physicsPose.js
+index 21afe38..e6c4bc1 100644
+--- a/dist/runtime/physicsPose.js
++++ b/dist/runtime/physicsPose.js
+@@ -1,3 +1,5 @@
++import * as THREE from "three";
++import { writeMmdMatrixInto } from "./defaultPhysics.js";
+ import { ensureFloat32ArrayLength, prepareQuaternionScratchArray, prepareVector3ScratchArray, writeQuaternionToBuffer } from "./math.js";
+ function createPhysicsResetContext(state) {
+     return {
+@@ -9,6 +11,65 @@ function createPhysicsResetContext(state) {
+ function transformsAfterPhysics(bone) {
+     return bone.transformAfterPhysics === true;
+ }
++// The loader has already evaluated this animation sample, including its late
++// bones, but Bullet has not stepped. Give that sample to Type 0 followers only;
++// Type 1/2 still use the existing before-physics pose for seed and writeback.
++export class AfterPhysicsKinematicTargets {
++    matrices = [];
++    bindings = [];
++    matrix = new THREE.Matrix4();
++    parentInverse = new THREE.Matrix4();
++    sampled = false;
++    static forModel(data) {
++        const bones = data.skeleton.bones;
++        if (!bones.some(transformsAfterPhysics))
++            return undefined;
++        const targets = new AfterPhysicsKinematicTargets();
++        for (const body of data.rigidBodies) {
++            const boneIndex = body.boneIndex;
++            if (body.motionType !== "static" || boneIndex === undefined || !bones[boneIndex] ||
++                targets.matrices[boneIndex])
++                continue;
++            let rootIndex = boneIndex;
++            let affected = false;
++            for (let depth = 0; depth < bones.length; depth += 1) {
++                const bone = bones[rootIndex];
++                affected ||= transformsAfterPhysics(bone);
++                const parentIndex = bone.parentIndex ?? -1;
++                if (!bones[parentIndex])
++                    break;
++                rootIndex = parentIndex;
++            }
++            if (affected) {
++                const matrix = new Float32Array(16);
++                targets.matrices[boneIndex] = matrix;
++                targets.bindings.push({ boneIndex, rootIndex, matrix });
++            }
++        }
++        return targets.bindings.length > 0 ? targets : undefined;
++    }
++    invalidate() {
++        this.sampled = false;
++    }
++    sample(mesh, poseSampled, modelSpace) {
++        // A held/rest pose may skip animation sampling. Keep its last animation
++        // target; the mesh can already contain the prior step's dynamic writeback.
++        if (this.sampled && !poseSampled)
++            return;
++        const bones = mesh.skeleton.bones;
++        for (const { boneIndex, rootIndex, matrix } of this.bindings) {
++            const world = this.matrix.copy(bones[boneIndex].matrixWorld);
++            const parent = bones[rootIndex].parent;
++            if (modelSpace && parent) {
++                // The late-bone rest projection also starts at the skeleton root.
++                // Keep both inputs in the same space, independent of mesh placement.
++                world.premultiply(this.parentInverse.copy(parent.matrixWorld).invert());
++            }
++            writeMmdMatrixInto(world, matrix, 0);
++        }
++        this.sampled = true;
++    }
++}
+ const identityRotation = [0, 0, 0, 1];
+ function createPrePhysicsInputBuffersIfNeeded(skeleton, translations, rotations, fallbackWorldMatricesColumnMajor, scratch) {
+     if (!skeleton.bones.some(transformsAfterPhysics)) {
+@@ -38,7 +99,8 @@ function createPrePhysicsInputBuffersIfNeeded(skeleton, translations, rotations,
+     }
+     const preWorldMatricesColumnMajor = ensureFloat32ArrayLength(scratch.preWorldMatricesColumnMajor, fallbackWorldMatricesColumnMajor.length);
+     scratch.preWorldMatricesColumnMajor = preWorldMatricesColumnMajor;
+-    if (!composeMmdWorldMatricesFromLocalBuffers(skeleton, preTranslations, preRotations, preWorldMatricesColumnMajor, scratch)) {
++    scratch.modelSpace = composeMmdWorldMatricesFromLocalBuffers(skeleton, preTranslations, preRotations, preWorldMatricesColumnMajor, scratch) !== undefined;
++    if (!scratch.modelSpace) {
+         preWorldMatricesColumnMajor.set(fallbackWorldMatricesColumnMajor);
+     }
+     return scratch;
 diff --git a/dist/runtime/types.d.ts b/dist/runtime/types.d.ts
 index bd916af..3071dd4 100644
 --- a/dist/runtime/types.d.ts
@@ -3553,6 +3977,437 @@ index 0000000..0a45b72
 +        }
 +    };
 +}
+diff --git a/dist/worker/endpoint.d.ts b/dist/worker/endpoint.d.ts
+index fdb83c7..b48ab03 100644
+--- a/dist/worker/endpoint.d.ts
++++ b/dist/worker/endpoint.d.ts
+@@ -8,7 +8,8 @@ export interface MmdRuntimeWorkerEndpointOptions {
+ export declare class MmdRuntimeWorkerEndpoint {
+     private readonly port;
+     private readonly createExternalPhysicsBackend;
+-    private readonly preReadyCommands;
++    private preReadyCommands;
++    private readonly pendingTicks;
+     private readonly poseEvent;
+     private readonly settledPoseEvent;
+     private readonly poseTransferList;
+@@ -16,10 +17,7 @@ export declare class MmdRuntimeWorkerEndpoint {
+     private sharedPoseEvents;
+     private host;
+     private pool;
+-    private preReadyTick;
+-    private pendingTick;
+-    private readonly pendingSettledTicks;
+-    private pendingSettledTickIndex;
++    private coalescePreviews;
+     private disposed;
+     private initializing;
+     private ownedPhysicsBackend;
+@@ -29,14 +27,12 @@ export declare class MmdRuntimeWorkerEndpoint {
+     private initializeExternal;
+     private finishInitialize;
+     private queueBeforeReady;
+-    private queuePreReadyCommand;
++    private enqueueCommand;
++    private isPreview;
+     private handleReadyCommand;
+-    private publishTick;
+-    private publishPendingTick;
+-    private queueSettledTick;
+-    private discardStalePendingTicks;
+-    private compactSettledTicksIfExhausted;
+-    private clearPendingSettledTicks;
++    private publishPendingTicks;
++    private postSharedPose;
++    private postTransferablePose;
+     private assertRequestId;
+     private assertEpoch;
+     private dispose;
+diff --git a/dist/worker/endpoint.js b/dist/worker/endpoint.js
+index c3cf40f..480860f 100644
+--- a/dist/worker/endpoint.js
++++ b/dist/worker/endpoint.js
+@@ -1,15 +1,15 @@
+ import { MmdRuntimeWorkerHost } from "./host.js";
+ import { copyMmdRuntimePoseInto } from "./protocol.js";
+ import { MmdRuntimeTransferablePosePool } from "./transferablePool.js";
+-import { acquireMmdRuntimeSharedPoseWriteSlot, publishMmdRuntimeSharedPose } from "./sharedPose.js";
++import { acquireMmdRuntimeSharedPoseWriteSlot, publishMmdRuntimeSharedPose, resetMmdRuntimeSharedPoseSlot } from "./sharedPose.js";
+ import { createWorkerExternalPhysicsBackend } from "./externalPhysics.js";
+-const maxPreReadyCommands = 32;
+-const maxPendingSettledTicks = 32;
++const maxQueuedOrderedCommands = 32;
+ /** Owns one logical character runtime behind any Worker-like message port. */
+ export class MmdRuntimeWorkerEndpoint {
+     port;
+     createExternalPhysicsBackend;
+     preReadyCommands = [];
++    pendingTicks = [];
+     poseEvent = {
+         type: "pose",
+         pose: undefined
+@@ -24,10 +24,7 @@ export class MmdRuntimeWorkerEndpoint {
+     sharedPoseEvents = [];
+     host;
+     pool;
+-    preReadyTick;
+-    pendingTick;
+-    pendingSettledTicks = [];
+-    pendingSettledTickIndex = 0;
++    coalescePreviews = false;
+     disposed = false;
+     initializing = false;
+     ownedPhysicsBackend;
+@@ -52,6 +49,11 @@ export class MmdRuntimeWorkerEndpoint {
+             this.handleReadyCommand(command);
+         }
+         catch (error) {
++            if (this.initializing && !this.host) {
++                // The dispatcher removes this endpoint on a pre-ready error. Retire its pending backend too.
++                this.disposed = true;
++                this.preReadyCommands.length = 0;
++            }
+             this.port.postMessage({
+                 type: "error",
+                 message: error instanceof Error ? error.message : String(error)
+@@ -62,6 +64,7 @@ export class MmdRuntimeWorkerEndpoint {
+         if (this.host || this.initializing) {
+             throw new Error("MMD runtime worker endpoint is already initialized");
+         }
++        this.coalescePreviews = (command.runtimeOptions?.physics ?? "none") === "none";
+         if (command.runtimeOptions?.physics === "external") {
+             if (!command.externalPhysics) {
+                 throw new Error("External MMD physics worker configuration is required");
+@@ -99,8 +102,9 @@ export class MmdRuntimeWorkerEndpoint {
+             this.host = undefined;
+             this.pool = undefined;
+             this.preReadyCommands.length = 0;
+-            this.preReadyTick = undefined;
+-            this.clearPendingSettledTicks();
++            this.pendingTicks.length = 0;
++            this.sharedPoseSlots = undefined;
++            this.sharedPoseEvents = [];
+             if (!this.disposed) {
+                 this.port.postMessage({
+                     type: "error",
+@@ -127,18 +131,11 @@ export class MmdRuntimeWorkerEndpoint {
+                 slot
+             }));
+         }
++        const preReadyCommands = this.preReadyCommands;
++        this.preReadyCommands = [];
+         this.port.postMessage({ type: "ready", epoch: this.host.epoch() });
+-        for (let index = 0; index < this.preReadyCommands.length; index += 1) {
+-            const queued = this.preReadyCommands[index];
+-            if (queued) {
+-                this.handleReadyCommand(queued);
+-            }
+-        }
+-        this.preReadyCommands.length = 0;
+-        const preReadyTick = this.preReadyTick;
+-        this.preReadyTick = undefined;
+-        if (preReadyTick) {
+-            this.handleReadyCommand(preReadyTick);
++        for (const queued of preReadyCommands) {
++            this.handleReadyCommand(queued);
+         }
+     }
+     queueBeforeReady(command) {
+@@ -148,20 +145,30 @@ export class MmdRuntimeWorkerEndpoint {
+         }
+         if (command.type === "tick") {
+             this.assertRequestId(command.requestId);
+-            if (command.requestId !== undefined) {
+-                this.queuePreReadyCommand(command);
++        }
++        else if ("epoch" in command) {
++            // Replay timeline changes in order, but never start evaluations superseded during startup.
++            this.preReadyCommands = this.preReadyCommands.filter((queued) => queued.type !== "tick");
++        }
++        this.enqueueCommand(this.preReadyCommands, command, "MMD runtime worker ready queue overflow");
++    }
++    enqueueCommand(queue, command, overflowMessage) {
++        if (command.type === "tick" && this.isPreview(command)) {
++            const last = queue.at(-1);
++            if (last?.type === "tick" && this.isPreview(last) && last.epoch === command.epoch) {
++                queue[queue.length - 1] = command;
+                 return;
+             }
+-            this.preReadyTick = command;
+-            return;
+         }
+-        this.queuePreReadyCommand(command);
+-    }
+-    queuePreReadyCommand(command) {
+-        if (this.preReadyCommands.length >= maxPreReadyCommands) {
+-            throw new Error("MMD runtime worker ready queue overflow");
++        else if (queue.length >= maxQueuedOrderedCommands &&
++            queue.filter((queued) => queued.type !== "tick" || !this.isPreview(queued)).length >= maxQueuedOrderedCommands) {
++            throw new Error(overflowMessage);
+         }
+-        this.preReadyCommands.push(command);
++        queue.push(command);
++    }
++    isPreview(command) {
++        // Even physics:false can reset a physics-enabled runtime and change its next step.
++        return this.coalescePreviews && command.requestId === undefined;
+     }
+     handleReadyCommand(command) {
+         const host = this.host;
+@@ -169,167 +176,104 @@ export class MmdRuntimeWorkerEndpoint {
+         if (!host || !pool) {
+             return;
+         }
++        if ("epoch" in command && command.type !== "tick") {
++            // A timeline command supersedes every tick still waiting in the old epoch.
++            this.pendingTicks.length = 0;
++        }
+         switch (command.type) {
+             case "setAnimation":
+                 host.setAnimation(command.animation);
+-                this.assertEpoch(command.epoch);
+-                this.discardStalePendingTicks(command.epoch);
+                 break;
+             case "seek":
+                 host.seek(command.seconds);
+-                this.assertEpoch(command.epoch);
+-                this.discardStalePendingTicks(command.epoch);
+                 break;
+             case "resetPose":
+                 host.resetPose();
+-                this.assertEpoch(command.epoch);
+-                this.discardStalePendingTicks(command.epoch);
+                 break;
+             case "clearAnimation":
+                 host.clearAnimation();
+-                this.assertEpoch(command.epoch);
+-                this.discardStalePendingTicks(command.epoch);
+                 break;
+             case "tick":
+                 this.assertRequestId(command.requestId);
+                 if (command.epoch !== host.epoch()) {
+-                    break;
++                    return;
+                 }
+-                if (!this.publishTick(command)) {
+-                    if (command.requestId === undefined) {
+-                        this.pendingTick = command;
+-                    }
+-                    else {
+-                        this.queueSettledTick(command);
+-                    }
++                if (this.pendingTicks.length >= maxQueuedOrderedCommands) {
++                    // A reader can free an SAB slot before its sharedRelease message arrives.
++                    this.publishPendingTicks();
+                 }
+-                break;
++                this.enqueueCommand(this.pendingTicks, command, "MMD runtime worker ordered tick queue overflow");
++                this.publishPendingTicks();
++                return;
+             case "recycle":
+-                if (pool.release(command.pose)) {
+-                    this.publishPendingTick();
++                if (!this.sharedPoseSlots && pool.release(command.pose)) {
++                    this.publishPendingTicks();
+                 }
+-                break;
++                return;
+             case "sharedRelease":
+-                this.publishPendingTick();
+-                break;
++                this.publishPendingTicks();
++                return;
+             case "dispose":
+                 this.dispose();
+-                break;
++                return;
+         }
++        this.assertEpoch(command.epoch);
+     }
+-    publishTick(command) {
++    publishPendingTicks() {
+         const host = this.host;
+         const pool = this.pool;
++        if (!host || !pool) {
++            return;
++        }
+         const sharedPoseSlots = this.sharedPoseSlots;
+-        if (host && sharedPoseSlots) {
+-            const target = acquireMmdRuntimeSharedPoseWriteSlot(sharedPoseSlots);
++        while (this.pendingTicks[0]) {
++            const command = this.pendingTicks[0];
++            const target = sharedPoseSlots
++                ? acquireMmdRuntimeSharedPoseWriteSlot(sharedPoseSlots)
++                : pool.acquire();
+             if (!target) {
+-                return false;
++                return;
+             }
+-            const pose = host.evaluate(command.seconds, command.options);
+-            publishMmdRuntimeSharedPose(target, pose);
+-            const slot = sharedPoseSlots.indexOf(target);
+-            const event = this.sharedPoseEvents[slot];
+-            if (!event) {
+-                throw new Error(`MMD runtime shared pose slot index is invalid: ${slot}`);
++            this.pendingTicks.shift();
++            try {
++                const pose = host.evaluate(command.seconds, command.options);
++                if ("control" in target) {
++                    this.postSharedPose(target, pose, command.requestId);
++                }
++                else {
++                    this.postTransferablePose(copyMmdRuntimePoseInto(pose, target), command.requestId);
++                }
++            }
++            catch (error) {
++                // The pose was not sent; make its output capacity available again without retrying the tick.
++                if ("control" in target) {
++                    resetMmdRuntimeSharedPoseSlot(target);
++                }
++                else {
++                    pool.release(target);
++                }
++                throw error;
+             }
+-            this.port.postMessage(command.requestId === undefined
+-                ? event
+-                : { type: "sharedPose", slot, requestId: command.requestId });
+-            return true;
+-        }
+-        const target = pool?.acquire();
+-        if (!host || !target) {
+-            return false;
+         }
+-        const pose = copyMmdRuntimePoseInto(host.evaluate(command.seconds, command.options), target);
+-        const event = command.requestId === undefined ? this.poseEvent : this.settledPoseEvent;
++    }
++    postSharedPose(target, pose, requestId) {
++        const slot = this.sharedPoseSlots?.indexOf(target) ?? -1;
++        const event = this.sharedPoseEvents[slot];
++        if (!event) {
++            throw new Error(`MMD runtime shared pose slot index is invalid: ${slot}`);
++        }
++        publishMmdRuntimeSharedPose(target, pose);
++        this.port.postMessage(requestId === undefined ? event : { type: "sharedPose", slot, requestId });
++    }
++    postTransferablePose(pose, requestId) {
++        const event = requestId === undefined ? this.poseEvent : this.settledPoseEvent;
+         event.pose = pose;
+-        if (command.requestId !== undefined) {
+-            this.settledPoseEvent.requestId = command.requestId;
++        if (requestId !== undefined) {
++            this.settledPoseEvent.requestId = requestId;
+         }
+         this.poseTransferList[0] = pose.worldMatricesColumnMajor.buffer;
+         this.poseTransferList[1] = pose.morphWeights.buffer;
+         this.port.postMessage(event, this.poseTransferList);
+-        return true;
+-    }
+-    publishPendingTick() {
+-        while (this.pendingSettledTickIndex < this.pendingSettledTicks.length) {
+-            const settled = this.pendingSettledTicks[this.pendingSettledTickIndex];
+-            if (!settled) {
+-                this.pendingSettledTickIndex += 1;
+-                continue;
+-            }
+-            if (settled.epoch !== this.host?.epoch()) {
+-                this.pendingSettledTickIndex += 1;
+-                continue;
+-            }
+-            if (!this.publishTick(settled)) {
+-                return;
+-            }
+-            this.pendingSettledTickIndex += 1;
+-            this.compactSettledTicksIfExhausted();
+-            return;
+-        }
+-        this.compactSettledTicksIfExhausted();
+-        const pending = this.pendingTick;
+-        if (!pending) {
+-            return;
+-        }
+-        this.pendingTick = undefined;
+-        if (pending.epoch !== this.host?.epoch()) {
+-            return;
+-        }
+-        if (!this.publishTick(pending)) {
+-            this.pendingTick = pending;
+-        }
+-    }
+-    queueSettledTick(command) {
+-        if (this.pendingSettledTicks.length - this.pendingSettledTickIndex >= maxPendingSettledTicks) {
+-            throw new Error("MMD runtime worker settled queue overflow");
+-        }
+-        this.pendingSettledTicks.push(command);
+-    }
+-    discardStalePendingTicks(epoch) {
+-        if (this.pendingTick?.epoch !== epoch) {
+-            this.pendingTick = undefined;
+-        }
+-        let writeIndex = 0;
+-        for (let index = this.pendingSettledTickIndex; index < this.pendingSettledTicks.length; index += 1) {
+-            const command = this.pendingSettledTicks[index];
+-            if (command?.epoch === epoch) {
+-                this.pendingSettledTicks[writeIndex] = command;
+-                writeIndex += 1;
+-            }
+-        }
+-        this.pendingSettledTicks.length = writeIndex;
+-        this.pendingSettledTickIndex = 0;
+-    }
+-    compactSettledTicksIfExhausted() {
+-        if (this.pendingSettledTickIndex === 0) {
+-            return;
+-        }
+-        if (this.pendingSettledTickIndex >= this.pendingSettledTicks.length) {
+-            this.clearPendingSettledTicks();
+-            return;
+-        }
+-        if (this.pendingSettledTickIndex < maxPendingSettledTicks) {
+-            return;
+-        }
+-        let writeIndex = 0;
+-        for (let index = this.pendingSettledTickIndex; index < this.pendingSettledTicks.length; index += 1) {
+-            const command = this.pendingSettledTicks[index];
+-            if (command) {
+-                this.pendingSettledTicks[writeIndex] = command;
+-                writeIndex += 1;
+-            }
+-        }
+-        this.pendingSettledTicks.length = writeIndex;
+-        this.pendingSettledTickIndex = 0;
+-    }
+-    clearPendingSettledTicks() {
+-        this.pendingSettledTicks.length = 0;
+-        this.pendingSettledTickIndex = 0;
+     }
+     assertRequestId(requestId) {
+         if (requestId !== undefined && (!Number.isSafeInteger(requestId) || requestId <= 0)) {
+@@ -343,10 +287,8 @@ export class MmdRuntimeWorkerEndpoint {
+     }
+     dispose() {
+         this.disposed = true;
+-        this.pendingTick = undefined;
+         this.preReadyCommands.length = 0;
+-        this.preReadyTick = undefined;
+-        this.clearPendingSettledTicks();
++        this.pendingTicks.length = 0;
+         this.host?.dispose();
+         this.host = undefined;
+         this.pool = undefined;
+diff --git a/dist/worker/messages.d.ts b/dist/worker/messages.d.ts
+index a5eb708..4c33ccd 100644
+--- a/dist/worker/messages.d.ts
++++ b/dist/worker/messages.d.ts
+@@ -20,7 +20,7 @@ export type MmdRuntimeWorkerCommand = {
+     readonly epoch: number;
+     readonly seconds: number;
+     readonly options?: MmdRuntimeEvaluateOptions;
+-    /** Present only for settled evaluations that must not be coalesced. */
++    /** Identifies an exact result. Ticks on a physics-enabled runtime are ordered even without an id. */
+     readonly requestId?: number;
+ } | {
+     readonly type: "seek";
 diff --git a/dist/worker/pool.js b/dist/worker/pool.js
 index 4e34459..b17c5de 100644
 --- a/dist/worker/pool.js
@@ -3626,10 +4481,22 @@ index 4e34459..b17c5de 100644
  function normalizePoolSize(size) {
      if (size === undefined) {
 diff --git a/dist/worker/runtime.d.ts b/dist/worker/runtime.d.ts
-index 9af4920..973dddc 100644
+index 9af4920..46fe846 100644
 --- a/dist/worker/runtime.d.ts
 +++ b/dist/worker/runtime.d.ts
-@@ -35,6 +35,7 @@ export declare class WorkerMmdRuntime implements MmdRuntime {
+@@ -5,8 +5,9 @@ import type { ThreeMmdRuntimeFactoryContext } from "../three/index.js";
+ import { type WorkerMmdRuntimeOptions } from "./runtimeConnection.js";
+ /**
+  * Main-thread proxy for one logical runtime worker. Worker messages are
+- * asynchronous by design: tick returns the last published frame while the
+- * worker evaluates the newest absolute time, and pose age reports the lag.
++ * asynchronous by design: tick returns the last published frame. The worker can
++ * coalesce pose-only previews, and evaluates physics ticks in submission order.
++ * Pose age reports the lag.
+  */
+ export declare class WorkerMmdRuntime implements MmdRuntime {
+     private readonly mesh;
+@@ -35,6 +36,7 @@ export declare class WorkerMmdRuntime implements MmdRuntime {
      private readonly settledRequests;
      private readonly readyWaiters;
      private fallbackRuntime;
@@ -3637,7 +4504,7 @@ index 9af4920..973dddc 100644
      private readonly inlineFallbackAllowed;
      private failed;
      private animation;
-@@ -58,6 +59,7 @@ export declare class WorkerMmdRuntime implements MmdRuntime {
+@@ -58,6 +60,7 @@ export declare class WorkerMmdRuntime implements MmdRuntime {
      tick(seconds: number, options?: MmdRuntimeTickOptions): MmdFrameState;
      /** @deprecated Use tick(seconds, { mesh, ...options }) instead. */
      tick(seconds: number, mesh: THREE.Object3D | null | undefined, options?: MmdRuntimeEvaluateOptions): MmdFrameState;
@@ -3645,7 +4512,7 @@ index 9af4920..973dddc 100644
      tickAsync(seconds: number, options?: MmdRuntimeAsyncTickOptions): Promise<MmdFrameState>;
      seek(seconds: number): MmdFrameState;
      resetPose(): void;
-@@ -72,7 +74,10 @@ export declare class WorkerMmdRuntime implements MmdRuntime {
+@@ -72,7 +75,10 @@ export declare class WorkerMmdRuntime implements MmdRuntime {
      private handleEvent;
      private applyPose;
      private applySharedPose;
@@ -3656,7 +4523,7 @@ index 9af4920..973dddc 100644
      private onFallback;
      private fallbackCallback;
      private attachWorker;
-@@ -80,7 +85,6 @@ export declare class WorkerMmdRuntime implements MmdRuntime {
+@@ -80,7 +86,6 @@ export declare class WorkerMmdRuntime implements MmdRuntime {
      private post;
      private bumpEpoch;
      private allocateRequestId;
@@ -3665,7 +4532,7 @@ index 9af4920..973dddc 100644
      private rejectSettledRequests;
      private detachAbortListener;
 diff --git a/dist/worker/runtime.js b/dist/worker/runtime.js
-index 526b52b..f6fea8a 100644
+index 526b52b..5a5a0d9 100644
 --- a/dist/worker/runtime.js
 +++ b/dist/worker/runtime.js
 @@ -1,4 +1,5 @@
@@ -3674,7 +4541,19 @@ index 526b52b..f6fea8a 100644
  import { sampleMmdCameraTrackInto, sampleMmdLightTrackInto } from "../runtime/sceneTrackSampling.js";
  import { applyMmdRuntimePoseToMesh, createMmdRuntimePoseApplyScratch } from "./applyPose.js";
  import { serializeMmdRuntimeModelDescriptor } from "./modelDescriptor.js";
-@@ -84,6 +85,7 @@ export class WorkerMmdRuntime {
+@@ -15,8 +16,9 @@ const emptyDebugState = {
+ };
+ /**
+  * Main-thread proxy for one logical runtime worker. Worker messages are
+- * asynchronous by design: tick returns the last published frame while the
+- * worker evaluates the newest absolute time, and pose age reports the lag.
++ * asynchronous by design: tick returns the last published frame. The worker can
++ * coalesce pose-only previews, and evaluates physics ticks in submission order.
++ * Pose age reports the lag.
+  */
+ export class WorkerMmdRuntime {
+     mesh;
+@@ -84,6 +86,7 @@ export class WorkerMmdRuntime {
      settledRequests = new Map();
      readyWaiters = [];
      fallbackRuntime;
@@ -3682,7 +4561,7 @@ index 526b52b..f6fea8a 100644
      inlineFallbackAllowed;
      failed = false;
      animation;
-@@ -104,31 +106,51 @@ export class WorkerMmdRuntime {
+@@ -104,31 +107,51 @@ export class WorkerMmdRuntime {
                  (this.runtimeOptions.physics !== "external" || this.runtimeOptions.physicsBackend !== undefined);
          this.fallbackCallback = options.onFallback;
          this.applyScratch = createMmdRuntimePoseApplyScratch(this.mesh);
@@ -3749,7 +4628,7 @@ index 526b52b..f6fea8a 100644
      }
      poseAgeSeconds() {
          return this.lastPoseAgeSeconds;
-@@ -162,7 +184,7 @@ export class WorkerMmdRuntime {
+@@ -162,7 +185,7 @@ export class WorkerMmdRuntime {
          this.cameraFrameHint.index = 0;
          this.bumpEpoch();
          if (this.fallbackRuntime) {
@@ -3758,7 +4637,13 @@ index 526b52b..f6fea8a 100644
              return;
          }
          this.setAnimationCommand.epoch = this.currentEpoch;
-@@ -201,6 +223,7 @@ export class WorkerMmdRuntime {
+@@ -196,11 +219,12 @@ export class WorkerMmdRuntime {
+         this.tickCommand.seconds = seconds;
+         this.workerEvaluateOptions.physics = options?.physics;
+         this.workerEvaluateOptions.ik = options?.ik;
+-        this.workerEvaluateOptions.morphOverrides = options?.morphOverrides;
++        this.workerEvaluateOptions.morphOverrides = snapshotSharedMorphOverrides(options?.morphOverrides);
+         this.tickCommand.options = this.workerEvaluateOptions;
          this.post(this.tickCommand);
          return this.frameStateScratch;
      }
@@ -3766,7 +4651,16 @@ index 526b52b..f6fea8a 100644
      tickAsync(seconds, options) {
          this.assertActive();
          if (options?.signal?.aborted) {
-@@ -318,10 +341,15 @@ export class WorkerMmdRuntime {
+@@ -240,7 +264,7 @@ export class WorkerMmdRuntime {
+                 options: {
+                     physics: options?.physics,
+                     ik: options?.ik,
+-                    morphOverrides: options?.morphOverrides
++                    morphOverrides: snapshotSharedMorphOverrides(options?.morphOverrides)
+                 },
+                 requestId
+             });
+@@ -318,10 +342,15 @@ export class WorkerMmdRuntime {
          const disposeError = new Error("MMD runtime worker is disposed");
          this.rejectSettledRequests(disposeError);
          this.rejectReadyWaiters(disposeError);
@@ -3774,16 +4668,16 @@ index 526b52b..f6fea8a 100644
          if (this.fallbackRuntime) {
              this.fallbackRuntime.clearAnimation();
 +            return;
-         }
--        else if (!this.poolLease) {
++        }
 +        if (this.failed) {
 +            return;
-+        }
+         }
+-        else if (!this.poolLease) {
 +        if (!this.poolLease) {
              this.worker.postMessage({ type: "dispose" });
          }
          this.poolLease?.dispose();
-@@ -331,7 +359,7 @@ export class WorkerMmdRuntime {
+@@ -331,7 +360,7 @@ export class WorkerMmdRuntime {
          }
      }
      handleEvent(event) {
@@ -3792,7 +4686,7 @@ index 526b52b..f6fea8a 100644
              return;
          }
          if (event.type === "ready") {
-@@ -352,14 +380,7 @@ export class WorkerMmdRuntime {
+@@ -352,14 +381,7 @@ export class WorkerMmdRuntime {
          }
      }
      applyPose(pose, requestId) {
@@ -3808,7 +4702,7 @@ index 526b52b..f6fea8a 100644
          this.recycleCommand.pose = pose;
          this.worker.postMessage(this.recycleCommand, [pose.worldMatricesColumnMajor.buffer, pose.morphWeights.buffer]);
      }
-@@ -375,14 +396,7 @@ export class WorkerMmdRuntime {
+@@ -375,14 +397,7 @@ export class WorkerMmdRuntime {
              if (!pose) {
                  throw new Error(`MMD runtime shared pose slot is not ready: ${slotIndex}`);
              }
@@ -3824,7 +4718,7 @@ index 526b52b..f6fea8a 100644
              releaseMmdRuntimeSharedPoseReadSlot(slot);
              this.post(this.sharedReleaseCommand);
          }
-@@ -390,31 +404,99 @@ export class WorkerMmdRuntime {
+@@ -390,31 +405,99 @@ export class WorkerMmdRuntime {
              this.activateFallback(error);
          }
      }
@@ -3938,7 +4832,7 @@ index 526b52b..f6fea8a 100644
          }
      }
      onFallback(error) {
-@@ -476,18 +558,6 @@ export class WorkerMmdRuntime {
+@@ -476,18 +559,6 @@ export class WorkerMmdRuntime {
          this.nextRequestId += 1;
          return requestId;
      }
@@ -3957,10 +4851,17 @@ index 526b52b..f6fea8a 100644
      rejectSettledRequest(requestId, error) {
          const request = this.settledRequests.get(requestId);
          if (!request) {
-@@ -558,6 +628,15 @@ export class WorkerMmdRuntime {
+@@ -558,6 +629,22 @@ export class WorkerMmdRuntime {
          }
      }
  }
++function snapshotSharedMorphOverrides(overrides) {
++    // postMessage snapshots ordinary buffers but shares SAB storage with the sender.
++    if (overrides && (!(overrides.indices.buffer instanceof ArrayBuffer) || !(overrides.weights.buffer instanceof ArrayBuffer))) {
++        return { indices: new Uint32Array(overrides.indices), weights: new Float32Array(overrides.weights) };
++    }
++    return overrides;
++}
 +function restoreBoneLocalPose(bones, pose) {
 +    for (let index = 0; index < pose.length; index += 1) {
 +        const bone = bones[index];

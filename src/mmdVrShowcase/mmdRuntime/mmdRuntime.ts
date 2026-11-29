@@ -6,7 +6,7 @@ import {
   type ThreeMmdAnimation,
   type ThreeMmdModel,
 } from "@yohawing/three-mmd-loader";
-import type { MmdPhysicsBackend } from "@yohawing/three-mmd-loader/physics";
+import type { MmdPhysicsBackend, MmdPhysicsStepContext } from "@yohawing/three-mmd-loader/physics";
 import { DefaultMmdRuntime, MmdAnimRuntime } from "@yohawing/three-mmd-loader/runtime";
 import * as THREE from "three";
 import { placementLoaderProfile } from '../diagnostics/placementWork';
@@ -498,7 +498,7 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
       const parked=new Float32Array(new THREE.Matrix4().makeTranslation(0,PARK_Y,0).elements);
       const hiddenMatrices=colliderMatrices.map(()=>parked);
       const isParked=(m:THREE.Matrix4)=>m.elements[12]===0&&m.elements[13]===PARK_Y&&m.elements[14]===0;
-      return () => {
+      return (inputSpace?: MmdPhysicsStepContext["inputWorldMatrixSpace"]) => {
         const root = colliderRoot;
         const worldMatrices = getWorldMatrices();
         if (!root || worldMatrices.length !== colliderMatrices.length) return [];
@@ -508,7 +508,10 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
         const scale = Math.min(10, Math.max(0.01, Number(root.userData.mmdVisualScale) || 1));
         visualRoot.copy(unitRoot).scale(visualScale.setScalar(scale));
         inverseVisualRoot.copy(visualRoot).invert();
-        worldToPhysics.multiplyMatrices(unitRoot, inverseVisualRoot);
+        // The evaluator's late-bone pre-physics pose is in model space.
+        // Its Bullet world must receive the hands and props in that same space.
+        if (inputSpace === "model") worldToPhysics.copy(inverseVisualRoot);
+        else worldToPhysics.multiplyMatrices(unitRoot, inverseVisualRoot);
         for (let index = 0; index < colliderMatrices.length; index += 1) {
           if (isParked(worldMatrices[index])) {
             mappedCollider.makeTranslation(0, PARK_Y, 0);

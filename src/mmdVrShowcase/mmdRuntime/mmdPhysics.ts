@@ -16,7 +16,7 @@ import {ControllerContactBounds} from './controllerContactBounds';
 
 export type { MmdPhysicsQuality };
 export type MmdControllerColliderMatrix = MmdPhysicsMatrix4ColumnMajorTuple | Float32Array;
-export type MmdControllerColliderProvider = () => readonly MmdControllerColliderMatrix[];
+export type MmdControllerColliderProvider = (inputSpace?: MmdPhysicsStepContext["inputWorldMatrixSpace"]) => readonly MmdControllerColliderMatrix[];
 export type ColliderShapeFactory = (index: number, radius: number) => NonNullable<MmdPhysicsStepContext["rigidBodies"]>[number]["shape"];
 type PhysicsBoneObserver = (indices: MmdPhysicsMutableIndexBuffer | undefined, count: number, bodies: MmdPhysicsStepContext["rigidBodies"]) => void;
 type MmdDebugContact = { rigidBodyIndexA: number; rigidBodyIndexB: number };
@@ -280,7 +280,7 @@ export function createControllerColliderPhysicsBackend(
       beforeStep?.();
       stepCount += 1;
       debugContactsStep = -1;
-      const matrices = getMatrices();
+      const matrices = getMatrices(context.inputWorldMatrixSpace);
       if (!matrices.length || !context.skeleton || !context.rigidBodies) {
         controllerBodyCount = 0;
         contactBounds?.beforeStep(undefined, 0);

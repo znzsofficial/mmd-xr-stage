@@ -80,3 +80,52 @@ it('keeps the same paused, skinned PMX hem on two tracked palms with zero haptic
   if (process.env.MMD_HAPTIC_METRICS) console.info('paused PMX hands', { reads: [baseline.calls, gated.calls],
     nativeCalls: [baseline.nativeCalls, gated.nativeCalls], lift: gated.lift, matchedVertexPositions: gated.trajectory.length });
 });
+
+it('follows the animated late waist and reaches the placed actor with a controller', async () => {
+  const { createNodeBulletModule } = await import(new URL('../../../../scripts/node-bullet-stage.mjs', import.meta.url).href);
+  const { clothSmokeFixture } = await import(new URL('../../../../scripts/cloth-smoke-fixture.js', import.meta.url).href);
+  const module = await createNodeBulletModule();
+  const createBackend = vi.fn(createCustomBulletMmdPhysicsBackend);
+  vi.mocked(getBulletModule).mockResolvedValue({ module, createCustomBulletMmdPhysicsBackend: createBackend });
+
+  const controller = new Matrix4().makeTranslation(0, -1000, 0), parked = controller.clone();
+  const runtime = createMmdRuntimeHandle(new Scene(), { controllerColliders: () => [controller, parked] });
+  const camera = new PerspectiveCamera();
+  const { pmx, vmd } = clothSmokeFixture(false, true);
+  const pose = 2;
+  const tick = (seconds = pose) => runtime.update(seconds, true, camera, 1, false, 1 / 60);
+  try {
+    const { modelId } = await runtime.addModel(pmx, [pmx], { physics: true, transform: {
+      positionX: 3, positionY: 1.9, positionZ: -2, rotationY: 40, scale: 0.55,
+    } });
+    await runtime.loadMotion(vmd, 'body', modelId);
+    const mesh = runtime.getModelSurface(modelId)!.mesh;
+    const bullet = createBackend.mock.results[0].value!;
+    const centers = new Float32Array(6);
+    tick(0);
+    expect(bullet.readRigidBodyCenters([0, 1], centers)).toBe(true);
+    expect(centers[0]).toBeCloseTo(0, 5);
+    tick();
+    expect(bullet.readRigidBodyCenters([0, 1], centers)).toBe(true);
+    expect(centers[0]).toBeCloseTo(0.16, 5);
+    expect(mesh.skeleton.bones[0].position.x).toBeCloseTo(0.16, 5);
+
+    for (let i = 0; i < 20; i++) tick();
+    expect(runtime.getControllerContactCount(0)).toBe(0);
+    const point = new Vector3();
+    const aimAt = (y: number) => controller.setPosition(point.set(0.16, y, 0).applyMatrix4(mesh.matrixWorld));
+    aimAt(0.02);
+    for (let i = 0; i < 12; i++) tick();
+    expect(runtime.getControllerContactCount(0)).toBe(0);
+    let hit = false;
+    for (let i = 0; i < 50; i++) {
+      aimAt(0.02 + i * 0.015);
+      tick();
+      hit ||= runtime.getControllerContactCount(0) > 0;
+    }
+    expect(hit).toBe(true);
+    expect(runtime.getControllerContactCount(1)).toBe(0);
+  } finally {
+    runtime.dispose();
+  }
+});
