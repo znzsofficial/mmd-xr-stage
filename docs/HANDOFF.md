@@ -20,7 +20,7 @@
 
 舞台使用 `three-mmd-loader 0.9.1` 加 fork `3259f1b` 的生成补丁。loader 的后台求值已按序处理；场内拨衣、道具碰撞和手柄触觉仍由同步 Bullet 处理。[依赖与实现分工](./three-mmd-loader-maintenance.md) · [后台求值回放](./performance/bullet-step-profile.md#bullet-worker-与舞台交互) · [原生制品与补丁摘要](../loader-source.json)。
 
-**投稿未排期。** 如开始，先选一支大骨架容量校验。[上游已合并成果、借鉴清单和投稿取舍](./three-mmd-loader-upstream.md)。
+**本轮已提两支 loader PR：**[大骨架容量 #53](https://github.com/yohawing/three-mmd-loader/pull/53) 实绘确认 Three r186／r187；[位移赋予 #54](https://github.com/yohawing/three-mmd-loader/pull/54) 补正负倍率链和关节求解回归。两支等待上游审阅，正式版继续用已锁版本。[投稿与测试记录](./three-mmd-loader-upstream.md#webgpu-改动投稿建议)
 
 ## 未排期事项
 

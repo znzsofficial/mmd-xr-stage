@@ -33,7 +33,10 @@
 
 ## WebGPU 改动投稿建议
 
-**投稿未排期。** 若开始，先只提一支[大骨架容量校验](#其他候选如何处理)：让 Three r187 能用骨骼纹理绘制的 PMX 正常上场。用公开生成的模型画出高位骨实际影响的顶点，再验普通骨架、旧版 Three 和真正超设备容量的拒绝行为。排下一支时，从「描边从零显现」和「JS 位移赋予」中挑一项。其余是备选。
+**本轮只提交两支。** 均从 `yohawing/three-mmd-loader:develop@6d53bd1` 独立取改动，舞台继续锁 `3259f1b`。审阅和 CI 状态以 PR 为准。
+
+- [#53：大骨架容量校验](https://github.com/yohawing/three-mmd-loader/pull/53)，fork `review/webgpu-bone-texture-capacity@e858c46`。从舞台的 r187 规则拓展到 r186；同一个生成 PMX 在两个版本都画出由最高索引骨驱动的面片。r184、普通骨架和设备上限拒绝行为均有对照。[实绘](./performance/model-feature-coverage.md#webgpu-xr-大骨架纹理)
+- [#54：JS 位移赋予](https://github.com/yohawing/three-mmd-loader/pull/54)，fork `review/pmx-append-translation@c30e7bd`。修正绑定偏移，关节求解后保留已算出的位移；用公开生成的正负倍率链、本地赋予、骨形态及 IK 对拍随包 WASM。另发现非零帧切轨时的绑定姿势重采问题，独立留待处理。[实测](./performance/model-feature-coverage.md#pmx-赋予pmd-顶点禁边和贴图路径)
 
 2026-11-29 核对：[yohawing loader](https://github.com/yohawing/three-mmd-loader/tree/6d53bd1) 的 `main`／`develop` 均为 `6d53bd1`，npm `0.9.1`；[mmd-anim](https://github.com/yohawing/mmd-anim/releases/tag/v0.5.7) 最新正式版为 `0.5.7`。借鉴的实现固定看 [takahirox `21c18d58`](https://github.com/takahirox/three-mmd-loader/tree/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4)（[MIT 许可证](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/LICENSE)）；核对时其主线 `d0bd6bc` 比参考点只改了协作流程。舞台使用 yohawing 的 loader 加自有 fork 补丁，参考实现没有作为运行时依赖引入。
 
@@ -68,7 +71,7 @@
 
 | 项目 | 来源与投稿边界 |
 |---|---|
-| 大骨架容量校验 | **投稿时首选。** 来自 [Three r187 原生骨骼纹理](https://github.com/mrdoob/three.js/blob/r187/src/nodes/accessors/Skinning.js#L49-L87)，fork [`1db47b2`](https://github.com/znzsofficial/three-mmd-loader/commit/1db47b2) 修正 loader 的提前拒绝。带 `SkinningCapacity.test.ts` 和公开生成的实绘模型。[已有实模证据](./performance/model-feature-coverage.md#webgpu-xr-大骨架纹理) |
+| 大骨架容量校验 | [已提交 #53](https://github.com/yohawing/three-mmd-loader/pull/53)。舞台 fork [`1db47b2`](https://github.com/znzsofficial/three-mmd-loader/commit/1db47b2) 先接 [Three r187 原生骨骼纹理](https://github.com/mrdoob/three.js/blob/r187/src/nodes/accessors/Skinning.js#L49-L87)，投稿版加入 r186 和设备上限的回归。[已有实模证据](./performance/model-feature-coverage.md#webgpu-xr-大骨架纹理) |
 | GPU 共享骨矩阵 | **先提交可复现工作量或开设计讨论。** fork [`7f9afb7`](https://github.com/znzsofficial/three-mmd-loader/commit/7f9afb7) 基于 Three 的共享 uniform group，按活网格和渲染上下文共享；舞台显式启用。验证普通查看器、多演员、材质切换、资源释放与旧版／运动向量回退后再谈 loader 采用；通用骨缓冲方案也适合与 Three 讨论。[实测 21 → 1](./performance/quest-harbour-2026-11-28.md#表面与描边共享骨矩阵缓冲) |
 | CPU 同步、材质形态、Bullet 空流形 | 官方已随 0.9.1 纳入 [#48](https://github.com/yohawing/three-mmd-loader/pull/48)、[#51](https://github.com/yohawing/three-mmd-loader/pull/51) 和 mmd-anim [#73](https://github.com/yohawing/mmd-anim/pull/73)；#49 已被 #51 接替。早期 [#38](https://github.com/yohawing/three-mmd-loader/pull/38)、[#40](https://github.com/yohawing/three-mmd-loader/pull/40) 同样已合入。 |
 | CCD 活跃骨链、刚体中心读取、热切求值器 | 目前留 fork。活跃骨链优化要补新版基准；另两者涉及 API 和生命周期，先讨论有哪些通用调用方。 |
