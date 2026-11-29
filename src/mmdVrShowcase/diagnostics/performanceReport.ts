@@ -130,7 +130,8 @@ export function createPerformanceRecording(requested: RenderRequest, entryStarte
 
 type FirstUseEvent = { startMs:number; toStereoSubmitWallMs:number; maxTrackedIntervalMs:number|null;
   threePipelineRequests:number; threePipelineCallWallMs:number } & (
-  {kind:'entry'} | {kind:'model'; loaderWallMs:number; loadTexturesWallMs:number|null; attachWallMs:number} |
+  {kind:'entry'} | {kind:'model'; loaderWallMs:number; loadTexturesWallMs:number|null; attachWallMs:number;
+    postSubmitMaxTrackedIntervalMs:number|null; postSubmitWindowComplete:boolean} |
   {kind:'style'; mode:import('../mmdRuntime/roomActorBackend').ActorStyleMode; maps?:'skipped'|'load'|'in-flight'|'cached';
     mapLoadFailed?:boolean; mapLoadWallMs?:number; prepareStyleWallMs?:number; repeatPrepareStyle?:boolean});
 type Report = NonNullable<ReturnType<ReturnType<typeof createPerformanceRecording>["finish"]>> & {webgpuFirstUse?:FirstUseEvent[]};

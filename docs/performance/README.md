@@ -4,11 +4,11 @@
 
 2026-11-28 正式版 [`52d8f74`](https://2804ee0d.mmd-xr-stage.pages.dev) 已包含贴图分帧、外套 GPU 下摆、远手柄查询和海站店面剔除；[准备页画质](../release-history.md#发布记录)三档与刷新率常显。优化数字来自桌面对照，实戴结果单列。官方 loader 0.9.1 的 Bullet 已包含[空流形修复](./bullet-step-profile.md#第二轮看舞时两只手柄都离开演员)，并与原生复编候选逐字节一致。
 
-**下次性能验收：**在海站长椅旁首次放下原衣演员，比较从确认放置到双眼上屏后一秒内的最长停顿；原衣两眼和收回再放仍正常。两轮均在首次提交后测到约 **440 ms** 的顶点 uniform 缓冲驱动等待；通用异步预编译多建了管线，未采用。[桌面复现与计时边界](./quest-harbour-2026-11-28.md#把新演员的贴图上传分到已有-xr-帧) · [上游合并与发版状态](../three-mmd-loader-upstream.md)
+**海站冷首放：**诊断已补上双眼提交后的一秒。首放和再放均观察到同一份骨骼矩阵写入 21 个 GPU 缓冲。下一次同机同档对照可从共享骨骼缓冲入手：比较确认到提交后一秒的最长停顿，同时核对原衣双眼、动作和收回再放。[工作量与计时边界](./quest-harbour-2026-11-28.md#双眼提交后的一秒)
 
 **暂缓：**叶簇合并采样未改善长椅机位，海岬整组隐藏也无稳定收益；等有纹理或几何瓶颈证据再看 KTX2 和远景减面。[公园分账](./scenery-render-work.md#海站公园空场逐组隐藏对照)；换引擎、改默认画质、降低物理精度和追 120 Hz 均不列入下一轮。
 
-**Worker 物理暂不排期。** takahirox 的[旧结果丢弃和超时回退](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/docs/worker-physics-validation.md)可作调度参考。若同一舞段证实主线程物理是主要瓶颈，先对照现有 loader 的 [Bullet Worker](https://github.com/yohawing/three-mmd-loader/blob/v0.9.1/docs/api/worker.md#配信と物理)，分开比较主线程耗时和衣物／触觉响应。冷首放的 GPU 驱动等待另查。静音档只核对功能、画面和工作量；计时恢复后再做同机同档配对。
+**Worker 物理仍走同步。** 0.9.1 的 Worker 可离线复现重角色播放；现有通道不能在定格时按独立物理时钟输入双手，也不返回同一步的触觉接触。[实模、拨衣反例和接入条件](./bullet-step-profile.md#bullet-worker-与舞台交互)。静音档只判断功能和工作量。
 
 <a id="下一轮海站-72-hz"></a>
 
@@ -93,6 +93,8 @@
 - 独立阴影图、队列写入／等待、CPU、合成器未计入这些 GPU 分项。`status: unsupported` 表示设备未启用时间戳；`missed` 不补上一次值。窗口级 `modelUpdateCpuMs`、`physicsPoseWork`、`bulletStepWork` 和回调间隔仍是原有 CPU／帧节奏口径。
 
 同一开关还会导出 `webgpuFirstUse`，无需设备支持 GPU 时间戳。`entry` 从本次入口开始，`model` 从运行时开始新建演员（含恢复布局）开始，`style` 从一次有效的画风切换开始。`toStereoSubmitWallMs` 截止到本次就绪后，同一可见跟踪回调内左右两层都提交了最终转色绘制；不证明演员在视野里或头显已呈现。只保留最近 120 条已完成记录。`maxTrackedIntervalMs` 包含提交后的第一个连续回调间隔，以覆盖提交时的阻塞；不跨失追、失焦计算，没有连续样本则为 `null`。
+
+模型另记 `postSubmitMaxTrackedIntervalMs`：双眼提交后的一秒内，取最长连续可见回调间隔。若间隔开始于窗口内、结束在窗口外，仍计完整间隔。`postSubmitWindowComplete` 标记是否连续覆盖一秒；失追、失焦或提前退出保留已经观察到的一段。
 
 模型记录的 `loaderWallMs` 包含 loader 的 `loadTexturesWallMs` 子阶段，`attachWallMs` 单列同步挂接；画风记录的 `mapLoadWallMs` 是可选贴图读取、解码、包装的总墙钟，仅本次发起加载才有。`maps` 区分加载、复用进行中／已缓存的结果和跳过；`prepareStyleWallMs` 是同步准备节点调用，重复调用由 `repeatPrepareStyle` 标出。`threePipelineRequests` 与 `threePipelineCallWallMs` 是该时间段整个 Three 后端新发起的 render/compute 管线创建次数与调用返回前累计墙钟。入口计数从 renderer 初始化后开始，不含原生布料管线、不等待异步编译结束；同时放置或切画风的时间段可能重叠，不相加。
 

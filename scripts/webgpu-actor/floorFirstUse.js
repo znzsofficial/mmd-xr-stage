@@ -4,8 +4,9 @@ import {createPlacementWork} from '../../src/mmdVrShowcase/diagnostics/placement
 // boundary, not live shader modules, device-wide native calls or GPU time.
 export function recordFloorFirstUse(renderer, entryStart, now = () => performance.now()) {
   const backend = renderer.backend, pending = new Set(), ready = new Set(), reports = [];
-  let requests = 0, callMs = 0, previous, stereoFrame = false, eyeMask = 0;
+  let requests = 0, callMs = 0, previous, previousWall, stereoFrame = false, eyeMask = 0;
   const followingInterval = new Set();
+  const placementWindows = new Map();
   function begin(kind, start = now()) {
     const report = {kind, startMs:start-entryStart, maxTrackedIntervalMs:null};
     const job = {report, start, requests, callMs};
@@ -43,8 +44,13 @@ export function recordFloorFirstUse(renderer, entryStart, now = () => performanc
           report.toStereoSubmitWallMs = at-job.start;
           report.threePipelineRequests = requests-job.requests;
           report.threePipelineCallWallMs = callMs-job.callMs;
-          if (reports.length===120) reports.shift();
+          if (reports.length===120) placementWindows.delete(reports.shift());
           reports.push(report); followingInterval.add(report); pending.delete(job);
+          if (report.kind === 'model') {
+            report.postSubmitMaxTrackedIntervalMs = null;
+            report.postSubmitWindowComplete = false;
+            placementWindows.set(report, at + 1000);
+          }
         }
         ready.clear();
       }
@@ -55,20 +61,30 @@ export function recordFloorFirstUse(renderer, entryStart, now = () => performanc
     model(work = createPlacementWork()) { return {...begin('model'),work}; },
     style(mode) { const job=begin('style');job.report.mode=mode;return job; },
     frame(time,views) {
-      const gap = time-previous;
+      const wall = now(), gap = time-previous;
       if (Number.isFinite(gap) && gap>0) {
         const update = report=>{ report.maxTrackedIntervalMs=Math.max(report.maxTrackedIntervalMs??0,gap); };
         for (const {report} of pending) update(report);
         // A block during submission delays the next callback, not this one's timestamp.
         for (const report of followingInterval) update(report);
+        for (const [report, deadline] of placementWindows) {
+          // Include a stall that starts inside the window and ends after it.
+          if (previousWall < deadline) {
+            report.postSubmitMaxTrackedIntervalMs = Math.max(report.postSubmitMaxTrackedIntervalMs ?? 0, gap);
+          }
+          if (wall >= deadline) {
+            report.postSubmitWindowComplete = true;
+            placementWindows.delete(report);
+          }
+        }
       }
-      followingInterval.clear();ready.clear();eyeMask=0;previous=time;
+      followingInterval.clear();ready.clear();eyeMask=0;previous=time;previousWall=wall;
       stereoFrame = views.length===2 && views.some(v=>v.eye==='left') && views.some(v=>v.eye==='right');
       entry.mark();
     },
     endFrame() {stereoFrame=false;},
-    interrupt() {previous=undefined;stereoFrame=false;ready.clear();followingInterval.clear();},
+    interrupt() {previous=undefined;stereoFrame=false;ready.clear();followingInterval.clear();placementWindows.clear();},
     snapshot:()=>reports.map(report=>({...report})),
-    dispose() {backend.finishRender=finish;for (const undo of restore) undo();pending.clear();ready.clear();followingInterval.clear();},
+    dispose() {backend.finishRender=finish;for (const undo of restore) undo();pending.clear();ready.clear();followingInterval.clear();placementWindows.clear();},
   };
 }

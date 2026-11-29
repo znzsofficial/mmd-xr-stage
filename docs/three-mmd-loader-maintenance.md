@@ -6,8 +6,8 @@
 
 | 截至 2026-11-29 | 使用的版本 | 去哪里核对 |
 |---|---|---|
-| 本项目正式站 | loader 0.9.1 + fork `544610d`，Three r187 | [发布记录](./release-history.md) · [源码锁定清单](../loader-source.json)：351 个 loader `dist/` 文件 |
-| 我们的 fork | [`main@544610d`](https://github.com/znzsofficial/three-mmd-loader/commit/544610d) | TSL 的本体、描边和阴影共用骨架空间 SDEF，并兼容 Three 的大骨架纹理。使用 npm 和 `package-lock.json` |
+| 本项目使用 | loader 0.9.1 + fork `ffba638`，Three r187 | [发布记录](./release-history.md) · [源码锁定清单](../loader-source.json)：351 个 loader `dist/` 文件 |
+| 我们的 fork | [`main@ffba638`](https://github.com/znzsofficial/three-mmd-loader/commit/ffba638) | 保留 TSL 的骨架空间 SDEF、大骨架纹理，并实现 SubTexture 与从零显现的描边。使用 npm 和 `package-lock.json` |
 | 官方 | [`v0.9.1@6d53bd1`](https://github.com/yohawing/three-mmd-loader/releases/tag/v0.9.1)，mmd-anim 0.5.7 | 开发依赖锁定 Three r184；舞台继续使用 r187 |
 
 官方 tag 和 fork 都锁定 `mmd-anim@ea8153c`（0.5.7）。核心 WASM 与 `public/mmd/0.9.1/` 的 Bullet JS／WASM 来自完整性已核对的官方 npm 包。[Bullet #73](./three-mmd-loader-upstream.md#已合并bullet-空接触流形) 随包发布；两份 Bullet WASM 与此前复编回归候选逐字节一致。旧 Bullet 路径与解析 WASM 的哈希路径继续供已打开的标签页使用。
@@ -20,7 +20,7 @@
 | 阴影 | 官方提供 r187 兼容的 TSL 阴影 pass。舞台在 XR 关闭专用自阴影代理，避免污染左眼，保留普通投地阴影。 |
 | 骨架和物理求值 | 官方在渲染同步中对每个共享骨架只更新一次。fork 优化 CCD 活跃骨链；`readRigidBodyCenters` 供失追后恢复，`createDetachedRuntime` / `exchangeRuntime` 用于开关物理时保留演员和动作。 |
 | WebGPU SDEF | fork 在 `positionNode` 前完成 SDEF，本体、边线和阴影共用变形；保留用来做表面查询的原始属性。普通模型沿用 Three 蒙皮。[实绘对照](./performance/model-feature-coverage.md#webgpu-xr-的-sdef) |
-| 材质、UV 与加载 | 官方求值并绘制材质形态，包括透明度、描边和贴图系数。fork 保留标准／附加 UV、同图透明度采样和每材质独立 UV 判定。WebGPU 换图只换每槽的取样纹理，保留上游的 RGB 与透明度节点。 |
+| 材质、UV 与加载 | 官方求值材质形态。fork 让 PMX 模式 3 从已求值的附加 UV 取 RGBA，并为作者开边且会显现的材质保留描边；继续使用独立 UV 判定和同图透明度采样。WebGPU 换图只换底图，[纹样和描边回归](./performance/model-feature-coverage.md#subtexture-与动态描边)见实绘记录。 |
 | 帧时与诊断 | fork 提供可选的调试快照开关、矩阵传播合并及分段计时；舞台按需采样，不写入私有文件名。见[物理切换](./performance/physics-toggle.md)与[运行时测量](./performance/xr-runtime-performance.md)。 |
 | 玩家功能 | 背包、GLB/glTF 物件、衣柜、持物、GPU 裙摆与跨后端续场由舞台实现。它们不随官方 loader 单独发版。 |
 

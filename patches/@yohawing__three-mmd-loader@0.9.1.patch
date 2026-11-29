@@ -678,24 +678,35 @@ index 2c76966..616db80 100644
      readonly runtime: MmdRuntime;
      readonly source: ThreeMmdModelSourceDescriptor;
 diff --git a/dist/three/loaded-model.js b/dist/three/loaded-model.js
-index ec6db7f..815827a 100644
+index ec6db7f..92cd8d5 100644
 --- a/dist/three/loaded-model.js
 +++ b/dist/three/loaded-model.js
-@@ -1,11 +1,12 @@
+@@ -1,12 +1,22 @@
  import * as THREE from "three";
  import { MMD_SELF_SHADOW_LAYER } from "./shadow.js";
  import { createMmdMaterialMorphSync } from "./material/material-morph.js";
 +import { createUvMorphSync } from "./uv-morphs.js";
  import { mmdMaterialCastsSelfShadow, syncMmdModelShadowFlags, mmdMaterialCastsShadow as mmdMaterialCastsShadowInternal } from "./material/material-metadata.js";
- import { createMmdMaterialRenderOrderMeshes as createMmdMaterialRenderOrderMeshesInternal, createMmdOutlineMeshes as createMmdOutlineMeshesInternal } from "./outline.js";
+-import { createMmdMaterialRenderOrderMeshes as createMmdMaterialRenderOrderMeshesInternal, createMmdOutlineMeshes as createMmdOutlineMeshesInternal } from "./outline.js";
++import { createMmdMaterialRenderOrderMeshes as createMmdMaterialRenderOrderMeshesInternal, createMmdOutlineMeshes as createMmdOutlineMeshesInternal, findMmdMorphActivatedOutlineSlots } from "./outline.js";
  import { warnDeprecatedApi } from "./loader-options.js";
  import { unwrapThreeMmdAnimation } from "./loader-animation.js";
 -export function createThreeMmdModel(options) {
 +export function createThreeMmdModel({ runtime, morphs = [], ...options }) {
      const bodyMeshes = readMorphSplitBodyMeshes(options.mesh);
++    const morphActivatedOutlineSlots = findMmdMorphActivatedOutlineSlots(options.materials, morphs);
++    if (morphActivatedOutlineSlots) {
++        // WebGPU attaches its outline groups later, including when no WebGL
++        // proxies were requested. Split WebGL bodies keep the same source slots.
++        options.mesh.userData.mmdMorphActivatedOutlineSlots = morphActivatedOutlineSlots;
++        for (const mesh of bodyMeshes) {
++            mesh.userData.mmdMorphActivatedOutlineSlots = morphActivatedOutlineSlots;
++        }
++    }
      const outlineSources = bodyMeshes.length > 0 ? bodyMeshes : [options.mesh];
      const outlineMeshes = options.outlines
-@@ -41,9 +42,11 @@ export function createThreeMmdModel(options) {
+         ? outlineSources.flatMap((mesh) => createMmdOutlineMeshesInternal({
+@@ -41,9 +51,11 @@ export function createThreeMmdModel(options) {
      object.name = options.mesh.name;
      object.add(options.mesh, ...bodyMeshes, ...renderOrderMeshes, ...outlineMeshes);
      const runtimeTickOptions = { mesh: object };
@@ -709,7 +720,7 @@ index ec6db7f..815827a 100644
          return state;
      };
      return {
-@@ -59,7 +62,14 @@ export function createThreeMmdModel(options) {
+@@ -59,7 +71,14 @@ export function createThreeMmdModel(options) {
          joints: options.joints,
          outlineMeshes,
          renderOrderMeshes,
@@ -725,7 +736,7 @@ index ec6db7f..815827a 100644
          source: options.source,
          diagnostics: {
              core: options.coreDiagnostic,
-@@ -73,30 +83,27 @@ export function createThreeMmdModel(options) {
+@@ -73,30 +92,27 @@ export function createThreeMmdModel(options) {
              return options.textureDiagnostics;
          },
          setAnimation(animation) {
@@ -836,6 +847,107 @@ index 1109472..ebfbfc0 100644
      createRuntime(context) {
          const explicitRuntime = this.options.runtimeFactory?.(context);
          if (explicitRuntime) {
+diff --git a/dist/three/material/material-shader-hooks.js b/dist/three/material/material-shader-hooks.js
+index 40c3422..cf6973a 100644
+--- a/dist/three/material/material-shader-hooks.js
++++ b/dist/three/material/material-shader-hooks.js
+@@ -1,6 +1,7 @@
+ import * as THREE from "three";
+ import { configureMmdTexture } from "../textures.js";
+ import { clampColor } from "../utils.js";
++import { MMD_ALPHA_ZERO_DISCARD_THRESHOLD } from "./material-metadata.js";
+ // MMD's default directional light is (154,154,154)/255 ~= 0.604 (NOT white) and is
+ // baked into the material, independent of the host scene's lights. See
+ // ../unity-mmd-loader/docs/mmd-shading-notes.md §3.
+@@ -127,7 +128,7 @@ const MMD_OPAQUE_FRAGMENT = [
+     "    vec3 ywMmdTex = ywMmdApplyAddFactor( ywMmdApplyMul( sampledMmdDiffuse.rgb, mmdTextureFactor ), mmdTextureAddFactor );",
+     "    ywMmdBase *= ywMmdTex;",
+     "  #endif",
+-    "  #ifdef USE_MMD_SPHERE",
++    "  #if defined( USE_MMD_SPHERE ) && MMD_SPHERE_MODE != 3",
+     // MMD's BShadowSphiaTexture interpolates view-normal XY without fragment
+     // renormalization. Images use top-down UVs (flipY=false).
+     "    vec2 ywMmdSphereUv = vec2( vMmdNormal.x * 0.5 + 0.5, 0.5 - vMmdNormal.y * 0.5 );",
+@@ -145,10 +146,13 @@ const MMD_OPAQUE_FRAGMENT = [
+     "    #elif MMD_SPHERE_MODE == 2",
+     // The aggregated morph factor already contains the sphere weight (identity = 1).
+     "      ywMmdBase += ywMmdApplyAddFactor( ywMmdApplyAdd( ywMmdSphere, mmdSphereFactor ), mmdSphereAddFactor );",
+-    "    #elif MMD_SPHERE_MODE == 3",
+-    "      ywMmdBase = mix( ywMmdBase, ywMmdSphere, mmdSphereFactor.a );",
+     "    #endif",
+     "  #endif",
++    "  #if defined( USE_MMD_SPHERE ) && MMD_SPHERE_MODE == 3",
++    "    vec3 ywMmdSubTexture = ywMmdLinearToGamma( ywMmdSubTextureTexel.rgb );",
++    // PMX RGB-only reconstruction (MME Basic/full.fx); alpha came from the texel.
++    "    ywMmdBase *= mix( vec3( 1.0 ), ywMmdSubTexture * mmdSphereFactor.rgb + mmdSphereAddFactor.rgb, mmdSphereFactor.a + mmdSphereAddFactor.a );",
++    "  #endif",
+     "  #ifdef USE_GRADIENTMAP",
+     // §10.2/§10.4: the switch between "ramp" and "dual-lerp, no ramp at all" is the
+     // SCENE self-shadow ON/OFF toggle (USE_SHADOWMAP, driven by
+@@ -331,6 +335,24 @@ export function attachMmdSphereTexture(material, sphereMode, texture) {
+     if (!texture.userData.mmdTextureInfo) {
+         configureMmdTexture(texture);
+     }
++    const subTexture = sphereMode === "subTexture";
++    let hasSubTextureUv = material.userData.mmdSubTextureHasUv1 === true;
++    if (subTexture) {
++        const previousOnBeforeRender = material.onBeforeRender.bind(material);
++        material.onBeforeRender = (...args) => {
++            previousOnBeforeRender(...args);
++            const hasUv = args[3].hasAttribute("uv1");
++            if (hasSubTextureUv !== hasUv) {
++                hasSubTextureUv = hasUv;
++                material.needsUpdate = true;
++            }
++            if (texture.matrixAutoUpdate)
++                texture.updateMatrix();
++        };
++        material.transparent = true;
++        if (material.colorWrite && material.alphaTest <= 0)
++            material.alphaTest = MMD_ALPHA_ZERO_DISCARD_THRESHOLD;
++    }
+     const previousOnBeforeCompile = material.onBeforeCompile.bind(material);
+     const previousProgramCacheKey = material.customProgramCacheKey.bind(material);
+     material.userData.mmdSphereMap = {
+@@ -361,8 +383,37 @@ export function attachMmdSphereTexture(material, sphereMode, texture) {
+             "uniform vec4 mmdSphereFactor;",
+             "uniform vec4 mmdSphereAddFactor;"
+         ].join("\n"));
++        if (subTexture) {
++            if (texture.matrixAutoUpdate)
++                texture.updateMatrix();
++            shader.uniforms.mmdSphereUvTransform = { value: texture.matrix };
++            shader.vertexShader = shader.vertexShader
++                .replace("#include <uv_pars_vertex>", [
++                "#include <uv_pars_vertex>",
++                // Three already declares uv1 for some built-in texture channels.
++                // Reading two components is sufficient for the loader's vec4 PMX attribute.
++                ...(hasSubTextureUv ? ["#ifndef USE_UV1", "attribute vec2 uv1;", "#endif"] : []),
++                "uniform mat3 mmdSphereUvTransform;",
++                "varying vec2 vMmdSubTextureUv;"
++            ].join("\n"))
++                .replace("#include <uv_vertex>", [
++                "#include <uv_vertex>",
++                `vMmdSubTextureUv = ( mmdSphereUvTransform * vec3( ${hasSubTextureUv ? "uv1" : "vec2( 0.0 )"}, 1.0 ) ).xy;`
++            ].join("\n"));
++            shader.fragmentShader = shader.fragmentShader
++                .replace("#include <uv_pars_fragment>", "#include <uv_pars_fragment>\nvarying vec2 vMmdSubTextureUv;")
++                .replace("#include <alphatest_fragment>", [
++                "vec4 ywMmdSubTextureTexel = texture2D( mmdSphereMap, vMmdSubTextureUv );",
++                "diffuseColor.a *= ywMmdSubTextureTexel.a;",
++                // An intentionally color-suppressed PMX material at opacity zero can still write depth.
++                "#ifndef USE_ALPHATEST",
++                "if ( opacity > 0.0 && diffuseColor.a <= 0.0 ) discard;",
++                "#endif",
++                "#include <alphatest_fragment>"
++            ].join("\n"));
++        }
+     };
+-    material.customProgramCacheKey = () => `${previousProgramCacheKey()}-yw-mmd-sphere-${sphereMode}`;
++    material.customProgramCacheKey = () => `${previousProgramCacheKey()}-yw-mmd-sphere-${sphereMode}${subTexture && hasSubTextureUv ? "-uv1" : ""}`;
+     material.needsUpdate = true;
+ }
+ export function mmdSphereModeToUniform(sphereMode) {
 diff --git a/dist/three/material/material-texture-set.d.ts b/dist/three/material/material-texture-set.d.ts
 index 2f0df61..cf92c73 100644
 --- a/dist/three/material/material-texture-set.d.ts
@@ -909,7 +1021,7 @@ index 410a7ad..5da68b0 100644
  }
  export type ThreeMmdSphereMappedToonMaterial = THREE.MeshToonMaterial & {
 diff --git a/dist/three/materials.js b/dist/three/materials.js
-index 20234e3..64c4af8 100644
+index 20234e3..d71adfa 100644
 --- a/dist/three/materials.js
 +++ b/dist/three/materials.js
 @@ -32,7 +32,8 @@ export async function applyThreeMmdMaterialTextures(threeMaterials, mmdMaterials
@@ -922,15 +1034,214 @@ index 20234e3..64c4af8 100644
      await Promise.all(mmdMaterials.map(async (mmdMaterial, materialIndex) => {
          const material = threeMaterials[materialIndex];
          if (!material) {
-@@ -46,7 +47,7 @@ export async function applyThreeMmdMaterialTextures(threeMaterials, mmdMaterials
+@@ -45,25 +46,34 @@ export async function applyThreeMmdMaterialTextures(threeMaterials, mmdMaterials
+         if (gradientMap) {
              material.gradientMap = gradientMap;
          }
-         if (options.geometry) {
+-        if (options.geometry) {
 -            const { transparencyMode, textureTransparencyMode, morphAlphaTransparent, diagnostic } = evaluateMmdDefaultMaterialTransparency(mmdMaterial, options.morphs ?? [], options.geometry, materialIndex, texture, { geometryAwareAlpha: options.geometryAwareAlpha });
-+            const { transparencyMode, textureTransparencyMode, morphAlphaTransparent, diagnostic } = evaluateMmdDefaultMaterialTransparency(mmdMaterial, options.morphs ?? [], options.geometry, materialIndex, texture, { geometryAwareAlpha: options.geometryAwareAlpha, alphaTiles, localPngAlphaTiles: options.localPngAlphaTiles });
++        const hasSubTexture = mmdMaterial.sphereMode === "subTexture" && sphereTexture !== undefined;
++        if (options.geometry || hasSubTexture) {
++            const evaluated = options.geometry
++                ? evaluateMmdDefaultMaterialTransparency(mmdMaterial, options.morphs ?? [], options.geometry, materialIndex, texture, { geometryAwareAlpha: options.geometryAwareAlpha, alphaTiles, localPngAlphaTiles: options.localPngAlphaTiles })
++                : undefined;
++            // UV1 animation can visit any alpha texel, regardless of the diffuse UV0 scan.
++            const baseMode = evaluated?.transparencyMode ?? mmdMaterialTransparencyMode(mmdMaterial, !!texture);
++            const transparencyMode = hasSubTexture ? "alphaBlend" : baseMode;
++            const cutoffMode = baseMode === "alphaTest" ? baseMode : transparencyMode;
              material.transparent = transparencyMode === "alphaBlend";
              material.depthWrite = mmdMaterialDepthWrite(transparencyMode);
              const suppressesColor = mmdMaterialSuppressesColorAtAlpha(mmdMaterial.diffuse[3], mmdMaterial.flags);
+             material.colorWrite = !suppressesColor;
+             // Color-suppressed materials (alpha 0 + shadow flags) must keep writing depth,
+             // so they never get the zero-alpha discard.
+-            material.alphaTest = suppressesColor ? 0 : mmdTransparencyModeAlphaTest(transparencyMode);
++            material.alphaTest = suppressesColor ? 0 : mmdTransparencyModeAlphaTest(cutoffMode);
+             attachMmdMaterialMetadata(material, mmdMaterial, materialIndex, transparencyMode);
+-            material.userData.mmdMaterial.textureTransparencyMode = textureTransparencyMode;
+-            if (morphAlphaTransparent) {
++            material.userData.mmdMaterial.textureTransparencyMode = evaluated?.textureTransparencyMode;
++            if (evaluated?.morphAlphaTransparent) {
+                 material.userData.mmdMaterial.morphAlphaTransparent = true;
+             }
+-            if (materialDiagnostics) {
+-                materialDiagnostics[materialIndex] = diagnostic;
++            if (materialDiagnostics && evaluated) {
++                materialDiagnostics[materialIndex] = { ...evaluated.diagnostic, finalTransparencyMode: transparencyMode };
+             }
+         }
+         if (sphereTexture) {
++            if (hasSubTexture)
++                material.userData.mmdSubTextureHasUv1 = options.geometry?.hasAttribute("uv1") === true;
+             material.userData.mmdSphereTexture = sphereTexture;
+             attachMmdSphereTexture(material, mmdMaterial.sphereMode, sphereTexture);
+         }
+diff --git a/dist/three/outline.d.ts b/dist/three/outline.d.ts
+index 32e9984..4bd3c8a 100644
+--- a/dist/three/outline.d.ts
++++ b/dist/three/outline.d.ts
+@@ -1,4 +1,4 @@
+-import type { MaterialInfo, MaterialRuntimeState } from "../parser/model/modelTypes.js";
++import type { MaterialInfo, MaterialRuntimeState, MorphData } from "../parser/model/modelTypes.js";
+ import * as THREE from "three";
+ export interface MmdOutlineOptions {
+     readonly scale?: number;
+@@ -18,6 +18,7 @@ export interface MmdMaterialRenderOrderMeshOptions {
+ export interface MmdOutlineRenderOrderOptions {
+     readonly renderOrderBase?: number;
+ }
++export declare function findMmdMorphActivatedOutlineSlots(materials: readonly MaterialInfo[], morphs: readonly MorphData[]): readonly boolean[] | undefined;
+ export declare function createMmdOutlineMeshes(model: MmdOutlineModelSource, options?: MmdOutlineOptions & MmdOutlineRenderOrderOptions): THREE.SkinnedMesh[];
+ export declare function attachMmdOutlineExpansion(material: THREE.Material, outlineWidth: number, hasVertexEdgeScale: boolean): void;
+ export declare function createMmdMaterialRenderOrderMeshes(model: MmdOutlineModelSource, options?: MmdMaterialRenderOrderMeshOptions): THREE.SkinnedMesh[];
+diff --git a/dist/three/outline.js b/dist/three/outline.js
+index 6ee7635..10c8f8e 100644
+--- a/dist/three/outline.js
++++ b/dist/three/outline.js
+@@ -3,9 +3,45 @@ import { computeMmdMaterialRenderOrder, mmdMaterialCastsShadow, mmdMaterialCasts
+ import { createMmdShadowDepthMaterial } from "./material/material-shadow.js";
+ import { MMD_SELF_SHADOW_LAYER } from "./shadow.js";
+ import { clampColor } from "./utils.js";
++export function findMmdMorphActivatedOutlineSlots(materials, morphs) {
++    const materialMorphs = morphs.filter((morph) => morph.materialOffsets?.length > 0);
++    if (materialMorphs.length === 0)
++        return undefined;
++    const slots = [];
++    for (const [materialIndex, material] of materials.entries()) {
++        let hasWidth = material.edgeSize > 0;
++        let hasAlpha = clampColor(material.edgeColor[3]) > 0;
++        if (!material.flags.edge || (hasWidth && hasAlpha)) {
++            continue;
++        }
++        for (const morph of materialMorphs) {
++            // Multiplication cannot lift zero. Sum a morph's additive offsets for
++            // this slot before testing them; the offsets all share the same weight.
++            let widthDelta = 0;
++            let alphaDelta = 0;
++            for (const offset of morph.materialOffsets ?? []) {
++                if (offset.operation === "add" && (offset.materialIndex === -1 || offset.materialIndex === materialIndex)) {
++                    widthDelta += offset.edgeSize;
++                    alphaDelta += offset.edgeColor[3];
++                }
++            }
++            // Weights may be signed (e.g. a group morph). The evaluated per-frame
++            // state still decides whether both width and alpha are actually positive.
++            hasWidth ||= Number.isFinite(widthDelta) && widthDelta !== 0;
++            hasAlpha ||= Number.isFinite(alphaDelta) && alphaDelta !== 0;
++            if (hasWidth && hasAlpha) {
++                slots[materialIndex] = true;
++                break;
++            }
++        }
++    }
++    return slots.length > 0 ? slots : undefined;
++}
+ export function createMmdOutlineMeshes(model, options = {}) {
+     const materialInfos = model.materials;
++    const morphActivatedSlots = model.mesh.userData.mmdMorphActivatedOutlineSlots;
+     if (!options.forceFallback &&
++        !morphActivatedSlots &&
+         !materialInfos.some((material) => material.flags.edge && material.edgeSize > 0)) {
+         return [];
+     }
+@@ -17,15 +53,20 @@ export function createMmdOutlineMeshes(model, options = {}) {
+     const meshes = [];
+     for (let materialIndex = 0; materialIndex < materialInfos.length; materialIndex += 1) {
+         const materialInfo = materialInfos[materialIndex];
+-        const hasEdge = !!materialInfo?.flags.edge && materialInfo.edgeSize > 0;
+-        if (!materialInfo || (!hasEdge && !options.forceFallback)) {
++        if (!materialInfo) {
++            continue;
++        }
++        const hasAuthoredWidth = materialInfo.flags.edge && materialInfo.edgeSize > 0;
++        const hasMorphActivatedEdge = materialInfo.flags.edge && morphActivatedSlots?.[materialIndex] === true;
++        const fallback = !hasAuthoredWidth && !!options.forceFallback;
++        if (!hasAuthoredWidth && !hasMorphActivatedEdge && !fallback) {
+             continue;
+         }
+         const group = model.mesh.geometry.groups.find((item) => item.materialIndex === materialIndex);
+         if (!group) {
+             continue;
+         }
+-        const outlineMaterial = createMmdOutlineMaterial(materialInfo, materialIndex, options, hasVertexEdgeScale);
++        const outlineMaterial = createMmdOutlineMaterial(materialInfo, materialIndex, options, hasVertexEdgeScale, fallback);
+         const outline = new MmdOutlineProxyMesh(model.mesh.geometry, outlineMaterial, group.start, group.count);
+         outline.name = `${model.mesh.name || "mmd"} outline material ${materialIndex}`;
+         outline.scale.setScalar(options.scale ?? 1);
+@@ -40,7 +81,7 @@ export function createMmdOutlineMeshes(model, options = {}) {
+         outline.userData.mmdOutlineProxy = {
+             sourceMaterialIndex: materialIndex,
+             edgeSize: materialInfo.edgeSize,
+-            fallback: !hasEdge && !!options.forceFallback,
++            fallback,
+             start: group.start,
+             count: group.count
+         };
+@@ -48,10 +89,11 @@ export function createMmdOutlineMeshes(model, options = {}) {
+     }
+     return meshes;
+ }
+-function createMmdOutlineMaterial(material, index, options, hasVertexEdgeScale) {
+-    const hasEdge = material.flags.edge && material.edgeSize > 0;
++function createMmdOutlineMaterial(material, index, options, hasVertexEdgeScale, fallback) {
+     const suppressColor = mmdMaterialSuppressesColorAtAlpha(material.diffuse[3], material.flags);
+-    const visible = !suppressColor && (hasEdge || !!options.forceFallback);
++    const outlineWidth = fallback ? 0.5 : Math.max(material.edgeSize, 0);
++    const alpha = fallback ? 1 : clampColor(material.edgeColor[3]);
++    const visible = !suppressColor && outlineWidth > 0 && alpha > 0;
+     // Edge x texture-alpha policy (shading-note §12): real MMD 9.32 draws a FLAT,
+     // texture-independent inverted-hull edge (saba mmd_edge.frag never samples the body
+     // texture). Verified against the golden: the solid black edge shows THROUGH a cutout
+@@ -66,15 +108,14 @@ function createMmdOutlineMaterial(material, index, options, hasVertexEdgeScale)
+     // (verified: a DoubleSide hull regressed mmd-tga-regular-hair-alpha-opaque). The
+     // both-face ramp quad still gets its black zero-alpha band because its triangles face
+     // away from the camera, so the BackSide hull is what rasterises there.
+-    const outlineWidth = mmdOutlineExpansionWidth(material, options, hasEdge);
+     const parameters = {
+-        color: hasEdge
+-            ? new THREE.Color(material.edgeColor[0], material.edgeColor[1], material.edgeColor[2])
+-            : new THREE.Color(options.fallbackColor ?? 0x05070a),
+-        opacity: visible ? clampColor(hasEdge ? material.edgeColor[3] : 1) : 0,
++        color: fallback
++            ? new THREE.Color(options.fallbackColor ?? 0x05070a)
++            : new THREE.Color(material.edgeColor[0], material.edgeColor[1], material.edgeColor[2]),
++        opacity: suppressColor ? 0 : alpha,
+         transparent: true,
+         side: THREE.BackSide,
+-        depthWrite: true,
++        depthWrite: visible,
+         depthTest: true,
+         polygonOffset: true,
+         // The hull is shifted outlineWidth CSS pixels sideways, so at a given pixel
+@@ -99,7 +140,7 @@ function createMmdOutlineMaterial(material, index, options, hasVertexEdgeScale)
+         sourceMaterialIndex: index,
+         alphaCutout: false,
+         alphaTest: 0,
+-        fallback: !hasEdge && !!options.forceFallback
++        fallback
+     };
+     return outlineMaterial;
+ }
+@@ -213,10 +254,6 @@ function updateMmdOutlineViewport(renderer, target, currentViewport, pixelRatioU
+     target.set(currentViewport.z, currentViewport.w);
+     pixelRatioUniform.value = renderer.getPixelRatio?.() || 1;
+ }
+-function mmdOutlineExpansionWidth(material, options, hasEdge) {
+-    const edgeSize = hasEdge ? material.edgeSize : options.forceFallback ? 0.5 : 0;
+-    return Math.max(edgeSize, 0);
+-}
+ function mmdOutlinePolygonOffsetFactor(outlineWidth) {
+     return 1 + 2 * Math.max(outlineWidth, 0);
+ }
+@@ -369,7 +406,7 @@ function syncMmdOutlineMaterialState(material, states, fallbackIndex) {
+     material.opacity = fallback ? material.opacity : alpha;
+     material.transparent = true;
+     material.visible = !suppressColor && (fallback || (state.edgeSize > 0 && alpha > 0));
+-    material.depthWrite = true;
++    material.depthWrite = material.visible && material.opacity > 0;
+     material.polygonOffsetFactor = mmdOutlinePolygonOffsetFactor(outlineWidth);
+     if (!metadata) {
+         metadata = {};
 diff --git a/dist/three/performance.js b/dist/three/performance.js
 index 21175b4..4816acc 100644
 --- a/dist/three/performance.js
@@ -1248,7 +1559,7 @@ index 5eac275..d218db7 100644
 +export { computeMmdTslSparsePositionMorphs, disposeMmdTslSparsePositionMorphs, enableMmdTslSparsePositionMorphs, invalidateMmdTslSparseMorphOutputs } from "./sparse-morph-runtime.js";
  export { createMmdTslModelLoadOptions, createMmdTslPipeline, createModelLoadOptions } from "./pipeline.js";
 diff --git a/dist/webgpu/material-assembly.js b/dist/webgpu/material-assembly.js
-index c7600eb..e05cffa 100644
+index c7600eb..9c4b931 100644
 --- a/dist/webgpu/material-assembly.js
 +++ b/dist/webgpu/material-assembly.js
 @@ -1,6 +1,7 @@
@@ -1259,6 +1570,15 @@ index c7600eb..e05cffa 100644
  const sourceMaterialDisposalStates = new WeakMap();
  /** @experimental */
  export function createMmdTslMaterialFromSource(sourceMaterial, options = {}) {
+@@ -46,7 +47,7 @@ export function createMmdTslMaterialFromSource(sourceMaterial, options = {}) {
+     // MMD renders no-cull materials in one draw. Keep that contract if a material
+     // morph later changes an initially opaque material into a transparent one.
+     material.forceSinglePass = metadata.flags?.doubleSided === true && sourceMaterial.side === THREE.DoubleSide;
+-    material.alphaTest = sourceMaterial.alphaTest;
++    material.alphaTest = sourceMaterial.alphaTest || (sourceMaterial.colorWrite ? material.alphaTest : 0);
+     syncMmdTslMaterialState(material, createMaterialRuntimeStateForSource(sourceMaterial, metadata, textures.sphereMap));
+     if (sourceMaterial.userData.mmdMaterialState) {
+         // Share the evaluated material-morph state object; the pipeline re-syncs it per frame.
 @@ -82,9 +83,12 @@ function disposeSourceMaterialOnce(sourceMaterial) {
  }
  /** @experimental */
@@ -1272,7 +1592,7 @@ index c7600eb..e05cffa 100644
          // Replacement transfers the source material's lifetime to the node
          // material without disposing textures that remain in the TSL graph.
          nodeMaterial.addEventListener("dispose", disposeSourceMaterialOnce(sourceMaterial));
-@@ -94,9 +98,12 @@ export function replaceMmdModelMaterialsWithTsl(mesh, options = {}) {
+@@ -94,10 +98,14 @@ export function replaceMmdModelMaterialsWithTsl(mesh, options = {}) {
      if (options.appendOutlineGroups === true) {
          appendMmdTslOutlineGroups(mesh, options);
      }
@@ -1283,9 +1603,17 @@ index c7600eb..e05cffa 100644
  export function appendMmdTslOutlineGroups(mesh, options = {}) {
 +    const sdef = prepareMmdTslSdefGeometry(mesh);
      const materialList = Array.isArray(mesh.material) ? [...mesh.material] : [mesh.material];
++    const morphActivatedSlots = mesh.userData.mmdMorphActivatedOutlineSlots;
      const bodyGroups = mesh.geometry.groups.map((group) => ({
          start: group.start,
-@@ -114,6 +121,8 @@ export function appendMmdTslOutlineGroups(mesh, options = {}) {
+         count: group.count,
+@@ -110,10 +118,13 @@ export function appendMmdTslOutlineGroups(mesh, options = {}) {
+             continue;
+         }
+         const metadata = readMmdMaterialMetadata(sourceMaterial);
+-        if (!mmdMaterialHasVisibleOutline(metadata, options.forceOutlineGroups === true)) {
++        const hasMorphActivatedEdge = metadata.flags?.edge === true && morphActivatedSlots?.[group.materialIndex] === true;
++        if (!hasMorphActivatedEdge && !mmdMaterialHasVisibleOutline(metadata, options.forceOutlineGroups === true)) {
              continue;
          }
          const outlineMaterial = createMmdTslOutlineMaterial(metadata, options, group.materialIndex);
@@ -1294,11 +1622,27 @@ index c7600eb..e05cffa 100644
          const outlineMaterialIndex = materialList.length;
          materialList.push(outlineMaterial);
          mesh.geometry.addGroup(group.start, group.count, outlineMaterialIndex);
+@@ -137,6 +148,7 @@ function createMmdTslOutlineMaterial(metadata, options, sourceMaterialIndex) {
+     const material = new THREE.MeshBasicNodeMaterial({
+         color: new THREE.Color(edgeColor[0], edgeColor[1], edgeColor[2]),
+         opacity: edgeColor[3],
++        visible: outlineWidth > 0 && edgeColor[3] > 0,
+         transparent: true,
+         side: THREE.BackSide,
+         depthWrite: true,
 diff --git a/dist/webgpu/material-core.js b/dist/webgpu/material-core.js
-index 8a2e4eb..a4fc491 100644
+index 8a2e4eb..020e9f1 100644
 --- a/dist/webgpu/material-core.js
 +++ b/dist/webgpu/material-core.js
-@@ -59,11 +59,17 @@ export function createMmdTslToonMaterial(options = {}) {
+@@ -1,6 +1,6 @@
+ import * as THREE from "three/webgpu";
+ import * as TSL from "three/tsl";
+-import { mmdMaterialDepthWrite, mmdMaterialSuppressesColorAtAlpha } from "../three/material/material-metadata.js";
++import { MMD_ALPHA_ZERO_DISCARD_THRESHOLD, mmdMaterialDepthWrite, mmdMaterialSuppressesColorAtAlpha } from "../three/material/material-metadata.js";
+ import { clampColor } from "../three/utils.js";
+ /** @experimental */
+ export const MMD_TSL_DEFAULT_LIGHT_COLOR = 154 / 255;
+@@ -59,11 +59,24 @@ export function createMmdTslToonMaterial(options = {}) {
      const material = new MmdTslToonNodeMaterial({ color: 0xffffff });
      const uniforms = createMmdTslMaterialUniforms(options);
      material.userData.mmdTslMaterialUniforms = uniforms;
@@ -1307,8 +1651,15 @@ index 8a2e4eb..a4fc491 100644
 +    const diffuseTexel = diffuseSampler?.sample(TSL.uv());
 +    const nodes = createMmdTslColorNodes({ ...options, uniforms }, diffuseTexel);
      material.colorNode = nodes.color;
-+    if (diffuseSampler) {
++    const hasSubTexture = options.sphereMap !== undefined && options.sphereMode === "subTexture";
++    if (hasSubTexture) {
++        material.transparent = true;
++        material.alphaTest = MMD_ALPHA_ZERO_DISCARD_THRESHOLD;
++        material.userData.mmdTslHasSubTexture = true;
++    }
++    if (diffuseSampler || hasSubTexture) {
 +        // Keep one editable binding for all samples of this slot, including opacity.
++        // Style relighting also needs the UV1 pigment; swapping diffuse never replaces it.
 +        material.userData.mmdTslDiffuse = { sampler: diffuseSampler, factor: nodes.texturedDiffuse };
 +    }
      let opacity;
@@ -1319,7 +1670,25 @@ index 8a2e4eb..a4fc491 100644
      }
      if (nodes.sphereAlpha) {
          opacity = (opacity ?? TSL.materialOpacity).mul(nodes.sphereAlpha);
-@@ -99,7 +105,7 @@ function applySphereComposite(base, sphereMode, compositeSphere, sphereTextureFa
+@@ -83,23 +96,20 @@ export function createMmdTslToonMaterial(options = {}) {
+  * - "multiply": base scaled by a texture-factor-weighted mix toward the sampled sphere.
+  * - "add": GoldenOracle full.fx and the MMD-generated baseline add the sampled sphere
+  *   once, matching the WebGL injection's aggregated sphere weight.
+- * - "subTexture": sphere replaces base, weighted by the sphere texture factor alpha.
+- * - anything else (including "none"): base is returned unchanged.
++ * - otherwise: base is returned unchanged (SubTexture is folded into the PMX pigment).
+  */
+ function applySphereComposite(base, sphereMode, compositeSphere, sphereTextureFactor, sphereTextureAddFactor) {
+     return sphereMode === "multiply"
+         ? base.mul(applyTextureAddFactor(TSL.mix(TSL.vec3(1, 1, 1), compositeSphere.mul(sphereTextureFactor.rgb), sphereTextureFactor.a), sphereTextureAddFactor))
+         : sphereMode === "add"
+             ? base.add(applyTextureAddFactor(compositeSphere.mul(sphereTextureFactor.rgb).mul(sphereTextureFactor.a), sphereTextureAddFactor))
+-            : sphereMode === "subTexture"
+-                ? TSL.mix(base, compositeSphere, sphereTextureFactor.a)
+-                : base;
++            : base;
+ }
+ /** @experimental */
  export function createMmdTslBaseColorNode(options = {}) {
      return createMmdTslColorNodes(options).color;
  }
@@ -1328,8 +1697,20 @@ index 8a2e4eb..a4fc491 100644
      const uniforms = options.uniforms ?? createMmdTslMaterialUniforms(options);
      const diffuse = TSL.uniform(uniforms.diffuse);
      const ambient = TSL.uniform(uniforms.ambient);
-@@ -137,9 +143,7 @@ function createMmdTslColorNodes(options) {
-     const sphereUv = mmdNormal.xy.mul(TSL.vec2(0.5, -0.5)).add(TSL.vec2(0.5, 0.5));
+@@ -133,13 +143,17 @@ function createMmdTslColorNodes(options) {
+     const toonMul = options.toonMap
+         ? applyTextureAddFactor(TSL.mix(TSL.vec3(1, 1, 1), sampledToon.mul(toonTextureFactor.rgb), toonTextureFactor.a), toonTextureAddFactor)
+         : TSL.vec3(1, 1, 1);
+-    // Match MMD's top-down image coordinates and the WebGL sphere-map path.
+-    const sphereUv = mmdNormal.xy.mul(TSL.vec2(0.5, -0.5)).add(TSL.vec2(0.5, 0.5));
++    const sphereMode = options.sphereMap ? options.sphereMode : "none";
++    // PMX UV1 already holds the evaluated absolute coordinates, on CPU or sparse GPU storage.
++    // The authored V and texture upload orientation need no additional inversion.
++    const sphereUv = sphereMode === "subTexture"
++        ? TSL.Fn((builder) => builder.geometry.hasAttribute("uv1")
++            ? TSL.varying(TSL.attribute("uv1", "vec4").xy, "vMmdSubTextureUv")
++            : TSL.vec2(0))()
++        : mmdNormal.xy.mul(TSL.vec2(0.5, -0.5)).add(TSL.vec2(0.5, 0.5));
      const sphereTexel = options.sphereMap ? TSL.texture(options.sphereMap).sample(sphereUv) : undefined;
      const sampledSphere = sphereTexel ? sphereTexel.rgb : TSL.vec3(1, 1, 1);
 -    const diffuseTexture = options.diffuseMap
@@ -1339,7 +1720,32 @@ index 8a2e4eb..a4fc491 100644
      // GLSL MMD path re-encodes only SRGBColorSpace samples (diffuse/sphere) before the
      // gamma-space composite. Toon ramps are NoColorSpace: sampled RGB is already the
      // authored ramp and must not be OETF-encoded again when gammaSpaceComposite is on
-@@ -184,7 +188,7 @@ function createMmdTslColorNodes(options) {
+@@ -154,16 +168,18 @@ function createMmdTslColorNodes(options) {
+         ? TSL.clamp(diffuse.mul(lightColor).add(ambient), 0, 1)
+         : TSL.clamp(ambient.add(lambert.mul(diffuse).mul(lightColor)), 0, 1);
+     // saba/GLSL order: mix(1, sample * mul.rgb, mul.a), then the add factor.
+-    const texturedDiffuse = options.diffuseMap
++    const diffuseTint = options.diffuseMap
+         ? applyTextureAddFactor(TSL.mix(TSL.vec3(1, 1, 1), compositeDiffuseTexture.mul(textureFactor.rgb), textureFactor.a), textureAddFactor)
+         : TSL.vec3(1, 1, 1);
+-    const sphereMode = options.sphereMap ? options.sphereMode : "none";
+-    // nanoem model_color.hlsl: multiply and add sphere modes also scale alpha by the
+-    // sphere texel alpha. Highlight spheres (white RGB, shape in alpha, black where
+-    // alpha is 0) would otherwise darken the surface instead of fading out.
+-    const sphereAlpha = sphereTexel && (sphereMode === "multiply" || sphereMode === "add")
++    // Only the original alpha channel affects coverage; morph factors tint RGB.
++    const sphereAlpha = sphereTexel && (sphereMode === "multiply" || sphereMode === "add" || sphereMode === "subTexture")
+         ? sphereTexel.a
+         : undefined;
++    // Mode 3 is a second RGBA layer, before toon and specular. Its RGB uses
++    // both PMX morph controls (MME Basic/full.fx), independently of sampled alpha.
++    const texturedDiffuse = sphereMode === "subTexture"
++        ? diffuseTint.mul(TSL.mix(TSL.vec3(1, 1, 1), compositeSphere.mul(sphereTextureFactor.rgb).add(sphereTextureAddFactor.rgb), sphereTextureFactor.a.add(sphereTextureAddFactor.a)))
++        : diffuseTint;
+     const baseComposite = litBase.mul(texturedDiffuse);
+     // MMD grades the complete base + sphere contribution with the toon ramp.
+     const sphereComposite = applySphereComposite(baseComposite, sphereMode, compositeSphere, sphereTextureFactor, sphereTextureAddFactor).mul(toonMul);
+@@ -184,7 +200,7 @@ function createMmdTslColorNodes(options) {
          ? gammaComposite
          : TSL.sRGBTransferEOTF(gammaComposite);
      if (!options.dedicatedShadowVisibilityNode) {
@@ -1348,7 +1754,7 @@ index 8a2e4eb..a4fc491 100644
      }
      // Native WebGPU's dedicated pass reproduces the real MMD 9.32 shader contract
      // (mmd-shading-notes.md §10.2): self-shadow ON never uses the continuous toon
-@@ -239,7 +243,8 @@ function createMmdTslColorNodes(options) {
+@@ -239,7 +255,8 @@ function createMmdTslColorNodes(options) {
          : TSL.sRGBTransferEOTF(dedicatedGammaComposite);
      return {
          color: TSL.mix(legacyColor, dedicatedColor, uniforms.dedicatedShadowEnabled),
@@ -1358,6 +1764,24 @@ index 8a2e4eb..a4fc491 100644
      };
  }
  /** @experimental */
+@@ -270,7 +287,7 @@ export function syncMmdTslMaterialState(material, state) {
+     const suppressColor = mmdMaterialSuppressesColorAtAlpha(material.opacity, flags);
+     const transparencyMode = materialUserData.mmdMaterial?.transparencyMode;
+     const sourceRenderFlags = materialUserData.mmdTslSourceRenderFlags;
+-    const usesAlphaBlend = transparencyMode === "alphaBlend";
++    const usesAlphaBlend = transparencyMode === "alphaBlend" || material.userData.mmdTslHasSubTexture === true;
+     material.visible = material.opacity > 0 || suppressColor;
+     material.colorWrite = !suppressColor;
+     material.transparent = usesAlphaBlend || material.opacity < 1 || sourceRenderFlags?.transparent === true;
+@@ -299,7 +316,7 @@ function createMmdTslMaterialUniforms(options) {
+         lightDirection: (options.lightDirection ?? defaultLightDirection).clone(),
+         shadowTint: vectorFromTuple(options.shadowTint ?? [1, 1, 1]),
+         textureFactor: vector4FromTuple(options.textureFactor ?? [1, 1, 1, 1]),
+-        sphereTextureFactor: vector4FromTuple(options.sphereTextureFactor ?? [0, 0, 0, 0]),
++        sphereTextureFactor: vector4FromTuple(options.sphereTextureFactor ?? (options.sphereMode === "subTexture" ? [1, 1, 1, 1] : [0, 0, 0, 0])),
+         toonTextureFactor: vector4FromTuple(options.toonTextureFactor ?? [1, 1, 1, 1]),
+         dedicatedShadowEnabled: TSL.uniform(0, "float")
+     };
 diff --git a/dist/webgpu/pipeline.d.ts b/dist/webgpu/pipeline.d.ts
 index c6ce629..12cd48e 100644
 --- a/dist/webgpu/pipeline.d.ts

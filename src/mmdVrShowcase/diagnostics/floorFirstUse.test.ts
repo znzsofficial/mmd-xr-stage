@@ -13,7 +13,7 @@ function setup(){
   const renderer={backend,getOutputRenderTarget:()=>target};
   const original={...backend},trace=recordFloorFirstUse(renderer,now,()=>now);
   const eye=(index:number,dest:object=target)=>backend.finishRender({fullscreenPass:true,activeCubeFace:index,renderTarget:dest});
-  return {backend,original,renderer,trace,eye,views,layers,clock:()=>now};
+  return {backend,original,renderer,trace,eye,views,layers,clock:()=>now,advanceWall(ms:number){now+=ms;}};
 }
 
 it('closes only on both final outputs in one tracked callback, including the gap delayed by that submission',()=>{
@@ -37,12 +37,35 @@ it('drops failed/retired loads, ignores the tracking break and starts again on a
   trace.frame(113,views);stale.mark();stale.cancel();live.mark();eye(0);trace.interrupt();
   trace.frame(5100,views);live.mark();eye(1);eye(0);trace.endFrame();trace.interrupt();
   expect(trace.snapshot().map((s:{kind:string})=>s.kind)).toEqual(['entry','model']);
-  expect(trace.snapshot()[1]).toMatchObject({maxTrackedIntervalMs:13,threePipelineRequests:0,toStereoSubmitWallMs:3});
+  expect(trace.snapshot()[1]).toMatchObject({maxTrackedIntervalMs:13,threePipelineRequests:0,toStereoSubmitWallMs:3,
+    postSubmitMaxTrackedIntervalMs:null,postSubmitWindowComplete:false});
   trace.dispose();
   const second=recordFloorFirstUse(renderer,clock(),clock);
   second.frame(6200,views);live.mark();backend.createRenderPipeline();eye(0);eye(1);second.endFrame();
   expect(second.snapshot()).toEqual([{kind:'entry',startMs:0,maxTrackedIntervalMs:null,toStereoSubmitWallMs:5,
     threePipelineRequests:1,threePipelineCallWallMs:3}]);second.dispose();
+});
+
+it('keeps visible gaps through the first second after each model submits, including a gap across the cutoff',()=>{
+  const {trace,views,eye,advanceWall}=setup();
+  const first=trace.model();
+  trace.frame(140,views);first.mark();eye(0);eye(1);trace.endFrame();
+  advanceWall(18);trace.frame(160,views);trace.endFrame();
+  const second=trace.model();
+  advanceWall(450);trace.frame(610,views);second.mark();eye(0);eye(1);trace.endFrame();
+  advanceWall(350);trace.frame(962,views);trace.endFrame();
+  advanceWall(590);trace.frame(1552,views);trace.endFrame();
+  expect(trace.snapshot().slice(1)).toMatchObject([
+    {maxTrackedIntervalMs:20,postSubmitMaxTrackedIntervalMs:590,postSubmitWindowComplete:true},
+    {maxTrackedIntervalMs:450,postSubmitMaxTrackedIntervalMs:590,postSubmitWindowComplete:false},
+  ]);
+  trace.interrupt();
+  advanceWall(3000);trace.frame(4552,views);trace.endFrame();
+  expect(trace.snapshot().slice(1)).toMatchObject([
+    {postSubmitMaxTrackedIntervalMs:590,postSubmitWindowComplete:true},
+    {postSubmitMaxTrackedIntervalMs:590,postSubmitWindowComplete:false},
+  ]);
+  trace.dispose();
 });
 
 it('attributes a decode and a graph to their choice; a superseded decode never times the newer style',async()=>{

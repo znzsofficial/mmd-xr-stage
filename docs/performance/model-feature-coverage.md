@@ -69,10 +69,13 @@ TSL 在形态之后、布料等 `positionNode` 位移之前，用原骨架空间
 
 旧版 r184 的密集形态节点在编译时追加语句，需用独立的 TSL 栈将它留在 SDEF 之前。r184／r187 的着色器均核对了「密集形态 → SDEF → 材质位移」顺序；舞台默认仍用稀疏形态。
 
-## 待复现的材质兼容
+## SubTexture 与动态描边
 
-- **SubTexture（PMX 球图模式 3）优先。** 当前 WebGL 和 TSL 都用视空间法线采样，模式 3 也走这条路径。[takahirox 的实现](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/docs/subtexture.md)按变形后的附加 UV1 取样，并单独处理 RGBA。先找到实际使用该模式的原衣：同姿绕行时纹样应贴在衣面上；播放附加 UV 形态时纹样随作者坐标移动。核对屏幕和最终双眼的透明遮挡、形态归零及普通球图负对照。目前只核过源码，还没有该实模的失败画面。
-- **描边从零显现暂缓。** TSL 挂接时会略过初始线宽或边线 alpha 为零的材质；[takahirox 按当帧材质决定是否绘制轮廓](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/src/effects/MMDOutlineEffect.ts#L58-L90)。有明确动画样本再检查 `0 → 可见 → 0` 的边线，保留作者关边的材质。此前 [0.9.1 的淡出与回原对照](#091-上游材质形态)没有覆盖起始即不可见的边线。
+**SubTexture（PMX 球图模式 3）。** WebGL 和 TSL 从求值后的附加 UV1 取 RGBA，纹样随 UV 形态；取样 alpha 参与表面裁剪。普通乘／加球图仍按视空间法线取样。[坐标与颜色参考](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/docs/subtexture.md)。197 个成功读取的散装 PMX 和 23 个 ZIP 内直接条目中未发现作者使用模式 3，实绘用自行生成的非对称 RGBA 布料夹具。未拆嵌套和分卷；这不代表其他原衣没有用到。
+
+桌面 WebGL2 和模拟 WebGPU XR：从四个方向再回正面，布料各面都取到 UV1 上同一红色区，亮度随光向变化。真实背包放置后播放一条附加 UV VMD；在 `0 → 0.5 → 1 → 0` 的关键帧记录实际 GPU UV 缓冲及最终双眼。半量有混色，全量透明后两个眼图的取样均与只显示蓝色里衬时一致，归零恢复原像素。WebGL 全量与归零取样也一致，7 个程序的编译／链接均成功。这是表面遮挡对照，专用自阴影不在此范围。
+
+**描边从零显现。** TSL 为作者开边且材质形态能点亮的槽预留描边；WebGL 的零可见描边不写深度。用未改的原鞋和只驱动该作者形态的自制 VMD，对照相同姿态、相同权重下强制关边的画面。旧版鞋面淡入但两个眼图的轮廓差都是 0；新版半量左／右眼有 **26／46** 个像素差超过 6/255，全量 **26／45** 个，归零两个眼图逐像素恢复。作者关边的槽无新增可绘轮廓；零宽度加算、乘零和抵消由定向回归覆盖。本机回放和裁剪眼图见 `local-review/verification/material-compat/` 与 `local-review/screenshots/material-compat/`。
 
 ## 为何下一步先看形态纹理，而不是压缩底色图
 
