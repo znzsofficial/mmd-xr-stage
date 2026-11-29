@@ -23,7 +23,7 @@
 
 舞台删除了原 diffuse／edge alpha 求值，保留独立的 UV 形态支持。描边仍受上游分配限制：初始线宽为 0，或 TSL 初始边线 alpha 为 0 时，后续形态不会新增轮廓网格。
 
-[PR #49](https://github.com/yohawing/three-mmd-loader/pull/49) 从官方 `develop@35e86bc` 单独提交，head 为 fork 的 `fix/evaluated-material-alpha-v0.9@0d8dc43`。针对 loader 默认 Three.js 材质，在 `model.update` / `updateAsync` 后将已求值的 PMX diffuse／edge alpha 应用到实际材质。未合入 UV 或 #48 的优化。
+[PR #49](https://github.com/yohawing/three-mmd-loader/pull/49) 从官方 `develop@35e86bc` 单独提交，head 为 `fix/evaluated-material-alpha-v0.9@0d8dc43`。针对 loader 默认 Three.js 材质，在 `model.update` / `updateAsync` 后将已求值的 PMX diffuse／edge alpha 应用到实际材质。上游在 #51 随 0.9.1 发出后关闭 #49；UV 和 #48 不在 #49 的改动中。
 
 用可公开生成的双色 PMX 固定机位，在 Three r184、r187 上分别实绘权重 `0 → 0.5 → 1 → 0`：官方 0.9.0 四帧相同；修后本体和描边依次为不透明、半透明、透明、恢复，背景材质保持不变，末帧 RGBA 与原图逐字节一致。提交分支构建、lint 通过，全套 837 项通过、5 项跳过；上游审阅及 CI 以 PR 链接为准。
 
@@ -39,6 +39,13 @@
 | CCD 活跃骨链 | 新版求解器已拆分。保留 fork 的实现；投稿前再测新版的矩阵、残差及几乎所有骨链都活跃时的成本。 |
 | 物理中心读取、求值器热切换、诊断计时 | 保留 fork。前两项涉及公开 API 与生命周期；宜先讨论通用需求，不把舞台交互或观测接口一并提交。 |
 | 旧修复 | [#38](https://github.com/yohawing/three-mmd-loader/pull/38)、[#40](https://github.com/yohawing/three-mmd-loader/pull/40) 已合入。官方 0.9.0 还提供范围接触查询、共享代理几何、r186/r187 自阴影兼容，不重复投稿。 |
+
+## Fork 的工作流与 0.9.1 分支清理（2026-11-29）
+
+loader fork 随上游带入 `Docs` 工作流；fork 未启用 GitHub Pages，第一次运行在上传文档制品后部署报 404。[Node 22／24 的代码 CI](https://github.com/znzsofficial/three-mmd-loader/actions/runs/46227787410)正常。已在 fork 的 Actions 设置禁用 `Docs`，状态由 `gh workflow list --all --repo znzsofficial/three-mmd-loader` 核对。文档仍由上游发布。
+
+- loader fork 删除了 #48 的远端投稿分支 `perf/dedupe-render-palettes-v0.9`（提交在 `main`），以及 #49 的 `fix/evaluated-material-alpha-v0.9`（由 #51 接替，原提交仍在本机和上游 PR 引用）。本机重复的 `sync/stage-0.9.1` 已删除。
+- mmd-anim fork 删除了 #73 的远端投稿分支 `perf/skip-empty-bullet-manifolds`，原提交在官方 `v0.5.7`。保留复编对照入口 `verify/bullet-wasm-055-a98bcda`。两个 fork 的默认分支和已有本机工作树保留。
 
 ## 分支清理记录（2026-11-27）
 
