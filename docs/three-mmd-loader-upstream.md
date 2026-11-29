@@ -2,7 +2,7 @@
 
 [舞台使用的版本](./three-mmd-loader-maintenance.md) · [历史排障](./three-mmd-loader-history.md)
 
-**2026-11-28 核对：**[#48](https://github.com/yohawing/three-mmd-loader/pull/48) 已合入官方 `develop`（`708cc69`）；[#49](https://github.com/yohawing/three-mmd-loader/pull/49) 仍开放，Node.js 22 和 24 检查通过，尚无审阅意见。两项修复都在舞台 fork 中。官方 npm 稳定版仍是 `0.9.0`，待新包发布后核对其实际制品再清理重复补丁。
+**2026-11-29 核对：**[#48](https://github.com/yohawing/three-mmd-loader/pull/48) 已合入官方 `develop`（`708cc69`）；材质形态改跟 [#51](https://github.com/yohawing/three-mmd-loader/pull/51)，上游明确用它接替 [#49](https://github.com/yohawing/three-mmd-loader/pull/49)。[#73](https://github.com/yohawing/mmd-anim/pull/73) 已合入 `mmd-anim/develop`，loader 的 `develop` 仍锁在 `3bbd5b0`。官方 npm 稳定版仍是 `0.9.0`。
 
 ## 已合并到 develop：共享骨架 CPU 去重
 
@@ -17,15 +17,19 @@
 
 这是同步代码的局部耗时。全库换用 r187 类型定义时，基线与候选都会在 `webgpu/material-assembly.ts:267` 遇到相同的 `TS2345`；这项兼容问题未混入 PR。审阅状态和 CI 以 PR 链接为准。
 
-## 已提交：材质与描边透明度
+## 材质形态：上游 #51 接替 #49
+
+[#51](https://github.com/yohawing/three-mmd-loader/pull/51) 对 WebGL 和 WebGPU TSL 统一求值 PMX 材质形态，覆盖颜色、透明度、高光、描边宽度及底图／球图／toon 系数。#49 的贡献和复现保留在下方。#51 暂未合并，[Node 22／24 CI](https://github.com/yohawing/three-mmd-loader/actions/runs/46203619855) 都停在 `Check rendered material shading`：加算球图的探针按旧 GLSL 整行替换故意制造错误，#51 给该行增加了加算系数，旧替换没有命中。此轮红灯来自探针未能注入错误；PR 仍缺真实 PMX 的材质形态实绘。
+
+正式包采用 #51 后，用同一原衣 PMX 在两后端检查本体、描边与贴图变化及归零还原，再清理与新包等价的补丁。舞台现有修复继续由 fork 提供。
 
 [PR #49](https://github.com/yohawing/three-mmd-loader/pull/49) 从官方 `develop@35e86bc` 单独提交，head 为 fork 的 `fix/evaluated-material-alpha-v0.9@0d8dc43`。针对 loader 默认 Three.js 材质，在 `model.update` / `updateAsync` 后将已求值的 PMX diffuse／edge alpha 应用到实际材质。未合入 UV 或 #48 的优化。
 
 用可公开生成的双色 PMX 固定机位，在 Three r184、r187 上分别实绘权重 `0 → 0.5 → 1 → 0`：官方 0.9.0 四帧相同；修后本体和描边依次为不透明、半透明、透明、恢复，背景材质保持不变，末帧 RGBA 与原图逐字节一致。提交分支构建、lint 通过，全套 837 项通过、5 项跳过；上游审阅及 CI 以 PR 链接为准。
 
-## 已提交：Bullet 空接触流形
+## 已合并：Bullet 空接触流形
 
-[mmd-anim #73](https://github.com/yohawing/mmd-anim/pull/73) 仍开放，来自 [mmd-anim fork](https://github.com/znzsofficial/mmd-anim/tree/perf/skip-empty-bullet-manifolds) 的 `1fdfcf1`，目标是 `mmd-anim` 的 `develop`。同一修复另回移到舞台当前锁定的 `0.5.5`，以同工具链复编，只改变 Bullet WASM。336 帧实模的接触序列和两种 Bullet 入口均通过回归；[源码构建与双眼对照](./performance/bullet-step-profile.md#第二轮看舞时两只手柄都离开演员)已存档。等待 loader 正式 npm 包包含更新后的 Bullet，再走舞台晋级；现有 `0.9.0` 原配二进制继续使用。
+[mmd-anim #73](https://github.com/yohawing/mmd-anim/pull/73) 于 11 月 29 日合入 `mmd-anim/develop`（`c24bea9`）。同一修复另回移到舞台当前锁定的 `0.5.5`，以同工具链复编，只改变 Bullet WASM。336 帧实模的接触序列和两种 Bullet 入口均通过回归；[源码构建与双眼对照](./performance/bullet-step-profile.md#第二轮看舞时两只手柄都离开演员)已存档。loader 须锁到含修复的源码并发布重编的 Bullet 才能接入舞台；它可独立于材质 #51 晋级。线上继续使用 `0.9.0` 原配制品。
 
 ## 其他候选如何处理
 
