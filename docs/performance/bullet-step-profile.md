@@ -44,15 +44,15 @@
 
 ## Bullet Worker 与舞台交互
 
-**播放能复现，交互通道不够。** 0.9.1 随包的 Worker 和 classic Bullet WASM 逐字节相同。Node 中以同一 VMD 顺序求值 18 帧，929 刚体／1,608 关节实模的骨矩阵最大差 `5.34e-6`，1,152 个蒙皮点最大位置差 `3.43e-6`；无玩家碰撞输入。相同定格衣片夹具下，同步舞台两手能托起下摆，撤开回落，左右手柄各触发一次模拟触觉脉冲、撤离归零。现有 Worker 在同一 VMD 时刻求值 24 次，衣片没有向前步进；原地修改已绑定姿势轨也要重新绑定才生效。复现：`local-review/worker-physics-audit.mjs`。静音档只看功能，未测帧时。
+**当前：loader 的队列已按序，舞台实时交互仍用同步 Bullet。** [fork `00aa405`](https://github.com/znzsofficial/three-mmd-loader/commit/00aa405)在 transfer、SAB 与启动等待阶段共用有序规则。只有无物理运行时相邻的待处理预览可以合并；精确请求和有状态的物理更新保序，积压达上限返回错误。SAB 的 `0,1,2,4,3` 修为 `0,1,2,3,4`；两种传输的拥塞回放均处理 `0…6` 七次，记录到每次骨姿输入和按 VMD 时刻计算的物理增量。纯预览提交 120 次仍只求值 4 次。真实 `worker_threads` 的 929 刚体对照重跑取消、超时、seek、槽归还、同池隔离与同步回退均通过。复现：`node local-review/worker-shared-settled-order.mjs --candidate`。静音档只验功能与次数。
 
-[0.9.1 Worker 协议](https://github.com/yohawing/three-mmd-loader/blob/v0.9.1/src/worker/messages.ts)回传骨矩阵和形态权重，没有独立物理增量、逐帧手／道具碰撞槽或同一步接触结果。正式舞台继续使用同步 Bullet。若继续做 Worker 交互，先在同一回放中核对按代次和步号配对的碰撞、姿势与接触，覆盖定格托衣、单侧撤手、左右触觉、恢复播放及超时。连续擦碰的碰撞输入不能直接合成最后一个位置。
+**舞台迁移条件。** [现行 Worker 协议](https://github.com/znzsofficial/three-mmd-loader/blob/3259f1b/src/worker/messages.ts)回传骨矩阵和形态权重，尚缺独立物理时间、逐步手／道具碰撞输入和同一步接触结果。若重开，先用同一回放按代次和步号配对碰撞、姿势与接触，覆盖定格托衣、单侧撤手、左右触觉、恢复播放及超时。连续擦碰须保留中间的碰撞输入。
+
+**播放与定格拨衣对照。** 0.9.1 随包的 Worker 和 classic Bullet WASM 逐字节相同。Node 中以同一 VMD 顺序求值 18 帧，929 刚体／1,608 关节实模的骨矩阵最大差 `5.34e-6`，1,152 个蒙皮点最大位置差 `3.43e-6`；无玩家碰撞输入。相同定格衣片夹具下，同步舞台两手能托起下摆，撤开回落，左右手柄各触发一次模拟触觉脉冲、撤离归零。Worker 在同一 VMD 时刻求值 24 次，衣片没有向前步进；原地修改已绑定姿势轨也要重新绑定才生效。复现：`local-review/worker-physics-audit.mjs`。
 
 **迟到回包已修。** 参考 [takahirox 的丢弃旧回包和超时重建](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/docs/worker-physics-validation.md)，fork 在回写前核对请求是否仍有效。929 刚体实模在 transfer 和共享内存两种模式下，原包取消／超时后仍收到可覆盖姿势的结果；修后骨架、顶点和帧状态不动，传输缓冲照常归还。同一 Worker 池里的另一演员照常推进。显式切回同步 Bullet 后，同一 VMD 种子姿势最大分量差 `5.11e-6`，首帧重种、下一帧才步进。回放在 `local-review/worker-physics-recovery.mjs`。超时只拒收对应结果，不能回滚 Worker 里的物理，也不会自行接管舞台正在运行的演员。
 
 **启动和崩溃退路。** Worker 按物理实例代次接收事件；初始化失败释放监听和占用，旧 Worker 的迟到退出不会误终止同池替换实例。自动回退从原绑定姿势建立同步求值，再保留显示帧直到重评；同一 `0.6s` 在 transfer／SAB 与纯同步对照的骨位置最大分量差由 `3` 降到 `7.1e-8`，交接阶段无额外步进。复现 `local-review/worker-pool-retirement.mjs`、`local-review/worker-inline-fallback.mjs`。
-
-**异步队列已按序。** [fork `00aa405`](https://github.com/znzsofficial/three-mmd-loader/commit/00aa405)在两种传输和启动等待阶段共用有序规则。只有无物理运行时相邻的待处理预览可以合并；精确请求及有状态的物理运行时保序，积压达上限返回错误。SAB 的 `0,1,2,4,3` 修为 `0,1,2,3,4`，两种传输的拥塞回放均执行 `0…6` 七次，保留每次的输入和物理增量；纯预览提交 120 次仍只求值 4 次。真实 `worker_threads` 的 929 刚体对照重跑取消、超时、seek、槽归还、同池隔离与同步回退均通过。复现：`node local-review/worker-shared-settled-order.mjs --candidate`。舞台继续同步执行交互物理。
 
 ## 0.8.6 历史分段
 

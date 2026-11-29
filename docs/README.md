@@ -1,6 +1,6 @@
 # MMD XR Stage 文档
 
-**会话压缩后先读[交接页](./HANDOFF.md)。** 查线上版本看[发布记录](./release-history.md)；查前面做过什么看[已完成的性能优化](./performance/README.md#已完成的性能优化)，按玩家操作列出对照条件、结果和待验项。[维护审查](./architecture/maintenance.md#清理与验证预算)、[记录开关取舍](./performance/viewing-and-diagnostics.md#要不要加记录开关)和[玩法候选](./gameplay/next-actor-tools.md#候选主动表情)另列。
+**想玩**：[正式舞台](https://mmd-xr-stage.pages.dev) · [上手与操作](./gameplay/README.md#上手与验收)。**想接着做**：[交接页](./HANDOFF.md)列当前站点与下次要验的事。**想查证据**：[发布记录](./release-history.md#发布记录)按固定版本列验证结果，[性能页](./performance/README.md)区分实测与待回访。
 
 | 要做什么 | 入口 |
 |---|---|
@@ -19,7 +19,8 @@
 | 接续 11 月 25 日真机反馈 | [眼高与母星侧倾、布料黑屏、Bullet 与手动裙面的分工](./performance/quest-2026-11-25.md) · [loader 历史排障](./three-mmd-loader-history.md) |
 | 查场景本身的开销 | [泳池计时台、教室窗边与后门](./performance/pool-classroom.md) · [星门、庭院阴影、远月与菌圃](./performance/scenery-render-work.md) · [用固定版本做 Quest 对照](./performance/next-quest-export.md#泳池或教室同机位真机对照) |
 | 改代码或加布景 | [源码目录](./architecture.md#源码目录) · [舞台架构](./architecture.md) · [要不要重构](./architecture/maintenance.md) · [重力场、马达与新道具](./architecture/gravity.md) · [新布景与连接](./scenery/adding-a-set.md) · [美术样板](./scenery/art-direction.md) · [引擎取舍](./three-tooling.md) |
-| 查 loader 版本、实现与投稿边界 | [舞台、fork 和官方版本](./three-mmd-loader-maintenance.md#仓库与依赖) · [从加载到双眼的实现分工](./three-mmd-loader-maintenance.md#角色从加载到绘制) · [takahirox 借鉴清单和投稿顺序](./three-mmd-loader-upstream.md#webgpu-改动投稿建议) |
+| 查动画与碰撞修复 | [关节短弧与跟骨接触](./performance/model-feature-coverage.md#受限-ik-与后相位跟骨碰撞) · [后台求值排队与舞台交互](./performance/bullet-step-profile.md#bullet-worker-与舞台交互) |
+| 查 loader 版本和上游贡献 | [正式依赖、原生候选与实现分工](./three-mmd-loader-maintenance.md) · [借鉴清单和投稿取舍](./three-mmd-loader-upstream.md#webgpu-改动投稿建议) |
 
 ## 工程维护
 
