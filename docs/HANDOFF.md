@@ -1,8 +1,8 @@
 # 会话交接｜2026-11-29
 
-**当前正式版：loader 0.9.1，使用上游材质形态、骨架同步和 Bullet。** [正式站](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [`e259605` 固定部署](https://a9fcdc22.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md)。
+**当前正式版：WebGPU XR 可放置超出 uniform 容量的大骨架。** [正式站](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [`7ddb3c4` 固定部署](https://d8dab283.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md)。
 
-**本轮已验：**同一原衣实模在 WebGL 与模拟 WebGPU XR 的材质、描边和衣柜叠乘；新版 Bullet 的 336 帧接触对照；旧标签页跨版放置和行走；1,201 项舞台测试、56 项工具测试及主域资源核对通过。[实绘证据](./performance/model-feature-coverage.md#091-上游材质形态) · [Bullet 对照](./performance/bullet-step-profile.md#第二轮看舞时两只手柄都离开演员)。本版暂无 Quest 实戴数据。
+**本轮已验：**原先被拒的 1,182 骨原衣从背包放下，使用 72×72 骨骼纹理。桌面模拟 XR 验过开物理播舞、双眼描边、托衣与撤手、收回再放；正式制品另验双眼放置。1,201 项舞台测试、56 项工具测试及主域核对通过。[大骨架实绘对照](./performance/model-feature-coverage.md#webgpu-xr-大骨架纹理)。本版暂无 Quest 实戴数据。
 
 ## 正式站能做什么
 
@@ -37,11 +37,11 @@
 
 **记录开关：建议暂缓。** 普通记录能留下偶发卡顿，详细 GPU 计时已默认关闭；若需要在 Quest 做“完全不记录”的对照，再评估一个独立于 FPS 显示的采样选项。[开销与重议条件](./performance/viewing-and-diagnostics.md#要不要加记录开关)
 
-WebGPU 大骨架容量是独立的兼容性问题，本轮不排。玩法候选仍是[按住吐舌、松开恢复](./gameplay/next-actor-tools.md#候选主动表情)或长椅落座；均未开工。旧片场封存等玩家点名。
+玩法候选仍是[按住吐舌、松开恢复](./gameplay/next-actor-tools.md#候选主动表情)或长椅落座；均未开工。旧片场封存等玩家点名。
 
 ## Loader 和上游 PR
 
-正式站使用官方 `three-mmd-loader 0.9.1`＋自有 fork `main@3c2f5ff` 的生成补丁，匹配 mmd-anim 0.5.7 和 Three r187；官方开发依赖仍锁 r184。[三方版本与特性归属](./three-mmd-loader-maintenance.md) · [精确来源与制品摘要](../loader-source.json) · [旧版排障归档](./three-mmd-loader-history.md)
+正式站使用官方 `three-mmd-loader 0.9.1`＋自有 fork `main@1db47b2` 的生成补丁，匹配 mmd-anim 0.5.7 和 Three r187；官方开发依赖仍锁 r184。[三方版本与特性归属](./three-mmd-loader-maintenance.md) · [精确来源与制品摘要](../loader-source.json) · [旧版排障归档](./three-mmd-loader-history.md)
 
 上游 [#48、#51 和 #73](./three-mmd-loader-upstream.md) 已随 0.9.1 接入并替换重叠的 fork 实现。保留独立 UV、求值器热切换、刚体中心读取和 GPU 形态缓存。WebGPU 换图复用上游的颜色与透明度节点。
 

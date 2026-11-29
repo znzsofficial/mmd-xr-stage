@@ -12,6 +12,7 @@
 
 | 功能提交 | 已发布内容与验证范围 |
 |---|---|
+| `7ddb3c4` | [固定部署](https://d8dab283.mmd-xr-stage.pages.dev)。[WebGPU 大骨架](./performance/model-feature-coverage.md#webgpu-xr-大骨架纹理)复用 Three r187 自带的骨骼纹理。原先被 1,024 骨上限拒绝的 1,182 骨 PMX 从背包放置、开物理播舞、双眼描边、托衣和收回再放均通过；同场普通角色仍走 uniform。正式制品双眼各读到 6,285／6,241 个演员像素。1,201 项舞台＋56 项工具测试、470 个旧资源哈希通过；主域 37 项资源一致。未测 Quest 实戴。 |
 | `e259605` | [固定部署](https://a9fcdc22.mmd-xr-stage.pages.dev)。[loader 0.9.1](./three-mmd-loader-maintenance.md) 采用上游材质形态、共享骨架同步及 Bullet 空接触流形修复。[同一原衣实模](./performance/model-feature-coverage.md#091-上游材质形态)在 WebGL 和模拟 WebGPU 双眼的材质与描边归零无像素残差，衣柜与形态相乘。336 帧重角色的两侧接触计数和 13 个原生接触／蒙皮取样一致。1,201 项舞台＋56 项工具测试通过，462 个旧资源验哈希；原标签页跨版放置并走星球成功。主域核对 36 项构建资源及三个版本的 Bullet 资源。未测 Quest 实戴。 |
 | `14873f6` | [固定部署](https://af87e96d.mmd-xr-stage.pages.dev)。[可撕丝袜](./gameplay/actor-tools.md)新增近处握持、徒手捏合及四款独立破口；面板显示抓中侧和未命中原因。桌面 WebGL 鼠标和模拟 WebGPU 双眼实模回归通过，近抓和扳机不串侧、切回原面料像素一致。18 项定向测试、456 个旧资源及主域入口通过；[全量 CI](https://github.com/znzsofficial/mmd-xr-stage/actions/runs/46216934081) 1,201 项舞台测试通过。未测 Quest 实戴。 |
 | `52d8f74` | [固定部署](https://2804ee0d.mmd-xr-stage.pages.dev)。WebGPU 逐跟踪帧上传新演员的贴图，齐备后才上场。海站桌面再放在首次提交前的最长间隔 **364→103 ms**；两个生产制品的原衣最终双眼逐像素一致，中途退出后同页重进通过。64 项定向测试、451 个旧资源哈希和主域 5 项入口资源通过；`1415e02` 补齐模拟供帧后，[全量 CI](https://github.com/znzsofficial/mmd-xr-stage/actions/runs/46158808787) 的 1,201 项舞台测试和构建通过。冷首放驱动等待独立记录，未测 Quest 实戴。 |
