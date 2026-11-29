@@ -1408,10 +1408,10 @@ index 0000000..dbbcdf9
 +export declare function enableMmdTslSdefShadows(mesh: THREE.Mesh): void;
 diff --git a/dist/webgpu/sdef-skinning.js b/dist/webgpu/sdef-skinning.js
 new file mode 100644
-index 0000000..5270247
+index 0000000..496e00c
 --- /dev/null
 +++ b/dist/webgpu/sdef-skinning.js
-@@ -0,0 +1,215 @@
+@@ -0,0 +1,219 @@
 +import * as THREE from "three/webgpu";
 +import * as TSL from "three/tsl";
 +const sdefCenter = "mmdTslSdefCenter"; // xyz: C, w: per-vertex SDEF enable
@@ -1566,10 +1566,14 @@ index 0000000..5270247
 +    }
 +    const morphs = geometry.morphAttributes;
 +    if (morphs.position?.length || morphs.normal?.length || morphs.color?.length) {
-+        const morph = TSL.morphReference(mesh);
-+        // r184 needs the explicit stack call; from r185 these are statements.
-+        if (threeRevision < 185)
-+            morph.toStack();
++        if (threeRevision < 185) {
++            // Legacy MorphNode appends its writes while it builds. Give those writes
++            // their own stack, ahead of the SDEF position and normal snapshots.
++            TSL.Fn(() => { TSL.morphReference(mesh).toStack(); }, "void")();
++        }
++        else {
++            TSL.morphReference(mesh);
++        }
 +    }
 +    // Seed the live varyings outside either branch, after any dense morphs or
 +    // outline normal seed. Sparse morphs arrive through the position attribute.
