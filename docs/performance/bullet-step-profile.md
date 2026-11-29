@@ -46,7 +46,9 @@
 
 **播放能复现，交互通道不够。** 0.9.1 随包的 Worker 和 classic Bullet WASM 逐字节相同。Node 中以同一 VMD 顺序求值 18 帧，929 刚体／1,608 关节实模的骨矩阵最大差 `5.34e-6`，1,152 个蒙皮点最大位置差 `3.43e-6`；无玩家碰撞输入。相同定格衣片夹具下，同步舞台两手能托起下摆，撤开回落，左右手柄各触发一次模拟触觉脉冲、撤离归零。现有 Worker 在同一 VMD 时刻求值 24 次，衣片没有向前步进；原地修改已绑定姿势轨也要重新绑定才生效。复现：`local-review/worker-physics-audit.mjs`。静音档只看功能，未测帧时。
 
-[0.9.1 Worker 协议](https://github.com/yohawing/three-mmd-loader/blob/v0.9.1/src/worker/messages.ts)回传骨矩阵和形态权重，没有独立物理增量、逐帧手／道具碰撞槽或同一步接触结果。取消等待不会阻止同代的迟到骨架回写；切换代次后才会丢弃旧姿势。正式舞台继续使用同步 Bullet。若继续做 Worker，先在同一回放中核对按代次和步号配对的碰撞、姿势与接触，覆盖定格托衣、单侧撤手、左右触觉、恢复播放及超时。可借鉴 [takahirox 的单在途、丢弃旧回包和超时重建](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/docs/worker-physics-validation.md)；连续擦碰的碰撞输入不能直接合成最后一个位置。
+[0.9.1 Worker 协议](https://github.com/yohawing/three-mmd-loader/blob/v0.9.1/src/worker/messages.ts)回传骨矩阵和形态权重，没有独立物理增量、逐帧手／道具碰撞槽或同一步接触结果。正式舞台继续使用同步 Bullet。若继续做 Worker 交互，先在同一回放中核对按代次和步号配对的碰撞、姿势与接触，覆盖定格托衣、单侧撤手、左右触觉、恢复播放及超时。连续擦碰的碰撞输入不能直接合成最后一个位置。
+
+**迟到回包已修。** 参考 [takahirox 的丢弃旧回包和超时重建](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/docs/worker-physics-validation.md)，fork 在回写前核对请求是否仍有效。929 刚体实模在 transfer 和共享内存两种模式下，原包取消／超时后仍收到可覆盖姿势的结果；修后骨架、顶点和帧状态不动，传输缓冲照常归还。同一 Worker 池里的另一演员照常推进。显式切回同步 Bullet 后，同一 VMD 种子姿势最大分量差 `5.11e-6`，首帧重种、下一帧才步进。回放在 `local-review/worker-physics-recovery.mjs`。超时只拒收对应结果，不能回滚 Worker 里的物理，也不会自行接管舞台正在运行的演员。
 
 ## 0.8.6 历史分段
 

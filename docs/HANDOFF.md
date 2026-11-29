@@ -20,8 +20,8 @@
 
 ## 下次从哪里接
 
-- **画面兼容：**[SubTexture 已用生成布料验证](./performance/model-feature-coverage.md#subtexture-与动态描边)绕行、附加 UV 动作和透明里衬；本机抽样未找到作者使用模式 3 的原衣。原鞋动态描边已用同姿关边对照复验两眼。
-- **继续性能：**恢复可计时档后，在同一海站长椅、原衣与画质下，对照共享骨骼缓冲候选。首放、再放均确认同一份矩阵写入 21 个缓冲；新诊断记至提交后一秒。Worker 交互缺逐帧碰撞及同一步触觉回包，仍用同步 Bullet。[冷首放](./performance/quest-harbour-2026-11-28.md#双眼提交后的一秒) · [Worker 对照](./performance/bullet-step-profile.md#bullet-worker-与舞台交互) · [Quest 72 Hz](./performance/README.md#下一轮海站-72-hz)。
+- **画面兼容：**[逐顶点线宽与透明投影](./performance/model-feature-coverage.md#逐顶点线宽和纹样投影)已验最终双眼、WebGL2 和专用自阴影；本机抽样未找到作者使用模式 3 的原衣。原鞋的动态淡入、归零已复跑。
+- **继续性能：**恢复可计时档后，在同一海站长椅、原衣与画质下，对照共享骨骼缓冲候选。首放、再放均确认同一份矩阵写入 21 个缓冲；诊断记至提交后一秒。Worker 已保护迟到回包，舞台仍用同步 Bullet，交互协议需逐步碰撞及同一步触觉回包。[冷首放](./performance/quest-harbour-2026-11-28.md#双眼提交后的一秒) · [Worker 对照](./performance/bullet-step-profile.md#bullet-worker-与舞台交互) · [Quest 72 Hz](./performance/README.md#下一轮海站-72-hz)。
 - **如果回访丝袜：**在同一原衣演员上只拉一侧，确认真机握持／捏合后有「抓住左袜／右袜」、拉开松手才形成破口。看不清 GPU 活动衣片的遮挡时仍拒绝抓取并说明原因；可关角色物理后重新点「开始撕扯」。
 
 ## 场景与复现入口

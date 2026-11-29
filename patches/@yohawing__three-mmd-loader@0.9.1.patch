@@ -678,13 +678,14 @@ index 2c76966..616db80 100644
      readonly runtime: MmdRuntime;
      readonly source: ThreeMmdModelSourceDescriptor;
 diff --git a/dist/three/loaded-model.js b/dist/three/loaded-model.js
-index ec6db7f..92cd8d5 100644
+index ec6db7f..83b9b3a 100644
 --- a/dist/three/loaded-model.js
 +++ b/dist/three/loaded-model.js
-@@ -1,12 +1,22 @@
+@@ -1,12 +1,23 @@
  import * as THREE from "three";
  import { MMD_SELF_SHADOW_LAYER } from "./shadow.js";
  import { createMmdMaterialMorphSync } from "./material/material-morph.js";
++import { enableMmdSubTextureShadows } from "./material/material-shadow.js";
 +import { createUvMorphSync } from "./uv-morphs.js";
  import { mmdMaterialCastsSelfShadow, syncMmdModelShadowFlags, mmdMaterialCastsShadow as mmdMaterialCastsShadowInternal } from "./material/material-metadata.js";
 -import { createMmdMaterialRenderOrderMeshes as createMmdMaterialRenderOrderMeshesInternal, createMmdOutlineMeshes as createMmdOutlineMeshesInternal } from "./outline.js";
@@ -706,7 +707,18 @@ index ec6db7f..92cd8d5 100644
      const outlineSources = bodyMeshes.length > 0 ? bodyMeshes : [options.mesh];
      const outlineMeshes = options.outlines
          ? outlineSources.flatMap((mesh) => createMmdOutlineMeshesInternal({
-@@ -41,9 +51,11 @@ export function createThreeMmdModel(options) {
+@@ -37,13 +48,22 @@ export function createThreeMmdModel(options) {
+     if (renderOrderMeshes.length > 0) {
+         options.mesh.castShadow = false;
+     }
++    else if (bodyMeshes.length > 0) {
++        for (const body of bodyMeshes)
++            enableMmdSubTextureShadows(body, body.userData.mmdMorphSplitBody.materialIndex);
++    }
++    else {
++        enableMmdSubTextureShadows(options.mesh);
++    }
+     const object = new THREE.Group();
      object.name = options.mesh.name;
      object.add(options.mesh, ...bodyMeshes, ...renderOrderMeshes, ...outlineMeshes);
      const runtimeTickOptions = { mesh: object };
@@ -720,7 +732,7 @@ index ec6db7f..92cd8d5 100644
          return state;
      };
      return {
-@@ -59,7 +71,14 @@ export function createThreeMmdModel(options) {
+@@ -59,7 +79,14 @@ export function createThreeMmdModel(options) {
          joints: options.joints,
          outlineMeshes,
          renderOrderMeshes,
@@ -736,7 +748,7 @@ index ec6db7f..92cd8d5 100644
          source: options.source,
          diagnostics: {
              core: options.coreDiagnostic,
-@@ -73,30 +92,27 @@ export function createThreeMmdModel(options) {
+@@ -73,30 +100,27 @@ export function createThreeMmdModel(options) {
              return options.textureDiagnostics;
          },
          setAnimation(animation) {
@@ -847,8 +859,19 @@ index 1109472..ebfbfc0 100644
      createRuntime(context) {
          const explicitRuntime = this.options.runtimeFactory?.(context);
          if (explicitRuntime) {
+diff --git a/dist/three/material/material-shader-hooks.d.ts b/dist/three/material/material-shader-hooks.d.ts
+index 0ab4022..b2f33af 100644
+--- a/dist/three/material/material-shader-hooks.d.ts
++++ b/dist/three/material/material-shader-hooks.d.ts
+@@ -5,4 +5,6 @@ export declare function materialHasTextureMap(material: THREE.Material): materia
+     map: THREE.Texture;
+ };
+ export declare function attachMmdSphereTexture(material: THREE.Material, sphereMode: MaterialInfo["sphereMode"], texture: THREE.Texture | undefined): void;
++/** Share the evaluated UV1 lookup and alpha multiplication with the caster shaders. */
++export declare function injectMmdSubTextureSample(shader: THREE.WebGLProgramParametersWithUniforms, map: THREE.IUniform<THREE.Texture | undefined>, transform: THREE.IUniform<THREE.Matrix3>, hasUv1: boolean): void;
+ export declare function mmdSphereModeToUniform(sphereMode: MaterialInfo["sphereMode"]): number;
 diff --git a/dist/three/material/material-shader-hooks.js b/dist/three/material/material-shader-hooks.js
-index 40c3422..cf6973a 100644
+index 40c3422..b613423 100644
 --- a/dist/three/material/material-shader-hooks.js
 +++ b/dist/three/material/material-shader-hooks.js
 @@ -1,6 +1,7 @@
@@ -909,32 +932,20 @@ index 40c3422..cf6973a 100644
      const previousOnBeforeCompile = material.onBeforeCompile.bind(material);
      const previousProgramCacheKey = material.customProgramCacheKey.bind(material);
      material.userData.mmdSphereMap = {
-@@ -361,8 +383,37 @@ export function attachMmdSphereTexture(material, sphereMode, texture) {
+@@ -357,14 +379,54 @@ export function attachMmdSphereTexture(material, sphereMode, texture) {
+             "#include <map_pars_fragment>",
+             "#define USE_MMD_SPHERE",
+             `#define MMD_SPHERE_MODE ${mmdSphereModeToUniform(sphereMode)}`,
+-            "uniform sampler2D mmdSphereMap;",
++            ...(subTexture ? [] : ["uniform sampler2D mmdSphereMap;"]),
              "uniform vec4 mmdSphereFactor;",
              "uniform vec4 mmdSphereAddFactor;"
          ].join("\n"));
 +        if (subTexture) {
 +            if (texture.matrixAutoUpdate)
 +                texture.updateMatrix();
-+            shader.uniforms.mmdSphereUvTransform = { value: texture.matrix };
-+            shader.vertexShader = shader.vertexShader
-+                .replace("#include <uv_pars_vertex>", [
-+                "#include <uv_pars_vertex>",
-+                // Three already declares uv1 for some built-in texture channels.
-+                // Reading two components is sufficient for the loader's vec4 PMX attribute.
-+                ...(hasSubTextureUv ? ["#ifndef USE_UV1", "attribute vec2 uv1;", "#endif"] : []),
-+                "uniform mat3 mmdSphereUvTransform;",
-+                "varying vec2 vMmdSubTextureUv;"
-+            ].join("\n"))
-+                .replace("#include <uv_vertex>", [
-+                "#include <uv_vertex>",
-+                `vMmdSubTextureUv = ( mmdSphereUvTransform * vec3( ${hasSubTextureUv ? "uv1" : "vec2( 0.0 )"}, 1.0 ) ).xy;`
-+            ].join("\n"));
-+            shader.fragmentShader = shader.fragmentShader
-+                .replace("#include <uv_pars_fragment>", "#include <uv_pars_fragment>\nvarying vec2 vMmdSubTextureUv;")
-+                .replace("#include <alphatest_fragment>", [
-+                "vec4 ywMmdSubTextureTexel = texture2D( mmdSphereMap, vMmdSubTextureUv );",
-+                "diffuseColor.a *= ywMmdSubTextureTexel.a;",
++            injectMmdSubTextureSample(shader, shader.uniforms.mmdSphereMap, { value: texture.matrix }, hasSubTextureUv);
++            shader.fragmentShader = shader.fragmentShader.replace("#include <alphatest_fragment>", [
 +                // An intentionally color-suppressed PMX material at opacity zero can still write depth.
 +                "#ifndef USE_ALPHATEST",
 +                "if ( opacity > 0.0 && diffuseColor.a <= 0.0 ) discard;",
@@ -947,7 +958,153 @@ index 40c3422..cf6973a 100644
 +    material.customProgramCacheKey = () => `${previousProgramCacheKey()}-yw-mmd-sphere-${sphereMode}${subTexture && hasSubTextureUv ? "-uv1" : ""}`;
      material.needsUpdate = true;
  }
++/** Share the evaluated UV1 lookup and alpha multiplication with the caster shaders. */
++export function injectMmdSubTextureSample(shader, map, transform, hasUv1) {
++    shader.uniforms.mmdSphereMap = map;
++    shader.uniforms.mmdSphereUvTransform = transform;
++    shader.vertexShader = shader.vertexShader
++        .replace("#include <uv_pars_vertex>", [
++        "#include <uv_pars_vertex>",
++        // Three can already declare uv1 for a built-in map channel.
++        ...(hasUv1 ? ["#ifndef USE_UV1", "attribute vec2 uv1;", "#endif"] : []),
++        "uniform mat3 mmdSphereUvTransform;",
++        "varying vec2 vMmdSubTextureUv;"
++    ].join("\n"))
++        .replace("#include <uv_vertex>", [
++        "#include <uv_vertex>",
++        `vMmdSubTextureUv = ( mmdSphereUvTransform * vec3( ${hasUv1 ? "uv1" : "vec2( 0.0 )"}, 1.0 ) ).xy;`
++    ].join("\n"));
++    shader.fragmentShader = shader.fragmentShader
++        .replace("#include <uv_pars_fragment>", [
++        "#include <uv_pars_fragment>",
++        "uniform sampler2D mmdSphereMap;",
++        "varying vec2 vMmdSubTextureUv;"
++    ].join("\n"))
++        .replace("#include <alphatest_fragment>", [
++        "vec4 ywMmdSubTextureTexel = texture2D( mmdSphereMap, vMmdSubTextureUv );",
++        "diffuseColor.a *= ywMmdSubTextureTexel.a;",
++        "#include <alphatest_fragment>"
++    ].join("\n"));
++}
  export function mmdSphereModeToUniform(sphereMode) {
+     switch (sphereMode) {
+         case "multiply":
+diff --git a/dist/three/material/material-shadow.d.ts b/dist/three/material/material-shadow.d.ts
+index c1340e2..e406076 100644
+--- a/dist/three/material/material-shadow.d.ts
++++ b/dist/three/material/material-shadow.d.ts
+@@ -1,2 +1,6 @@
+ import * as THREE from "three";
+ export declare function createMmdShadowDepthMaterial(sourceMaterial: THREE.Material | undefined): THREE.MeshDepthMaterial;
++export declare function readMmdSubTexture(material: THREE.Material): THREE.Texture | undefined;
++/** Three copies the current base map and cutoff onto custom overrides before the shadow hook. */
++export declare function enableMmdSubTextureShadows(mesh: THREE.SkinnedMesh, onlyMaterialIndex?: number): void;
++export declare function attachMmdSubTextureShadowCoverage(caster: THREE.Material): (source: THREE.Material, uv1: boolean, grouped?: boolean) => void;
+diff --git a/dist/three/material/material-shadow.js b/dist/three/material/material-shadow.js
+index 25ae2b8..445636a 100644
+--- a/dist/three/material/material-shadow.js
++++ b/dist/three/material/material-shadow.js
+@@ -1,12 +1,14 @@
+ import * as THREE from "three";
++import { mmdMaterialCastsShadow } from "./material-metadata.js";
+ import { attachMmdSdefSkinning } from "./material-sdef.js";
++import { injectMmdSubTextureSample, materialHasTextureMap } from "./material-shader-hooks.js";
+ export function createMmdShadowDepthMaterial(sourceMaterial) {
+     const material = new THREE.MeshDepthMaterial({
+         depthPacking: THREE.RGBADepthPacking,
+         alphaTest: sourceMaterialAlphaTest(sourceMaterial),
+         side: sourceMaterial?.side ?? THREE.FrontSide
+     });
+-    if (sourceMaterial && "map" in sourceMaterial && sourceMaterial.map instanceof THREE.Texture) {
++    if (sourceMaterial && materialHasTextureMap(sourceMaterial)) {
+         material.map = sourceMaterial.map;
+     }
+     attachMmdSdefSkinning(material);
+@@ -16,6 +18,84 @@ export function createMmdShadowDepthMaterial(sourceMaterial) {
+     };
+     return material;
+ }
++export function readMmdSubTexture(material) {
++    const sphere = material.userData.mmdSphereMap;
++    return sphere?.mode === "subTexture" && sphere.texture?.isTexture ? sphere.texture : undefined;
++}
++/** Three copies the current base map and cutoff onto custom overrides before the shadow hook. */
++export function enableMmdSubTextureShadows(mesh, onlyMaterialIndex) {
++    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
++    const single = onlyMaterialIndex !== undefined ? materials[onlyMaterialIndex]
++        : materials.length === 1 ? materials[0] : undefined;
++    if (!(single ? readMmdSubTexture(single) : materials.some(readMmdSubTexture)))
++        return;
++    const depth = mesh.customDepthMaterial ??= createMmdShadowDepthMaterial(single);
++    const distance = mesh.customDistanceMaterial ??= new THREE.MeshDistanceMaterial({
++        map: single && materialHasTextureMap(single) ? single.map : null
++    });
++    attachMmdSdefSkinning(distance);
++    const bindDepth = attachMmdSubTextureShadowCoverage(depth);
++    const bindDistance = attachMmdSubTextureShadowCoverage(distance);
++    const before = mesh.onBeforeShadow;
++    mesh.onBeforeShadow = function (...args) {
++        before.apply(this, args);
++        const group = args[6];
++        const source = Array.isArray(mesh.material) ? mesh.material[group?.materialIndex ?? onlyMaterialIndex ?? 0] : mesh.material;
++        const bind = args[5] === depth ? bindDepth : args[5] === distance ? bindDistance : undefined;
++        bind?.(source, args[4].hasAttribute("uv1"), !single);
++    };
++}
++export function attachMmdSubTextureShadowCoverage(caster) {
++    const map = { value: undefined };
++    const transform = { value: new THREE.Matrix3() };
++    const opacity = { value: 1 };
++    let variant = "base";
++    let sample = false;
++    let hasUv1 = false;
++    let skip = false;
++    const compile = caster.onBeforeCompile.bind(caster);
++    const key = caster.customProgramCacheKey.bind(caster);
++    caster.customProgramCacheKey = () => `${key()}-yw-mmd-shadow-${variant}`;
++    caster.onBeforeCompile = (shader, renderer) => {
++        compile(shader, renderer);
++        if (skip) {
++            shader.fragmentShader = shader.fragmentShader.replace("#include <alphatest_fragment>", "discard;");
++        }
++        else if (sample) {
++            injectMmdSubTextureSample(shader, map, transform, hasUv1);
++            shader.uniforms.mmdSubTextureShadowOpacity = opacity;
++            shader.fragmentShader = shader.fragmentShader
++                .replace("#include <alphatest_pars_fragment>", "#include <alphatest_pars_fragment>\nuniform float mmdSubTextureShadowOpacity;")
++                .replace("#include <alphatest_fragment>", [
++                "diffuseColor.a *= mmdSubTextureShadowOpacity;",
++                "if ( diffuseColor.a <= 0.0 ) discard;",
++                "#include <alphatest_fragment>"
++            ].join("\n"));
++        }
++    };
++    return (source, uv1, grouped = false) => {
++        const texture = readMmdSubTexture(source);
++        const flags = source.userData.mmdMaterial?.flags;
++        skip = !!texture && !!flags && !mmdMaterialCastsShadow(flags);
++        sample = !!texture && !skip;
++        hasUv1 = uv1;
++        if (texture && sample) {
++            if (texture.matrixAutoUpdate)
++                texture.updateMatrix();
++            map.value = texture;
++            transform.value = texture.matrix;
++            // Alpha zero with PMX caster flags still writes depth, but texture holes remain holes.
++            opacity.value = !source.colorWrite && source.opacity === 0 ? 1 : source.opacity;
++        }
++        // A grouped WebGL override otherwise reuses the last slot's uniforms
++        // when two consecutive draws have the same shader and material identity.
++        const next = `${skip ? "skip" : sample ? (uv1 ? "uv1" : "zeroUv") : "base"}${grouped ? `-${source.uuid}` : ""}`;
++        if (next !== variant) {
++            variant = next;
++            caster.needsUpdate = true;
++        }
++    };
++}
+ function sourceMaterialAlphaTest(sourceMaterial) {
+     if (sourceMaterial &&
+         "alphaTest" in sourceMaterial &&
 diff --git a/dist/three/material/material-texture-set.d.ts b/dist/three/material/material-texture-set.d.ts
 index 2f0df61..cf92c73 100644
 --- a/dist/three/material/material-texture-set.d.ts
@@ -1095,11 +1252,14 @@ index 32e9984..4bd3c8a 100644
  export declare function attachMmdOutlineExpansion(material: THREE.Material, outlineWidth: number, hasVertexEdgeScale: boolean): void;
  export declare function createMmdMaterialRenderOrderMeshes(model: MmdOutlineModelSource, options?: MmdMaterialRenderOrderMeshOptions): THREE.SkinnedMesh[];
 diff --git a/dist/three/outline.js b/dist/three/outline.js
-index 6ee7635..10c8f8e 100644
+index 6ee7635..23c5624 100644
 --- a/dist/three/outline.js
 +++ b/dist/three/outline.js
-@@ -3,9 +3,45 @@ import { computeMmdMaterialRenderOrder, mmdMaterialCastsShadow, mmdMaterialCasts
- import { createMmdShadowDepthMaterial } from "./material/material-shadow.js";
+@@ -1,11 +1,47 @@
+ import * as THREE from "three";
+ import { computeMmdMaterialRenderOrder, mmdMaterialCastsShadow, mmdMaterialCastsSelfShadow, mmdMaterialSuppressesColorAtAlpha } from "./material/material-metadata.js";
+-import { createMmdShadowDepthMaterial } from "./material/material-shadow.js";
++import { createMmdShadowDepthMaterial, enableMmdSubTextureShadows, readMmdSubTexture } from "./material/material-shadow.js";
  import { MMD_SELF_SHADOW_LAYER } from "./shadow.js";
  import { clampColor } from "./utils.js";
 +export function findMmdMorphActivatedOutlineSlots(materials, morphs) {
@@ -1233,7 +1393,25 @@ index 6ee7635..10c8f8e 100644
  function mmdOutlinePolygonOffsetFactor(outlineWidth) {
      return 1 + 2 * Math.max(outlineWidth, 0);
  }
-@@ -369,7 +406,7 @@ function syncMmdOutlineMaterialState(material, states, fallbackIndex) {
+@@ -252,6 +289,7 @@ export function createMmdMaterialRenderOrderMeshes(model, options = {}) {
+         if (mesh.castShadow) {
+             mesh.customDepthMaterial = createMmdShadowDepthMaterial(material);
+         }
++        enableMmdSubTextureShadows(mesh);
+         mesh.userData.mmdMaterialRenderProxy = { ...entry, start: group.start, count: group.count };
+         meshes.push(mesh);
+     }
+@@ -265,6 +303,9 @@ function createShadowOnlyMaterial(source) {
+         ...material.userData,
+         mmdShadowOnlyRenderProxy: true
+     };
++    // Material.clone() serializes userData; the depth draw needs the live sampler.
++    if (readMmdSubTexture(source))
++        material.userData.mmdSphereMap = source.userData.mmdSphereMap;
+     return material;
+ }
+ function mmdMaterialRenderOrderEntries(model) {
+@@ -369,7 +410,7 @@ function syncMmdOutlineMaterialState(material, states, fallbackIndex) {
      material.opacity = fallback ? material.opacity : alpha;
      material.transparent = true;
      material.visible = !suppressColor && (fallback || (state.edgeSize > 0 && alpha > 0));
@@ -1267,6 +1445,62 @@ index 21175b4..4816acc 100644
      if (!isLoaderPerformanceEnabled(options)) {
          return undefined;
      }
+diff --git a/dist/three/reference-shadow-pass.js b/dist/three/reference-shadow-pass.js
+index bc32f73..9103844 100644
+--- a/dist/three/reference-shadow-pass.js
++++ b/dist/three/reference-shadow-pass.js
+@@ -4,6 +4,7 @@ import { attachMmdReferenceShadow } from "./material/material-reference-shadow.j
+ import { getMmdShadowProjection } from "./mmd-shadow-projection.js";
+ import { MMD_SELF_SHADOW_LAYER } from "./shadow.js";
+ import { castsMmdReferenceShadow } from "./material/material-shadow-casting.js";
++import { attachMmdSubTextureShadowCoverage, readMmdSubTexture } from "./material/material-shadow.js";
+ /** R32F z/w color target, separate from the raster depth buffer, as in MMD. */
+ export class MmdWebGlReferenceShadowPass {
+     renderer;
+@@ -49,6 +50,7 @@ export class MmdWebGlReferenceShadowPass {
+                 if (material.userData.mmdMaterial)
+                     attachMmdReferenceShadow(material, this.uniforms);
+                 const caster = new THREE.MeshDepthMaterial({ side: material.side, blending: THREE.NoBlending });
++                const subTexture = readMmdSubTexture(material);
+                 attachMmdSdefSkinning(caster);
+                 const compile = caster.onBeforeCompile.bind(caster);
+                 caster.onBeforeCompile = (shader, renderer) => {
+@@ -58,9 +60,34 @@ export class MmdWebGlReferenceShadowPass {
+ uniform mat4 mmdReferenceMatrix; varying vec4 vMmdDepth;`)
+                         .replace("#include <project_vertex>", `#include <project_vertex>
+ vMmdDepth = mmdReferenceMatrix * modelMatrix * vec4(transformed, 1.0);`);
+-                    shader.fragmentShader = `varying vec4 vMmdDepth; void main() { gl_FragColor = vec4(vMmdDepth.z / vMmdDepth.w, 0.0, 0.0, 1.0); }`;
++                    const output = "gl_FragColor = vec4(vMmdDepth.z / vMmdDepth.w, 0.0, 0.0, 1.0);";
++                    shader.fragmentShader = subTexture ? `
++#include <common>
++#include <uv_pars_fragment>
++#include <map_pars_fragment>
++#include <alphamap_pars_fragment>
++#include <alphatest_pars_fragment>
++varying vec4 vMmdDepth;
++void main() {
++  vec4 diffuseColor = vec4(1.0);
++  #include <map_fragment>
++  #include <alphamap_fragment>
++  #include <alphatest_fragment>
++  ${output}
++}`
++                        : `varying vec4 vMmdDepth; void main() { ${output} }`;
+                 };
+                 caster.customProgramCacheKey = () => "mmd-reference-depth-sdef";
++                if (subTexture) {
++                    const source = material;
++                    const bind = attachMmdSubTextureShadowCoverage(caster);
++                    caster.onBeforeRender = (_renderer, _scene, _camera, geometry) => {
++                        caster.map = source.map;
++                        caster.alphaMap = source.alphaMap;
++                        caster.alphaTest = source.alphaTest;
++                        bind(source, geometry.hasAttribute("uv1"));
++                    };
++                }
+                 return caster;
+             });
+             entries.push({ mesh, source, depth: Array.isArray(source) ? depth : depth[0], sourceMaterials: materials, depthMaterials: depth });
 diff --git a/dist/three/texture-alpha.d.ts b/dist/three/texture-alpha.d.ts
 index 9ce5b97..5b9bddd 100644
 --- a/dist/three/texture-alpha.d.ts
@@ -1559,18 +1793,26 @@ index 5eac275..d218db7 100644
 +export { computeMmdTslSparsePositionMorphs, disposeMmdTslSparsePositionMorphs, enableMmdTslSparsePositionMorphs, invalidateMmdTslSparseMorphOutputs } from "./sparse-morph-runtime.js";
  export { createMmdTslModelLoadOptions, createMmdTslPipeline, createModelLoadOptions } from "./pipeline.js";
 diff --git a/dist/webgpu/material-assembly.js b/dist/webgpu/material-assembly.js
-index c7600eb..9c4b931 100644
+index c7600eb..64e4db0 100644
 --- a/dist/webgpu/material-assembly.js
 +++ b/dist/webgpu/material-assembly.js
-@@ -1,6 +1,7 @@
+@@ -1,6 +1,8 @@
  import * as THREE from "three/webgpu";
  import * as TSL from "three/tsl";
  import { createMmdTslToonMaterial, syncMmdTslMaterialState } from "./material-core.js";
 +import { enableMmdTslSdefShadows, prepareMmdTslSdefGeometry, setupMmdTslSdefPosition } from "./sdef-skinning.js";
++import { enableMmdTslSubTextureShadows } from "./subtexture-shadow.js";
  const sourceMaterialDisposalStates = new WeakMap();
  /** @experimental */
  export function createMmdTslMaterialFromSource(sourceMaterial, options = {}) {
-@@ -46,7 +47,7 @@ export function createMmdTslMaterialFromSource(sourceMaterial, options = {}) {
+@@ -43,10 +45,14 @@ export function createMmdTslMaterialFromSource(sourceMaterial, options = {}) {
+     material.userData.mmdTslSourceToonTexture = textures.toonMap;
+     material.userData.mmdTslSourceSphereTexture = textures.sphereMap;
+     material.side = sourceMaterial.side;
++    if (material.maskShadowNode) {
++        material.alphaMap = sourceMaterial.alphaMap ?? null;
++        material.shadowSide = sourceMaterial.shadowSide;
++    }
      // MMD renders no-cull materials in one draw. Keep that contract if a material
      // morph later changes an initially opaque material into a transparent one.
      material.forceSinglePass = metadata.flags?.doubleSided === true && sourceMaterial.side === THREE.DoubleSide;
@@ -1579,7 +1821,27 @@ index c7600eb..9c4b931 100644
      syncMmdTslMaterialState(material, createMaterialRuntimeStateForSource(sourceMaterial, metadata, textures.sphereMap));
      if (sourceMaterial.userData.mmdMaterialState) {
          // Share the evaluated material-morph state object; the pipeline re-syncs it per frame.
-@@ -82,9 +83,12 @@ function disposeSourceMaterialOnce(sourceMaterial) {
+@@ -54,10 +60,15 @@ export function createMmdTslMaterialFromSource(sourceMaterial, options = {}) {
+         material.userData.mmdRestAlphaTest = sourceMaterial.userData.mmdRestAlphaTest ?? sourceMaterial.alphaTest;
+     }
+     if (options.respectMaterialShadowFlags !== false && !mmdMaterialCastsShadow(metadata.flags)) {
+-        material.castShadowNode = TSL.Fn(() => {
+-            TSL.Discard();
+-            return TSL.vec4(0, 0, 0, 0);
+-        })();
++        if (material.maskShadowNode) {
++            material.maskShadowNode = TSL.bool(false);
++        }
++        else {
++            material.castShadowNode = TSL.Fn(() => {
++                TSL.Discard();
++                return TSL.vec4(0, 0, 0, 0);
++            })();
++        }
+     }
+     return material;
+ }
+@@ -82,9 +93,12 @@ function disposeSourceMaterialOnce(sourceMaterial) {
  }
  /** @experimental */
  export function replaceMmdModelMaterialsWithTsl(mesh, options = {}) {
@@ -1592,12 +1854,13 @@ index c7600eb..9c4b931 100644
          // Replacement transfers the source material's lifetime to the node
          // material without disposing textures that remain in the TSL graph.
          nodeMaterial.addEventListener("dispose", disposeSourceMaterialOnce(sourceMaterial));
-@@ -94,10 +98,14 @@ export function replaceMmdModelMaterialsWithTsl(mesh, options = {}) {
+@@ -94,10 +108,15 @@ export function replaceMmdModelMaterialsWithTsl(mesh, options = {}) {
      if (options.appendOutlineGroups === true) {
          appendMmdTslOutlineGroups(mesh, options);
      }
 +    if (sdef)
 +        enableMmdTslSdefShadows(mesh);
++    enableMmdTslSubTextureShadows(mesh);
  }
  /** @experimental */
  export function appendMmdTslOutlineGroups(mesh, options = {}) {
@@ -1607,7 +1870,7 @@ index c7600eb..9c4b931 100644
      const bodyGroups = mesh.geometry.groups.map((group) => ({
          start: group.start,
          count: group.count,
-@@ -110,10 +118,13 @@ export function appendMmdTslOutlineGroups(mesh, options = {}) {
+@@ -110,10 +129,13 @@ export function appendMmdTslOutlineGroups(mesh, options = {}) {
              continue;
          }
          const metadata = readMmdMaterialMetadata(sourceMaterial);
@@ -1622,7 +1885,7 @@ index c7600eb..9c4b931 100644
          const outlineMaterialIndex = materialList.length;
          materialList.push(outlineMaterial);
          mesh.geometry.addGroup(group.start, group.count, outlineMaterialIndex);
-@@ -137,6 +148,7 @@ function createMmdTslOutlineMaterial(metadata, options, sourceMaterialIndex) {
+@@ -137,6 +159,7 @@ function createMmdTslOutlineMaterial(metadata, options, sourceMaterialIndex) {
      const material = new THREE.MeshBasicNodeMaterial({
          color: new THREE.Color(edgeColor[0], edgeColor[1], edgeColor[2]),
          opacity: edgeColor[3],
@@ -1630,8 +1893,20 @@ index c7600eb..9c4b931 100644
          transparent: true,
          side: THREE.BackSide,
          depthWrite: true,
+@@ -175,7 +198,10 @@ function createMmdTslScreenSpaceOutlineVertexNode(outlineWidth) {
+     const projectedNormal = pos.xy.sub(pos2.xy);
+     const projectedNormalLength = TSL.length(projectedNormal);
+     const direction = projectedNormal.div(TSL.max(projectedNormalLength, TSL.float(1e-6)));
+-    const devicePixelWidth = outlineWidthNode.mul(TSL.screenDPR);
++    const edgeScale = TSL.Fn(({ geometry }) => geometry.hasAttribute("mmdEdgeScale")
++        ? TSL.attribute("mmdEdgeScale", "float")
++        : TSL.float(1), "float")();
++    const devicePixelWidth = outlineWidthNode.mul(TSL.screenDPR).mul(edgeScale);
+     const clipOffset = direction
+         .mul(devicePixelWidth)
+         .mul(TSL.float(2))
 diff --git a/dist/webgpu/material-core.js b/dist/webgpu/material-core.js
-index 8a2e4eb..020e9f1 100644
+index 8a2e4eb..b1c6d77 100644
 --- a/dist/webgpu/material-core.js
 +++ b/dist/webgpu/material-core.js
 @@ -1,6 +1,6 @@
@@ -1642,7 +1917,7 @@ index 8a2e4eb..020e9f1 100644
  import { clampColor } from "../three/utils.js";
  /** @experimental */
  export const MMD_TSL_DEFAULT_LIGHT_COLOR = 154 / 255;
-@@ -59,11 +59,24 @@ export function createMmdTslToonMaterial(options = {}) {
+@@ -59,21 +59,47 @@ export function createMmdTslToonMaterial(options = {}) {
      const material = new MmdTslToonNodeMaterial({ color: 0xffffff });
      const uniforms = createMmdTslMaterialUniforms(options);
      material.userData.mmdTslMaterialUniforms = uniforms;
@@ -1651,26 +1926,56 @@ index 8a2e4eb..020e9f1 100644
 +    const diffuseTexel = diffuseSampler?.sample(TSL.uv());
 +    const nodes = createMmdTslColorNodes({ ...options, uniforms }, diffuseTexel);
      material.colorNode = nodes.color;
+-    let opacity;
+-    if (options.diffuseMap) {
+-        opacity = TSL.materialOpacity.mul(TSL.texture(options.diffuseMap).sample(TSL.uv()).a);
 +    const hasSubTexture = options.sphereMap !== undefined && options.sphereMode === "subTexture";
 +    if (hasSubTexture) {
 +        material.transparent = true;
 +        material.alphaTest = MMD_ALPHA_ZERO_DISCARD_THRESHOLD;
 +        material.userData.mmdTslHasSubTexture = true;
-+    }
+     }
+-    if (nodes.sphereAlpha) {
+-        opacity = (opacity ?? TSL.materialOpacity).mul(nodes.sphereAlpha);
 +    if (diffuseSampler || hasSubTexture) {
 +        // Keep one editable binding for all samples of this slot, including opacity.
 +        // Style relighting also needs the UV1 pigment; swapping diffuse never replaces it.
 +        material.userData.mmdTslDiffuse = { sampler: diffuseSampler, factor: nodes.texturedDiffuse };
-+    }
-     let opacity;
--    if (options.diffuseMap) {
--        opacity = TSL.materialOpacity.mul(TSL.texture(options.diffuseMap).sample(TSL.uv()).a);
-+    if (diffuseTexel) {
-+        opacity = TSL.materialOpacity.mul(diffuseTexel.a);
      }
-     if (nodes.sphereAlpha) {
-         opacity = (opacity ?? TSL.materialOpacity).mul(nodes.sphereAlpha);
-@@ -83,23 +96,20 @@ export function createMmdTslToonMaterial(options = {}) {
+-    if (opacity) {
+-        material.opacityNode = opacity;
++    const applyTextureAlpha = (opacity) => {
++        const baseAlpha = diffuseTexel ? opacity.mul(diffuseTexel.a) : opacity;
++        return nodes.sphereAlpha ? baseAlpha.mul(nodes.sphereAlpha) : baseAlpha;
++    };
++    if (diffuseTexel || nodes.sphereAlpha) {
++        material.opacityNode = applyTextureAlpha(TSL.materialOpacity);
++    }
++    if (hasSubTexture) {
++        // The shadow override owns its own materialOpacity. Read the source draw's
++        // evaluated opacity/cutoff, including wardrobe edits, with the same samplers.
++        const opacity = TSL.reference("opacity", "float", material);
++        const cutoff = TSL.reference("alphaTest", "float", material);
++        const colorWrite = TSL.reference("colorWrite", "bool", material);
++        const visible = TSL.reference("visible", "bool", material);
++        const shadowOpacity = opacity.equal(0).and(colorWrite.not()).select(1, opacity);
++        const alphaMapCoverage = TSL.Fn(() => material.alphaMap
++            // NodeMaterial's materialOpacity converts its alphaMap texel to float (R).
++            ? TSL.reference("alphaMap", "texture", material).r
++            : TSL.float(1))();
++        material.maskShadowNode = visible.and(applyTextureAlpha(shadowOpacity.mul(alphaMapCoverage)).greaterThan(cutoff));
+     }
+     material.positionNode = TSL.positionLocal;
+-    material.castShadowNode = TSL.vec4(1, 1, 1, 1);
+-    material.castShadowPositionNode = TSL.positionLocal;
++    if (!hasSubTexture) {
++        material.castShadowNode = TSL.vec4(1, 1, 1, 1);
++        material.castShadowPositionNode = TSL.positionLocal;
++    }
+     return material;
+ }
+ /**
+@@ -83,23 +109,20 @@ export function createMmdTslToonMaterial(options = {}) {
   * - "multiply": base scaled by a texture-factor-weighted mix toward the sampled sphere.
   * - "add": GoldenOracle full.fx and the MMD-generated baseline add the sampled sphere
   *   once, matching the WebGL injection's aggregated sphere weight.
@@ -1697,7 +2002,7 @@ index 8a2e4eb..020e9f1 100644
      const uniforms = options.uniforms ?? createMmdTslMaterialUniforms(options);
      const diffuse = TSL.uniform(uniforms.diffuse);
      const ambient = TSL.uniform(uniforms.ambient);
-@@ -133,13 +143,17 @@ function createMmdTslColorNodes(options) {
+@@ -133,13 +156,17 @@ function createMmdTslColorNodes(options) {
      const toonMul = options.toonMap
          ? applyTextureAddFactor(TSL.mix(TSL.vec3(1, 1, 1), sampledToon.mul(toonTextureFactor.rgb), toonTextureFactor.a), toonTextureAddFactor)
          : TSL.vec3(1, 1, 1);
@@ -1720,7 +2025,7 @@ index 8a2e4eb..020e9f1 100644
      // GLSL MMD path re-encodes only SRGBColorSpace samples (diffuse/sphere) before the
      // gamma-space composite. Toon ramps are NoColorSpace: sampled RGB is already the
      // authored ramp and must not be OETF-encoded again when gammaSpaceComposite is on
-@@ -154,16 +168,18 @@ function createMmdTslColorNodes(options) {
+@@ -154,16 +181,18 @@ function createMmdTslColorNodes(options) {
          ? TSL.clamp(diffuse.mul(lightColor).add(ambient), 0, 1)
          : TSL.clamp(ambient.add(lambert.mul(diffuse).mul(lightColor)), 0, 1);
      // saba/GLSL order: mix(1, sample * mul.rgb, mul.a), then the add factor.
@@ -1745,7 +2050,7 @@ index 8a2e4eb..020e9f1 100644
      const baseComposite = litBase.mul(texturedDiffuse);
      // MMD grades the complete base + sphere contribution with the toon ramp.
      const sphereComposite = applySphereComposite(baseComposite, sphereMode, compositeSphere, sphereTextureFactor, sphereTextureAddFactor).mul(toonMul);
-@@ -184,7 +200,7 @@ function createMmdTslColorNodes(options) {
+@@ -184,7 +213,7 @@ function createMmdTslColorNodes(options) {
          ? gammaComposite
          : TSL.sRGBTransferEOTF(gammaComposite);
      if (!options.dedicatedShadowVisibilityNode) {
@@ -1754,7 +2059,7 @@ index 8a2e4eb..020e9f1 100644
      }
      // Native WebGPU's dedicated pass reproduces the real MMD 9.32 shader contract
      // (mmd-shading-notes.md §10.2): self-shadow ON never uses the continuous toon
-@@ -239,7 +255,8 @@ function createMmdTslColorNodes(options) {
+@@ -239,7 +268,8 @@ function createMmdTslColorNodes(options) {
          : TSL.sRGBTransferEOTF(dedicatedGammaComposite);
      return {
          color: TSL.mix(legacyColor, dedicatedColor, uniforms.dedicatedShadowEnabled),
@@ -1764,7 +2069,7 @@ index 8a2e4eb..020e9f1 100644
      };
  }
  /** @experimental */
-@@ -270,7 +287,7 @@ export function syncMmdTslMaterialState(material, state) {
+@@ -270,7 +300,7 @@ export function syncMmdTslMaterialState(material, state) {
      const suppressColor = mmdMaterialSuppressesColorAtAlpha(material.opacity, flags);
      const transparencyMode = materialUserData.mmdMaterial?.transparencyMode;
      const sourceRenderFlags = materialUserData.mmdTslSourceRenderFlags;
@@ -1773,7 +2078,7 @@ index 8a2e4eb..020e9f1 100644
      material.visible = material.opacity > 0 || suppressColor;
      material.colorWrite = !suppressColor;
      material.transparent = usesAlphaBlend || material.opacity < 1 || sourceRenderFlags?.transparent === true;
-@@ -299,7 +316,7 @@ function createMmdTslMaterialUniforms(options) {
+@@ -299,7 +329,7 @@ function createMmdTslMaterialUniforms(options) {
          lightDirection: (options.lightDirection ?? defaultLightDirection).clone(),
          shadowTint: vectorFromTuple(options.shadowTint ?? [1, 1, 1]),
          textureFactor: vector4FromTuple(options.textureFactor ?? [1, 1, 1, 1]),
@@ -2056,7 +2361,7 @@ index 0000000..496e00c
 +    };
 +}
 diff --git a/dist/webgpu/self-shadow-pass.js b/dist/webgpu/self-shadow-pass.js
-index 98dcc0d..4f67089 100644
+index 98dcc0d..7c10c25 100644
 --- a/dist/webgpu/self-shadow-pass.js
 +++ b/dist/webgpu/self-shadow-pass.js
 @@ -4,6 +4,7 @@ import { MMD_SELF_SHADOW_LAYER } from "../three/shadow.js";
@@ -2075,18 +2380,81 @@ index 98dcc0d..4f67089 100644
          shadowMaterial.colorNode = vec4(0, 0, 0, 1);
          shadowMaterial.blending = THREE.NoBlending;
          shadowMaterial.fog = false;
+@@ -67,11 +69,18 @@ export function createMmdTslSelfShadowPass(renderer, light) {
+             return;
+         if (!object.castShadow && !(includeReceivers && object.receiveShadow))
+             return;
++        const override = scene.overrideMaterial;
+         // @ts-expect-error Common Renderer passes renderer/object to the WebGL-typed shadow hooks.
+-        object.onBeforeShadow(renderer, object, camera, light.shadow.camera, geometry, scene.overrideMaterial, group);
+-        renderer.renderObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
+-        // @ts-expect-error Same Common Renderer hook signature as onBeforeShadow.
+-        object.onAfterShadow(renderer, object, camera, light.shadow.camera, geometry, scene.overrideMaterial, group);
++        object.onBeforeShadow(renderer, object, camera, light.shadow.camera, geometry, override, group);
++        try {
++            renderer.renderObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
++        }
++        finally {
++            // The SubTexture draw can use a per-slot override with the same raw z/w output.
++            scene.overrideMaterial = override;
++            // @ts-expect-error Same Common Renderer hook signature as onBeforeShadow.
++            object.onAfterShadow(renderer, object, camera, light.shadow.camera, geometry, override, group);
++        }
+     };
+     const rendererState = { clearColor: new THREE.Color() };
+     const resetRendererAndSceneState = THREE.RendererUtils.resetRendererAndSceneState;
+diff --git a/dist/webgpu/shadow-caster.d.ts b/dist/webgpu/shadow-caster.d.ts
+index 6e92731..f46c392 100644
+--- a/dist/webgpu/shadow-caster.d.ts
++++ b/dist/webgpu/shadow-caster.d.ts
+@@ -1,7 +1,7 @@
+ import * as THREE from "three/webgpu";
+ export interface CreateMmdTslShadowCasterOptions {
+     readonly shadowLayer?: number;
+-    /** Set false to merge texture cutouts into opaque caster buckets for lower shadow cost. */
++    /** Set false to merge cutout buckets; reference SubTexture coverage is still evaluated. */
+     readonly alphaTest?: boolean;
+     /** Preserve per-material state for MMD's dynamic self-shadow caster rules. */
+     readonly referenceShadow?: boolean;
 diff --git a/dist/webgpu/shadow-caster.js b/dist/webgpu/shadow-caster.js
-index da5f7c1..d81609a 100644
+index da5f7c1..5197231 100644
 --- a/dist/webgpu/shadow-caster.js
 +++ b/dist/webgpu/shadow-caster.js
-@@ -1,5 +1,6 @@
+@@ -1,5 +1,7 @@
  import { MMD_SELF_SHADOW_LAYER } from "../three/shadow.js";
  import * as THREE from "three/webgpu";
 +import { enableMmdTslSdefShadows, prepareMmdTslSdefGeometry, setupMmdTslSdefPosition } from "./sdef-skinning.js";
++import { enableMmdTslSubTextureShadows, readMmdTslSubTextureShadowMask } from "./subtexture-shadow.js";
  const shadowCasterStates = new WeakMap();
  /**
   * Creates a shadow-only child representation with compatible opaque-side and
-@@ -52,6 +53,7 @@ export function createMmdTslShadowCaster(mesh, options = {}) {
+@@ -22,6 +24,25 @@ export function createMmdTslShadowCaster(mesh, options = {}) {
+             (options.referenceShadow ? material.userData.mmdMaterial?.flags?.selfShadowMap !== true : !materialCastsShadow(material))) {
+             continue;
+         }
++        const subTextureMask = readMmdTslSubTextureShadowMask(material);
++        if (subTextureMask && (options.referenceShadow || options.alphaTest !== false)) {
++            // This graph owns the source slot's live opacity, cutoff and samplers.
++            // Two slots cannot share a bucket just because their textures match.
++            let bucket = alphaBuckets.get(material.uuid);
++            if (!bucket) {
++                const caster = new THREE.MeshBasicNodeMaterial({ side: material.side });
++                caster.shadowSide = material.shadowSide ?? material.side;
++                caster.maskShadowNode = subTextureMask;
++                caster.userData.mmdTslSubTextureShadowSource = material;
++                caster.userData.mmdTslShadowCasterMaterial = { alphaTest: true, sourceMaterialUuid: material.uuid };
++                if (options.referenceShadow)
++                    caster.userData.mmdReferenceShadowSource = material;
++                bucket = { material: caster, groups: [] };
++                alphaBuckets.set(material.uuid, bucket);
++            }
++            bucket.groups.push(group);
++            continue;
++        }
+         const diffuseMap = readDiffuseMap(material);
+         if (options.alphaTest === false || !(material.alphaTest > 0) || !diffuseMap) {
+             const key = options.referenceShadow ? material.uuid : shadowSideKey(material);
+@@ -52,6 +73,7 @@ export function createMmdTslShadowCaster(mesh, options = {}) {
      if (buckets.length === 0) {
          return null;
      }
@@ -2094,7 +2462,7 @@ index da5f7c1..d81609a 100644
      const geometry = createShadowCasterGeometry(mesh.geometry, buckets);
      const materials = buckets.map((bucket) => bucket.material);
      const proxy = new THREE.SkinnedMesh(geometry, materials.length === 1 ? materials[0] : materials);
-@@ -64,6 +66,11 @@ export function createMmdTslShadowCaster(mesh, options = {}) {
+@@ -64,6 +86,12 @@ export function createMmdTslShadowCaster(mesh, options = {}) {
      proxy.receiveShadow = false;
      proxy.frustumCulled = mesh.frustumCulled;
      proxy.layers.set(normalizeShadowLayer(options.shadowLayer));
@@ -2103,6 +2471,7 @@ index da5f7c1..d81609a 100644
 +            material.setupPosition = setupMmdTslSdefPosition;
 +        enableMmdTslSdefShadows(proxy);
 +    }
++    enableMmdTslSubTextureShadows(proxy);
      proxy.userData.mmdTslShadowCaster = {
          opaqueDraws: opaqueBuckets.size,
          alphaTestDraws: alphaBuckets.size,
@@ -2279,3 +2648,260 @@ index 040ca2b..bdb2bde 100644
          morphAttributes: geometry.morphAttributes[name],
          hadMorphAttributes: Object.prototype.hasOwnProperty.call(geometry.morphAttributes, name)
      };
+diff --git a/dist/webgpu/subtexture-shadow.d.ts b/dist/webgpu/subtexture-shadow.d.ts
+new file mode 100644
+index 0000000..700d229
+--- /dev/null
++++ b/dist/webgpu/subtexture-shadow.d.ts
+@@ -0,0 +1,4 @@
++import * as THREE from "three/webgpu";
++export declare function readMmdTslSubTextureShadowMask(material: THREE.Material): THREE.Node<"bool"> | null;
++/** Use the surface's binary mask in both Three's depth pass and the R32F reference pass. */
++export declare function enableMmdTslSubTextureShadows(mesh: THREE.Mesh): void;
+diff --git a/dist/webgpu/subtexture-shadow.js b/dist/webgpu/subtexture-shadow.js
+new file mode 100644
+index 0000000..39f26af
+--- /dev/null
++++ b/dist/webgpu/subtexture-shadow.js
+@@ -0,0 +1,112 @@
++import * as TSL from "three/tsl";
++function readSubTextureSurface(material) {
++    const source = material.userData.mmdTslSubTextureShadowSource ?? material;
++    return source.userData.mmdTslHasSubTexture === true ? source : undefined;
++}
++export function readMmdTslSubTextureShadowMask(material) {
++    return (readSubTextureSurface(material)?.maskShadowNode ?? null);
++}
++/** Use the surface's binary mask in both Three's depth pass and the R32F reference pass. */
++export function enableMmdTslSubTextureShadows(mesh) {
++    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
++    if (!materials.some(readMmdTslSubTextureShadowMask))
++        return;
++    const variants = new WeakMap();
++    const releases = new Set();
++    mesh.geometry.addEventListener("dispose", () => {
++        for (const release of releases)
++            release();
++    });
++    const before = mesh.onBeforeRender;
++    const after = mesh.onAfterRender;
++    let active;
++    function restore() {
++        if (active && active.scene.overrideMaterial === active.current)
++            active.scene.overrideMaterial = active.previous;
++        active = undefined;
++    }
++    mesh.onBeforeRender = function (...args) {
++        restore();
++        before.apply(this, args);
++        const [, scene, , , source] = args;
++        const override = scene.overrideMaterial;
++        if (!override?.isShadowPassMaterial || !source.allowOverride)
++            return;
++        const surface = readSubTextureSurface(source);
++        if (!surface?.maskShadowNode)
++            return;
++        let bySource = variants.get(override);
++        if (!bySource)
++            variants.set(override, bySource = new WeakMap());
++        let variant = bySource.get(source);
++        if (!variant) {
++            // r184 caches overrides by object and override identity, not source slot.
++            // Keep one identity per slot and light. A fragment override also bypasses
++            // Three's separate map/alphaTest path and preserves the reference z/w output.
++            const created = createShadowVariant(override, surface);
++            const record = bySource;
++            const release = () => {
++                override.removeEventListener("dispose", release);
++                source.removeEventListener("dispose", release);
++                record.delete(source);
++                releases.delete(release);
++                created.material.dispose();
++            };
++            override.addEventListener("dispose", release);
++            source.addEventListener("dispose", release);
++            releases.add(release);
++            bySource.set(source, created);
++            variant = created;
++        }
++        variant.sync();
++        active = { scene, previous: override, current: variant.material };
++        scene.overrideMaterial = variant.material;
++    };
++    mesh.onAfterRender = function (...args) {
++        if (active?.scene === args[1])
++            restore();
++        after.apply(this, args);
++    };
++}
++function createShadowVariant(override, surface) {
++    const material = override.clone();
++    material.isShadowPassMaterial = true;
++    material.forceSinglePass = true;
++    const output = override.fragmentNode ?? TSL.vec4(0, 0, 0, 1);
++    let mask = surface.maskShadowNode;
++    material.fragmentNode = TSL.Fn(() => {
++        mask.not().discard();
++        return output;
++    })();
++    let position = surface.castShadowPositionNode ?? surface.positionNode;
++    let setupPosition = surface.setupPosition;
++    let revision = 0;
++    const key = material.customProgramCacheKey.bind(material);
++    material.customProgramCacheKey = () => `${key()}-mmd-subtexture-${revision}`;
++    material.setupPosition = function (builder) {
++        // Three may copy a cached position node or the proxy's position. Run the
++        // actual source setup (including SDEF) with its current local deformation.
++        const previous = this.positionNode;
++        this.positionNode = position;
++        try {
++            return setupPosition.call(this, builder);
++        }
++        finally {
++            this.positionNode = previous;
++        }
++    };
++    return {
++        material,
++        sync() {
++            const nextMask = surface.maskShadowNode;
++            const nextPosition = surface.castShadowPositionNode ?? surface.positionNode;
++            if (mask !== nextMask || position !== nextPosition || setupPosition !== surface.setupPosition) {
++                mask = nextMask;
++                position = nextPosition;
++                setupPosition = surface.setupPosition;
++                revision++;
++                material.needsUpdate = true;
++            }
++        }
++    };
++}
+diff --git a/dist/worker/runtime.d.ts b/dist/worker/runtime.d.ts
+index 9af4920..d6a9f71 100644
+--- a/dist/worker/runtime.d.ts
++++ b/dist/worker/runtime.d.ts
+@@ -58,6 +58,7 @@ export declare class WorkerMmdRuntime implements MmdRuntime {
+     tick(seconds: number, options?: MmdRuntimeTickOptions): MmdFrameState;
+     /** @deprecated Use tick(seconds, { mesh, ...options }) instead. */
+     tick(seconds: number, mesh: THREE.Object3D | null | undefined, options?: MmdRuntimeEvaluateOptions): MmdFrameState;
++    /** An aborted request can still run in the worker, but its pose is not applied. */
+     tickAsync(seconds: number, options?: MmdRuntimeAsyncTickOptions): Promise<MmdFrameState>;
+     seek(seconds: number): MmdFrameState;
+     resetPose(): void;
+@@ -72,6 +73,7 @@ export declare class WorkerMmdRuntime implements MmdRuntime {
+     private handleEvent;
+     private applyPose;
+     private applySharedPose;
++    private applyCurrentPose;
+     private activateFallback;
+     private onFallback;
+     private fallbackCallback;
+@@ -80,7 +82,6 @@ export declare class WorkerMmdRuntime implements MmdRuntime {
+     private post;
+     private bumpEpoch;
+     private allocateRequestId;
+-    private resolveSettledRequest;
+     private rejectSettledRequest;
+     private rejectSettledRequests;
+     private detachAbortListener;
+diff --git a/dist/worker/runtime.js b/dist/worker/runtime.js
+index 526b52b..ba07cff 100644
+--- a/dist/worker/runtime.js
++++ b/dist/worker/runtime.js
+@@ -201,6 +201,7 @@ export class WorkerMmdRuntime {
+         this.post(this.tickCommand);
+         return this.frameStateScratch;
+     }
++    /** An aborted request can still run in the worker, but its pose is not applied. */
+     tickAsync(seconds, options) {
+         this.assertActive();
+         if (options?.signal?.aborted) {
+@@ -352,14 +353,7 @@ export class WorkerMmdRuntime {
+         }
+     }
+     applyPose(pose, requestId) {
+-        const isCurrent = pose.epoch === this.currentEpoch && pose.sequence > this.lastAppliedSequence;
+-        if (isCurrent) {
+-            applyMmdRuntimePoseToMesh(pose, this.mesh, this.applyScratch);
+-            this.lastAppliedSequence = pose.sequence;
+-            this.copyPoseFrameState(pose);
+-            this.lastPoseAgeSeconds = Math.max(this.lastRequestedSeconds - pose.seconds, 0);
+-            this.resolveSettledRequest(requestId, pose.epoch);
+-        }
++        this.applyCurrentPose(pose, requestId);
+         this.recycleCommand.pose = pose;
+         this.worker.postMessage(this.recycleCommand, [pose.worldMatricesColumnMajor.buffer, pose.morphWeights.buffer]);
+     }
+@@ -375,14 +369,7 @@ export class WorkerMmdRuntime {
+             if (!pose) {
+                 throw new Error(`MMD runtime shared pose slot is not ready: ${slotIndex}`);
+             }
+-            const isCurrent = pose.epoch === this.currentEpoch && pose.sequence > this.lastAppliedSequence;
+-            if (isCurrent) {
+-                applyMmdRuntimePoseToMesh(pose, this.mesh, this.applyScratch);
+-                this.lastAppliedSequence = pose.sequence;
+-                this.copyPoseFrameState(pose);
+-                this.lastPoseAgeSeconds = Math.max(this.lastRequestedSeconds - pose.seconds, 0);
+-                this.resolveSettledRequest(requestId, pose.epoch);
+-            }
++            this.applyCurrentPose(pose, requestId);
+             releaseMmdRuntimeSharedPoseReadSlot(slot);
+             this.post(this.sharedReleaseCommand);
+         }
+@@ -390,6 +377,37 @@ export class WorkerMmdRuntime {
+             this.activateFallback(error);
+         }
+     }
++    applyCurrentPose(pose, requestId) {
++        if (pose.epoch !== this.currentEpoch) {
++            return;
++        }
++        const request = requestId === undefined ? undefined : this.settledRequests.get(requestId);
++        if (requestId !== undefined) {
++            // Aborting removes the request, not its in-flight worker reply.
++            if (!request || request.epoch !== pose.epoch) {
++                return;
++            }
++            if (request.signal?.aborted) {
++                this.rejectSettledRequest(requestId, createAbortError());
++                return;
++            }
++        }
++        if (pose.sequence <= this.lastAppliedSequence) {
++            if (requestId !== undefined) {
++                this.rejectSettledRequest(requestId, new Error("MMD runtime settled request was superseded by a newer pose"));
++            }
++            return;
++        }
++        applyMmdRuntimePoseToMesh(pose, this.mesh, this.applyScratch);
++        this.lastAppliedSequence = pose.sequence;
++        this.copyPoseFrameState(pose);
++        this.lastPoseAgeSeconds = Math.max(this.lastRequestedSeconds - pose.seconds, 0);
++        if (requestId !== undefined && request) {
++            this.settledRequests.delete(requestId);
++            this.detachAbortListener(request);
++            request.resolve(this.snapshotFrameState());
++        }
++    }
+     activateFallback(error) {
+         if (this.disposed || this.fallbackRuntime || this.failed) {
+             return;
+@@ -476,18 +494,6 @@ export class WorkerMmdRuntime {
+         this.nextRequestId += 1;
+         return requestId;
+     }
+-    resolveSettledRequest(requestId, epoch) {
+-        if (requestId === undefined) {
+-            return;
+-        }
+-        const request = this.settledRequests.get(requestId);
+-        if (!request || request.epoch !== epoch) {
+-            return;
+-        }
+-        this.settledRequests.delete(requestId);
+-        this.detachAbortListener(request);
+-        request.resolve(this.snapshotFrameState());
+-    }
+     rejectSettledRequest(requestId, error) {
+         const request = this.settledRequests.get(requestId);
+         if (!request) {

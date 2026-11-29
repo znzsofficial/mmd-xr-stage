@@ -21,7 +21,7 @@
 
 [#51](https://github.com/yohawing/three-mmd-loader/pull/51) 通过发布 [#52](https://github.com/yohawing/three-mmd-loader/pull/52) 进入 0.9.1。WebGL 和 WebGPU TSL 共用材质求值，覆盖颜色、透明度、高光、描边宽度及底图／球图／toon 系数。发布分支修正了旧 GLSL 探针，[Node 22／24 的渲染 CI](https://github.com/yohawing/three-mmd-loader/actions/runs/46225129053) 已通过。
 
-舞台删除了原 diffuse／edge alpha 求值，保留独立的 UV 形态支持。描边仍受上游分配限制：初始线宽为 0，或 TSL 初始边线 alpha 为 0 时，后续形态不会新增轮廓网格。
+舞台删除了原 diffuse／edge alpha 求值，保留独立的 UV 形态支持。官方 0.9.1 的描边仍受初始分配限制；fork 后续补齐了[从零显现的描边](./performance/model-feature-coverage.md#subtexture-与动态描边)。
 
 [PR #49](https://github.com/yohawing/three-mmd-loader/pull/49) 从官方 `develop@35e86bc` 单独提交，head 为 `fix/evaluated-material-alpha-v0.9@0d8dc43`。针对 loader 默认 Three.js 材质，在 `model.update` / `updateAsync` 后将已求值的 PMX diffuse／edge alpha 应用到实际材质。上游在 #51 随 0.9.1 发出后关闭 #49；UV 和 #48 不在 #49 的改动中。
 
@@ -37,6 +37,8 @@
 
 - **优先提出大骨架容量校验。** [fork `1db47b2`](https://github.com/znzsofficial/three-mmd-loader/commit/1db47b2) 放行能装入 Three r187 骨骼纹理的模型，保留旧版上限校验与原骨编号。改动小，普通 WebGPU 查看器同样受益。下轮若投稿，从最新官方目标分支带上容量边界用例，再用公开生成的 PMX 让实际可见顶点引用超出 uniform 上限的骨，核对普通、大骨架和超设备容量三种情况。[舞台实模证据](./performance/model-feature-coverage.md#webgpu-xr-大骨架纹理)
 - **SDEF 值得另提，先补独立的公开绘制回归。** [fork `b007b6a`](https://github.com/znzsofficial/three-mmd-loader/commit/b007b6a) 让 TSL 本体、描边和阴影共享骨架空间变形，[`544610d`](https://github.com/znzsofficial/three-mmd-loader/commit/544610d) 修正 r184 的密集形态顺序，两次改动一起带上。复用生成的混合 SDEF／BDEF 夹具，核对 r184／r187 的形态顺序、摆放比例、法线、描边和投影；r187 另验骨骼纹理。当前普通投影已有实绘，loader 专用自阴影应在公开夹具复验后再写入 PR 结论。可注明 [takahirox 的接入参考](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/docs/sdef.md)。[舞台实绘与约束](./performance/model-feature-coverage.md#webgpu-xr-的-sdef)
+- **材质和描边可各自提交。** SubTexture 用生成 RGBA 夹具覆盖 UV 形态、透明投影与普通球图对照；描边覆盖初始零 alpha、归零和 `0 / 0.5 / 1` 顶点倍率。不要提交本机原衣或把两项绑到舞台画风上。[材质实绘](./performance/model-feature-coverage.md#subtexture-与动态描边)
+- **Worker 迟到回包适合独立修复。** 测试只需公开生成的模型和两种传输回放；物理回退与交互协议另议。[取消及超时对照](./performance/bullet-step-profile.md#bullet-worker-与舞台交互)
 - **舞台适配留在游戏。** 脸部局部投影、GPU 托衣遇到 SDEF 时走 Bullet，以及生成的 pnpm 补丁都留在各自仓库。上游提交使用源码、公开夹具和非具名结果。#48、#51、#73 已发版，无需重提 #49。
 
 ## 其他候选如何处理
