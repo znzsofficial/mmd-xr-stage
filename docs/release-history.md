@@ -12,6 +12,7 @@
 
 | 功能提交 | 已发布内容与验证范围 |
 |---|---|
+| `7d75835` | [固定部署](https://6e816f5a.mmd-xr-stage.pages.dev)。[SubTexture 与动态描边](./performance/model-feature-coverage.md#subtexture-与动态描边)：生成布料的附加 UV 动作、绕行与透明里衬经过 WebGL2 和最终双眼对照；原鞋的作者形态可以点亮描边并完整归零。诊断增加[首放双眼提交后一秒](./performance/quest-harbour-2026-11-28.md#双眼提交后的一秒)。1,202 项舞台＋57 项工具测试、488 个旧资源哈希通过；[loader Node 22／24 CI](https://github.com/znzsofficial/three-mmd-loader/actions/runs/46243885126)通过。成品两眼各 16,013 个 UV1 红色对照像素，模拟 XR 摇杆行走通过；主域 40 项资源一致。未测 Quest 实戴。 |
 | `960d8f5` | [固定部署](https://278792b0.mmd-xr-stage.pages.dev)。同步 SDEF 的 r184 密集形态顺序修复，[loader 的 Node 22／24 CI](https://github.com/znzsofficial/three-mmd-loader/actions/runs/46238039020) 通过。舞台 r187 成品确认同一原衣的 394 个 SDEF 顶点随演员加载，最终双眼各读到 5,469／5,452 个演员像素。1,201 项舞台＋57 项工具测试、482 个旧资源哈希通过，主域 39 项资源一致。 |
 | `74aa0cf` | [固定部署](https://87c78cd1.mmd-xr-stage.pages.dev)。WebGPU XR 支持[作者的 SDEF](./performance/model-feature-coverage.md#webgpu-xr-的-sdef)。同一原衣屈膝 90°，两种摆放比例、双眼本体和描边及归位通过实绘；合成夹具验证普通投影和大骨架纹理。1,201 项舞台＋57 项工具测试、476 个旧资源哈希通过，主域 38 项资源一致。静音档未采性能，未测 Quest 实戴。 |
 | `7ddb3c4` | [固定部署](https://d8dab283.mmd-xr-stage.pages.dev)。[WebGPU 大骨架](./performance/model-feature-coverage.md#webgpu-xr-大骨架纹理)复用 Three r187 自带的骨骼纹理。原先被 1,024 骨上限拒绝的 1,182 骨 PMX 从背包放置、开物理播舞、双眼描边、托衣和收回再放均通过；同场普通角色仍走 uniform。正式制品双眼各读到 6,285／6,241 个演员像素。1,201 项舞台＋56 项工具测试、470 个旧资源哈希通过；主域 37 项资源一致。未测 Quest 实戴。 |

@@ -1,8 +1,8 @@
 # 会话交接｜2026-11-29
 
-**当前正式版：WebGPU XR 支持作者的 SDEF 蒙皮。** [正式站](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [`960d8f5` 固定部署](https://278792b0.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md)。
+**当前正式版：修复 SubTexture 附加 UV 取样与从零显现的描边。** [正式站](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [`7d75835` 固定部署](https://6e816f5a.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md)。
 
-**本轮已验：**原先放不上去的 1,182 骨角色已能放下、播舞、托衣和收回再放；另一原衣屈膝 90°，两种比例下双眼本体、描边及归位通过。合成夹具验证普通投影；r184 的密集形态顺序已修。loader CI、1,201 项舞台测试、57 项工具测试和成品双眼放置通过。[大骨架实绘](./performance/model-feature-coverage.md#webgpu-xr-大骨架纹理) · [SDEF 实绘](./performance/model-feature-coverage.md#webgpu-xr-的-sdef)。静音档只做功能验证，未测帧时与 Quest 实戴。
+**本轮已验：**生成布料在 WebGL2 与模拟 XR 中绕行、播放 UV 形态和露出里衬；原鞋半量和全量有独立描边像素，归零逐像素恢复。loader CI、1,202 项舞台测试、57 项工具测试与正式制品双眼放置、走动通过。[材质实绘](./performance/model-feature-coverage.md#subtexture-与动态描边) · [前版大骨架](./performance/model-feature-coverage.md#webgpu-xr-大骨架纹理) · [前版 SDEF](./performance/model-feature-coverage.md#webgpu-xr-的-sdef)。静音档只核对功能和工作量，未测 Quest 实戴。
 
 ## 正式站能做什么
 
@@ -42,7 +42,7 @@
 
 ## Loader 和上游 PR
 
-正式站使用官方 `three-mmd-loader 0.9.1`＋自有 fork `main@544610d` 的生成补丁，匹配 mmd-anim 0.5.7 和 Three r187；loader 开发依赖仍锁 r184。[三方版本与特性归属](./three-mmd-loader-maintenance.md) · [精确来源与制品摘要](../loader-source.json) · [旧版排障归档](./three-mmd-loader-history.md)
+正式站使用官方 `three-mmd-loader 0.9.1`＋自有 fork `main@ffba638` 的生成补丁，匹配 mmd-anim 0.5.7 和 Three r187；loader 开发依赖仍锁 r184。[三方版本与特性归属](./three-mmd-loader-maintenance.md) · [精确来源与制品摘要](../loader-source.json) · [旧版排障归档](./three-mmd-loader-history.md)
 
 上游 [#48、#51 和 #73](./three-mmd-loader-upstream.md) 已随 0.9.1 接入并替换重叠的 fork 实现。保留独立 UV、求值器热切换、刚体中心读取和 GPU 形态缓存。WebGPU 换图复用上游的颜色与透明度节点。
 
