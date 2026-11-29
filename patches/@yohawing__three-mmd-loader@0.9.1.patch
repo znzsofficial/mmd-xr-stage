@@ -810,7 +810,7 @@ index ca63b52..cad8bad 100644
      private scratchMatrices;
      private readonly scratchBaseRotations;
 diff --git a/dist/runtime/ik/CcdIkSolver.js b/dist/runtime/ik/CcdIkSolver.js
-index 88e143a..fc72d29 100644
+index 88e143a..19290c5 100644
 --- a/dist/runtime/ik/CcdIkSolver.js
 +++ b/dist/runtime/ik/CcdIkSolver.js
 @@ -1,12 +1,13 @@
@@ -843,18 +843,30 @@ index 88e143a..fc72d29 100644
              if (finalDistances) {
                  finalDistances.push(vectorLength(subtractVectors(matrixTranslation(matrices, chain.effectorBoneIndex), matrixTranslation(matrices, chain.goalBoneIndex))));
              }
+@@ -155,7 +159,8 @@ function ensureChainStateScratchLength(scratch, length) {
+     for (let index = scratch.length; index < length; index += 1) {
+         scratch.push({
+             previousAngle: [0, 0, 0],
+-            planeModeAngle: 0
++            planeModeAngle: 0,
++            usesAuthoredHinge: false
+         });
+     }
+     scratch.length = length;
 diff --git a/dist/runtime/ik/chainSolve.d.ts b/dist/runtime/ik/chainSolve.d.ts
-index 17008a2..228f46b 100644
+index 17008a2..750b929 100644
 --- a/dist/runtime/ik/chainSolve.d.ts
 +++ b/dist/runtime/ik/chainSolve.d.ts
-@@ -5,4 +5,4 @@ export interface IkChainState {
+@@ -4,5 +4,6 @@ import { type LinkLimits } from "./linkLimits.js";
+ export interface IkChainState {
      previousAngle: [number, number, number];
      planeModeAngle: number;
++    usesAuthoredHinge: boolean;
  }
 -export declare function solveChain(bones: readonly CcdIkBone[], translations: readonly [number, number, number][], rotations: MutableQuatTuple[], matrices: Float32Array, chain: CcdIkChain, iterationCount: number, composeLocalMatrix: Float32Array, composeStates: Uint8Array, baseRotations: [number, number, number, number][], ikRotations: [number, number, number, number][], bestRotations: [number, number, number, number][], chainState: IkChainState[], vectorScratch: [number, number, number][], linkLimitsScratch: LinkLimits[], quaternionScratch: MutableQuatTuple[], eulerScratch: MutableVec3Tuple[], rotation3Scratch: Rotation3Tuple): number;
 +export declare function solveChain(bones: readonly CcdIkBone[], translations: readonly [number, number, number][], rotations: MutableQuatTuple[], matrices: Float32Array, chain: CcdIkChain, iterationCount: number, composeLocalMatrix: Float32Array, activeOrder: readonly number[], baseRotations: [number, number, number, number][], ikRotations: [number, number, number, number][], bestRotations: [number, number, number, number][], chainState: IkChainState[], vectorScratch: [number, number, number][], linkLimitsScratch: LinkLimits[], quaternionScratch: MutableQuatTuple[], eulerScratch: MutableVec3Tuple[], rotation3Scratch: Rotation3Tuple): number;
 diff --git a/dist/runtime/ik/chainSolve.js b/dist/runtime/ik/chainSolve.js
-index 0ec14dc..ce424ba 100644
+index 0ec14dc..9db4fd6 100644
 --- a/dist/runtime/ik/chainSolve.js
 +++ b/dist/runtime/ik/chainSolve.js
 @@ -1,7 +1,7 @@
@@ -866,8 +878,11 @@ index 0ec14dc..ce424ba 100644
  const defaultIkTolerance = 1e-4;
  function copyRotationsInto(rotations, target) {
      for (let index = 0; index < rotations.length; index += 1) {
-@@ -35,7 +35,7 @@ function resetChainStateScratch(chainState, length) {
+@@ -33,9 +33,10 @@ function resetChainStateScratch(chainState, length) {
+         state.previousAngle[1] = 0;
+         state.previousAngle[2] = 0;
          state.planeModeAngle = 0;
++        state.usesAuthoredHinge = false;
      }
  }
 -export function solveChain(bones, translations, rotations, matrices, chain, iterationCount, composeLocalMatrix, composeStates, baseRotations, ikRotations, bestRotations, chainState, vectorScratch, linkLimitsScratch, quaternionScratch, eulerScratch, rotation3Scratch) {
@@ -875,7 +890,7 @@ index 0ec14dc..ce424ba 100644
      resetChainStateScratch(chainState, chain.links.length);
      copyRotationsInto(rotations, baseRotations);
      resetIkRotations(ikRotations, rotations.length);
-@@ -87,7 +87,7 @@ export function solveChain(bones, translations, rotations, matrices, chain, iter
+@@ -87,7 +88,7 @@ export function solveChain(bones, translations, rotations, matrices, chain, iter
                      limitAngle,
                      axisIndex: singleAxis,
                      composeLocalMatrix,
@@ -884,7 +899,7 @@ index 0ec14dc..ce424ba 100644
                      vectorScratch,
                      quaternionScratch
                  });
-@@ -149,7 +149,7 @@ export function solveChain(bones, translations, rotations, matrices, chain, iter
+@@ -149,7 +150,7 @@ export function solveChain(bones, translations, rotations, matrices, chain, iter
                  }
              }
              applyEffectiveRotation(rotations, baseRotations, ikRotations, link.boneIndex);
@@ -893,7 +908,7 @@ index 0ec14dc..ce424ba 100644
          }
          completedIterations += 1;
          const currentTargetPosition = matrixTranslationInto(matrices, chain.effectorBoneIndex, vectorScratch[0]);
-@@ -176,7 +176,7 @@ export function solveChain(bones, translations, rotations, matrices, chain, iter
+@@ -176,7 +177,7 @@ export function solveChain(bones, translations, rotations, matrices, chain, iter
                      applyEffectiveRotation(rotations, baseRotations, ikRotations, boneIndex);
                  }
              }
@@ -925,13 +940,12 @@ index 9f6c32e..97e7fc6 100644
      readonly quaternionScratch: MutableQuatTuple[];
  }): void;
 diff --git a/dist/runtime/ik/planeLink.js b/dist/runtime/ik/planeLink.js
-index ce0493b..16e8f90 100644
+index ce0493b..d158f4f 100644
 --- a/dist/runtime/ik/planeLink.js
 +++ b/dist/runtime/ik/planeLink.js
 @@ -1,12 +1,12 @@
--import { applyEffectiveRotation, axisAngleQuaternionInto, clamp, dotVectors, invertQuaternionInto, multiplyQuaternionsInto, normalizeVectorInto, rotateVectorByQuaternionInto, subtractVectorsInto } from "./math.js";
+ import { applyEffectiveRotation, axisAngleQuaternionInto, clamp, dotVectors, invertQuaternionInto, multiplyQuaternionsInto, normalizeVectorInto, rotateVectorByQuaternionInto, subtractVectorsInto } from "./math.js";
 -import { composeWorldMatrices, matrixTranslationInto, transformDirectionByInverseMatrixInto } from "./worldMatrices.js";
-+import { applyEffectiveRotation, axisAngleQuaternionInto, clamp, invertQuaternionInto, multiplyQuaternionsInto, normalizeVectorInto, rotateVectorByQuaternionInto, subtractVectorsInto } from "./math.js";
 +import { composeActiveMatrices, matrixTranslationInto, transformDirectionByInverseMatrixInto } from "./worldMatrices.js";
  function axisTupleInto(axisIndex, target) {
      target[0] = axisIndex === 0 ? 1 : 0;
@@ -944,7 +958,7 @@ index ce0493b..16e8f90 100644
      const rotateAxis = axisTupleInto(axisIndex, vectorScratch[5]);
      const ikPosition = matrixTranslationInto(matrices, ikBoneIndex, vectorScratch[6]);
      const targetPosition = matrixTranslationInto(matrices, ikTargetIndex, vectorScratch[7]);
-@@ -21,38 +21,51 @@ export function solvePlaneLink({ bones, translations, baseRotations, ikRotations
+@@ -21,38 +21,61 @@ export function solvePlaneLink({ bones, translations, baseRotations, ikRotations
          rotateVectorByQuaternionInto(chainIkVector, localAxisInverse, chainIkVector);
          rotateVectorByQuaternionInto(chainTargetVector, localAxisInverse, chainTargetVector);
      }
@@ -955,10 +969,6 @@ index ce0493b..16e8f90 100644
 -    const targetVec2 = rotateVectorByQuaternionInto(chainTargetVector, axisAngleQuaternionInto(rotateAxis, -angle, quaternionScratch[0]), vectorScratch[4]);
 +    const first = (axisIndex + 1) % 3;
 +    const second = (axisIndex + 2) % 3;
-+    const sine = chainTargetVector[first] * chainIkVector[second] -
-+        chainTargetVector[second] * chainIkVector[first];
-+    const cosine = chainTargetVector[first] * chainIkVector[first] +
-+        chainTargetVector[second] * chainIkVector[second];
 +    const baseRotation = baseRotations[link.boneIndex];
 +    const lower = limits.lower[axisIndex];
 +    const upper = limits.upper[axisIndex];
@@ -973,41 +983,53 @@ index ce0493b..16e8f90 100644
 -        const upper = limits.upper[axisIndex];
 -        if (newAngle < lower || newAngle > upper) {
 -            if (-newAngle > lower && -newAngle < upper) {
--                newAngle *= -1;
--            }
++        const localBase = localAxisBasis && localAxisInverse
++            ? multiplyQuaternionsInto(multiplyQuaternionsInto(localAxisInverse, baseRotation, quaternionScratch[0]), localAxisBasis, quaternionScratch[0])
++            : baseRotation;
++        // Keep the MMD initial bend for neutral poses and authored rotations
++        // outside the hinge plane. Start a legal, already bent hinge at its pose.
++        const twist = 2 * Math.atan2(localBase[axisIndex], localBase[3]);
++        const start = twist + turn * Math.round((midpoint - twist) / turn);
++        if (Math.abs(start) > 1e-7 && start >= lower - 1e-7 && start <= upper + 1e-7 &&
++            localBase[first] ** 2 + localBase[second] ** 2 < 1e-10) {
++            state.planeModeAngle = clamp(start, lower, upper);
++            state.usesAuthoredHinge = true;
++        }
++    }
++    let newAngle = state.planeModeAngle;
++    if (state.usesAuthoredHinge) {
++        const sine = chainTargetVector[first] * chainIkVector[second] -
++            chainTargetVector[second] * chainIkVector[first];
++        const cosine = chainTargetVector[first] * chainIkVector[first] +
++            chainTargetVector[second] * chainIkVector[second];
++        if (Math.hypot(sine, cosine) < 1e-10)
++            return;
++        newAngle += clamp(Math.atan2(sine, cosine), -limitAngle, limitAngle);
++        // A full-turn interval has no physical stop at its equivalent endpoints.
++        if (upper - lower < turn)
++            newAngle = clamp(newAngle, lower, upper);
++    }
++    else {
++        const dot = clamp(dotVectors(chainTargetVector, chainIkVector), -1, 1);
++        const angle = Math.min(Math.acos(dot), limitAngle);
++        const targetVec1 = rotateVectorByQuaternionInto(chainTargetVector, axisAngleQuaternionInto(rotateAxis, angle, quaternionScratch[0]), vectorScratch[3]);
++        const targetVec2 = rotateVectorByQuaternionInto(chainTargetVector, axisAngleQuaternionInto(rotateAxis, -angle, quaternionScratch[0]), vectorScratch[4]);
++        newAngle += dotVectors(targetVec1, chainIkVector) > dotVectors(targetVec2, chainIkVector) ? angle : -angle;
++        if (iteration === 0 && (newAngle < lower || newAngle > upper)) {
++            if ((-newAngle > lower && -newAngle < upper) ||
++                Math.abs(midpoint - newAngle) > Math.abs(midpoint + newAngle)) {
+                 newAngle *= -1;
+             }
 -            else {
 -                const half = (lower + upper) * 0.5;
 -                if (Math.abs(half - newAngle) > Math.abs(half + newAngle)) {
 -                    newAngle *= -1;
 -                }
 -            }
-+        const localBase = localAxisBasis && localAxisInverse
-+            ? multiplyQuaternionsInto(multiplyQuaternionsInto(localAxisInverse, baseRotation, quaternionScratch[0]), localAxisBasis, quaternionScratch[0])
-+            : baseRotation;
-+        // Seed from the authored pose in the same turn as its limits. A delta
-+        // measured from this pose must never be applied as an absolute angle.
-+        const twist = 2 * Math.atan2(localBase[axisIndex], localBase[3]);
-+        const start = twist + turn * Math.round((midpoint - twist) / turn);
-+        if (start >= lower - 1e-7 && start <= upper + 1e-7) {
-+            state.planeModeAngle = clamp(start, lower, upper);
-+        }
-+    }
-+    if (Math.hypot(sine, cosine) < 1e-10)
-+        return;
-+    const step = clamp(Math.atan2(sine, cosine), -limitAngle, limitAngle);
-+    let newAngle = state.planeModeAngle + step;
-+    if (upper - lower < turn) {
-+        // Preserve the initial knee bend choice from a neutral pose. Once a
-+        // hinge is bent, never reflect it across the entire permitted interval.
-+        if (iteration === 0 && state.planeModeAngle === 0 &&
-+            (newAngle < lower || newAngle > upper) &&
-+            Math.abs(midpoint + newAngle) < Math.abs(midpoint - newAngle)) {
-+            newAngle *= -1;
          }
 +        newAngle = clamp(newAngle, lower, upper);
      }
 -    newAngle = clamp(newAngle, limits.lower[axisIndex], limits.upper[axisIndex]);
-+    // A full-turn interval has no physical stop at its equivalent endpoints.
      state.planeModeAngle = newAngle;
 -    const baseRotation = baseRotations[link.boneIndex];
      const localChainRotation = axisAngleQuaternionInto(rotateAxis, newAngle, quaternionScratch[2]);

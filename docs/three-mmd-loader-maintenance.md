@@ -6,8 +6,8 @@
 
 | 截至 2026-11-29 | 使用的版本 | 去哪里核对 |
 |---|---|---|
-| 舞台锁定版本 | loader 0.9.1 + fork `5b56d2c`，Three r187 | [发布记录](./release-history.md) · [源码锁定清单](../loader-source.json)：355 个 loader `dist/` 文件 |
-| 我们的 fork | [`main@5b56d2c`](https://github.com/znzsofficial/three-mmd-loader/commit/5b56d2c) | 共享骨缓冲、PMX／PMD 与阴影兼容，含 Type 0 跟骨、IK 单轴限位和 Worker 调度。使用 npm 和 `package-lock.json` |
+| 舞台锁定版本 | loader 0.9.1 + fork `3259f1b`，Three r187 | [发布记录](./release-history.md) · [源码锁定清单](../loader-source.json)：355 个 loader `dist/` 文件 |
+| 我们的 fork | [`main@3259f1b`](https://github.com/znzsofficial/three-mmd-loader/commit/3259f1b) | 共享骨缓冲、PMX／PMD 与阴影兼容，含 Type 0 跟骨、IK 单轴限位和 Worker 调度。使用 npm 和 `package-lock.json` |
 | 官方 | [`v0.9.1@6d53bd1`](https://github.com/yohawing/three-mmd-loader/releases/tag/v0.9.1)，mmd-anim 0.5.7 | 开发依赖锁定 Three r184；舞台继续使用 r187 |
 
 官方 tag 和 fork 都锁定 `mmd-anim@ea8153c`（0.5.7）。核心 WASM 与 `public/mmd/0.9.1/` 的 Bullet JS／WASM 来自完整性已核对的官方 npm 包。[Bullet #73](./three-mmd-loader-upstream.md#已合并bullet-空接触流形) 随包发布；两份 Bullet WASM 与此前复编回归候选逐字节一致。旧 Bullet 路径与解析 WASM 的哈希路径继续供已打开的标签页使用。
