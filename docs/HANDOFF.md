@@ -2,7 +2,7 @@
 
 **当前正式版：可撕丝袜支持近抓与四款面料。** [正式站](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [`14873f6` 固定部署](https://af87e96d.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md)。
 
-**晚间收尾：**[已上线优化、桌面对照和下一次验收](./performance/README.md#晚间收尾)。重新放演员的停顿已缩短；冷首放上屏后的驱动等待留待后续。[Bullet 空流形优化](./three-mmd-loader-upstream.md#已合并bullet-空接触流形)已通过源码复编和实模回归，并合入 `mmd-anim/develop`；等 loader 更新锁定源码并发出对应 WASM。日常用桌面双眼自动化，[实戴 72 Hz 口径](./performance/README.md#下一轮海站-72-hz)留作按需回访。
+**本轮已验：**桌面 WebGL 鼠标和模拟 WebGPU XR 的近处握持、徒手捏合、射线扳机和四款换穿；[全量 CI](https://github.com/znzsofficial/mmd-xr-stage/actions/runs/46216934081) 通过，主域入口与固定部署一致。[操作](./gameplay/actor-tools.md) · [原衣双眼对照](./performance/actor-tools-regression.md#外置丝袜的裂口与覆盖)。本版暂无实戴反馈。
 
 ## 正式站能做什么
 
@@ -19,6 +19,12 @@
 - 现有 [16 种快速体位](./gameplay/pose-and-body-states.md#快速体位)。[半透明搭档](./gameplay/pelvic-attachment.md#选择支架或半透明搭档)可在原位编辑演员，一侧膝盖变化不挪动另一侧撑手。穿衣实模七姿模拟双眼复核，最终成品另经 screen/Bullet 检查；[WebGPU 布料](./performance/gpu-cloth-lab.md#实际解算的内容)减少了采样矩阵上传与 CPU 骨节点访问，未证实整帧或 Quest FPS 上升。[角色工具回归](./performance/actor-tools-regression.md) · [历史 Quest 记录](./performance/quest-floor-dance.md)
 
 ## 下次从哪里接
+
+- **如果回访丝袜：**在同一原衣演员上只拉一侧，确认真机握持／捏合后有「抓住左袜／右袜」、拉开松手才形成破口。看不清 GPU 活动衣片的遮挡时仍拒绝抓取并说明原因；可关角色物理后重新点「开始撕扯」。
+- **如果继续性能：**同一海站长椅、原衣与画质，比较冷首放从确认到双眼提交后一秒内的最长停顿，另确认收回再放仍顺畅。上屏后的驱动等待与已上线的逐帧贴图上传分开看。[桌面对照与暂缓项](./performance/README.md#晚间收尾) · [Quest 72 Hz 按需回访](./performance/README.md#下一轮海站-72-hz)。
+- **依赖升级：**[Bullet #73](./three-mmd-loader-upstream.md#已合并bullet-空接触流形) 已在 `mmd-anim/develop`；等 loader 稳定包实际包含更新后的 Bullet WASM。材质 #51 单独跟踪，等正式包并通过原衣双后端回归，再移除重叠补丁。
+
+## 场景与复现入口
 
 **纸鸢与海站：**线轴在任一布景均可拿取或交给角色，左右风签跟随持有者；海站长椅另供屏幕空场放飞。独立晴空草坪已移除，`?set=lawn` 按普通无效链接处理。四馆门前共用室外布局，馆内各存摆位，电玩厅二楼可步行到泳池计时台。[路线与布局边界](./scenery/harbour-city.md)。
 
