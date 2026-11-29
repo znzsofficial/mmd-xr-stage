@@ -1,0 +1,14 @@
+{
+  "revision": "52d8f742ce19fb213937c7fcfa71c5dc5507e644",
+  "dist": {
+    "files": 507,
+    "sha256": "dbcb7ed185bfc4b422e78385264b5037344804f17a807f420001504e75daabbf"
+  },
+  "assets": {
+    "assets/PlanetPhysics-DBtmfFiX.js": "8ba141d726ea40f727426ab1b2f508d451a672e93a3286e5909de8227cadb558",
+    "assets/emulate-D0cA_N7a.js": "ce2e2e79df0f78bdcc6cd72b2ff2a6fa6608561acbe7caa3cb311b5b0f283d4f",
+    "assets/index-UUxwqnOw.js": "db2d303180f07f773545db005a6eabfc2e23ce14af67063481763b2f0577a6e7",
+    "assets/rapier-ovUmoAwq.js": "957e83bce0de052b641b6e4f98de060429ab18dcc59c89bc4e8ea0fca7bc5e78",
+    "assets/stage-host-iXHsaRYd.js": "0fd03f4acf4261f431589fc6fedac918b9d558841d258be4d0e5936b5d2cb5c9"
+  }
+}

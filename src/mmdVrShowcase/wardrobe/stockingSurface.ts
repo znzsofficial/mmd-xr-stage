@@ -47,7 +47,7 @@ export function subscribeStockingFit(listener:()=>void) { listeners.add(listener
 export function readStockingFit(runtimeId:string):StockingFitResult|null { return current?.fit(runtimeId) ?? null; }
 export function stockingFitStatus(runtimeId:string):FitStatus { return current?.status(runtimeId) ?? 'unknown'; }
 export function readStockingFitOwner(runtimeId:string):object|null { return current?.owner(runtimeId) ?? null; }
-export function pickStockingSurface(runtimeId:string,ray:Ray) { return current?.pick(runtimeId,ray) ?? null; }
+export function pickStockingSurface(runtimeId:string,ray:Ray,far=Infinity,onUncertain?:()=>void) { return current?.pick(runtimeId,ray,far,onUncertain) ?? null; }
 
 /** Install only from the committed room effect. Loaded model identity, not
  * its file/runtime id, owns every CPU sampler, mesh, texture and pick cache. */
@@ -95,9 +95,9 @@ export function mountStockingRoom(scene:Scene,runtime:Pick<MmdRuntimeHandle,'get
         changed=true;
       }
       if (!a.fit.patches) { rejectStockingFit({assetId,runtimeId:id}); continue; }
-      a.stockings??=mountStockings(scene,a.fit.patches,id);
+      a.stockings??=mountStockings(scene,a.fit.patches,id,state.style);
       const moved=!a.transform.equals(model.root.matrixWorld);
-      a.stockings.update(frame,evaluated||moved||!a.visible,state.tears);
+      a.stockings.update(frame,evaluated||moved||!a.visible,state.tears,state.style);
       a.transform.copy(model.root.matrixWorld); a.visible=true;
     }
     if (changed) notify();
@@ -106,11 +106,11 @@ export function mountStockingRoom(scene:Scene,runtime:Pick<MmdRuntimeHandle,'get
     const fit=actors.get(id)?.fit; return !fit ? 'unknown' : fit.patches ? 'ready' : 'unavailable';
   }, owner:(id:string)=>{
     const a=actors.get(id); return a?.fit?.patches ? a.model : null;
-  }, pick(id:string,ray:Ray) {
+  }, pick(id:string,ray:Ray,far=Infinity,onUncertain?:()=>void) {
     const a=actors.get(id), live=useBackpack.getState().live;
     if (stale() || !a?.stockings || !a.visible || !live[a.assetId]?.visible || live[a.assetId]?.runtimeId!==id ||
       !readStockingState(a.assetId).worn || runtime.getModelSurface(id)!==a.model) return null;
-    caster.ray.copy(ray); caster.far=Infinity;
+    caster.ray.copy(ray); caster.far=far;
     const hit=a.stockings.pick(caster); if (!hit || !sight(ray,hit.point)) return null;
     caster.far=hit.distance;
     if (stockingWorldBlocks(scene,caster)) return null;
@@ -120,7 +120,7 @@ export function mountStockingRoom(scene:Scene,runtime:Pick<MmdRuntimeHandle,'get
       const other=actor(l.runtimeId,assetId,model);
       if (other!==a && other.stockings?.pick(caster)) return null;
       other.draws??=stockingDraws(model); other.blocks??=stockingBlockers(other.draws);
-      if (other.blocks(frame,ray,hit.distance)) return null;
+      if (other.blocks(frame,ray,hit.distance,onUncertain)) return null;
     }
     return hit;
   }, dispose(){

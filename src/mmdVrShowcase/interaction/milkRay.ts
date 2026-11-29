@@ -1,18 +1,7 @@
 import {Raycaster,type Mesh,type WebGLRenderer} from 'three';
 import {useHudWorldInput} from '../hud/hudWorldInput';
 import {xrPoseSampler} from '../pose/xrPoseSample';
-
-/** A native selectstart normally has its own active frame. The pointer
- * library can deliver its first down inside a later animation callback. Use
- * that callback's active frame only when the event frame itself has expired;
- * a valid event-frame miss or tracking loss must not fall back to an old hit. */
-export function milkPressFrame(gl:WebGLRenderer,session:XRSession,source:XRInputSource,event?:XRFrame){
-  if(!event)return gl.xr.getFrame()??undefined;
-  if(event.session!==session)return undefined;
-  const space=gl.xr.getReferenceSpace();if(!space)return undefined;
-  try{event.getPose(source.targetRaySpace,space);return event;}
-  catch(error){return (error as {name?:string})?.name==='InvalidStateError'?(gl.xr.getFrame()??undefined):undefined;}
-}
+export {xrActionFrame as milkPressFrame} from '../pose/xrPoseSample';
 
 /** One trigger or pinch, never shared across presses. Re-pick with the
  * physical source on the frame that can debit stock, not a cached hover. */

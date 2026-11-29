@@ -1,4 +1,17 @@
-import { Matrix4, type Object3D, Ray, Vector3 } from 'three';
+import { Matrix4, type Object3D, Ray, Vector3, type WebGLRenderer } from 'three';
+
+/** A queued pointer event can outlive its active XR event frame. A current
+ * frame can replace an expired one, but never an observed tracking miss. */
+export function xrActionFrame(gl: WebGLRenderer, session: XRSession, source: XRInputSource, event?: XRFrame) {
+  if (!event) return gl.xr.getFrame() ?? undefined;
+  if (event.session !== session) return undefined;
+  const space = gl.xr.getReferenceSpace();
+  if (!space) return undefined;
+  try { event.getPose(source.targetRaySpace, space); return event; }
+  catch (error) {
+    return (error as { name?: string })?.name === 'InvalidStateError' ? gl.xr.getFrame() ?? undefined : undefined;
+  }
+}
 
 /** Read the same physical spaces at acquisition, on frames, and on release.
  * Pointer intersection events are for picking; their captured surface moves

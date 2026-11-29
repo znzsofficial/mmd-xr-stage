@@ -29,7 +29,7 @@ it.each(['screen','xr'] as const)('routes %s wardrobe → fresh pair → held pu
   const host=document.createElement('div'), root=createRoot(host), canvas=document.createElement('canvas');
   const camera=new PerspectiveCamera(50,1,.02,100);camera.position.z=2;camera.updateMatrixWorld();
   canvas.getBoundingClientRect=()=>new DOMRect(0,0,400,400);
-  const sources=[0,1].map(()=>({targetRayMode:'tracked-pointer',targetRaySpace:{}} as XRInputSource));
+  const sources=[0,1].map(()=>({targetRayMode:'tracked-pointer',targetRaySpace:{},gripSpace:{}} as XRInputSource));
   const session=Object.assign(new EventTarget(),{visibilityState:'visible',inputSources:sources});
   harness.renderer={scene:new Scene(),camera,gl:{domElement:canvas,xr:{isPresenting:mode==='xr',getReferenceSpace:()=>({}),getCamera:()=>camera,getSession:()=>mode==='xr'?session:null}}};
   harness.inspect.mockReset();
@@ -61,31 +61,62 @@ it.each(['screen','xr'] as const)('routes %s wardrobe → fresh pair → held pu
     Object.assign(e,{inputSource:sources[id-1],frame:{session,getPose:()=>({emulatedPosition:false,transform:{position:{x,y:dy,z:2},matrix:new Matrix4().makeTranslation(x,dy,2).elements}})}});
     await act(()=>{target().dispatchEvent(e);});
   }
+  async function native(type:string,source:XRInputSource,y:number,z=.04) {
+    const pose={emulatedPosition:false,transform:{position:{x:0,y,z}}};
+    const frame={session,getPose:()=>pose,getJointPose:()=>pose};
+    await act(()=>{session.dispatchEvent(Object.assign(new Event(type),{inputSource:source,frame}));});
+  }
   try {
-    await act(()=>root.render(<Viewer/>));await click('可撕丝袜');expect(button('撕扯模式')!.disabled).toBe(true);
+    await act(()=>root.render(<Viewer/>));await click('可撕丝袜');expect(button('开始撕扯')!.disabled).toBe(true);
     expect(host.textContent).toContain('穿上时检查贴合');
-    await click('穿上');expect(host.textContent).toContain('正在试穿');expect(button('撕扯模式')!.disabled).toBe(true);
+    await click('穿上');expect(host.textContent).toContain('正在试穿');expect(button('开始撕扯')!.disabled).toBe(true);
     await act(()=>room.advance(false));expect(host.textContent).toContain('袜身可穿，脚面未贴合。被衣物遮住的袜面不能撕。');
     const firstFit=readStockingFit('r');expect(stockingFitStatus('r')).toBe('ready');expect(readStockingFitOwner('r')).not.toBeNull();
     await act(()=>room.advance(true));expect(readStockingFit('r')).toBe(firstFit);expect(harness.inspect).toHaveBeenCalledTimes(1);expect(notified).toHaveBeenCalledTimes(1);
     harness.inspect.mockReturnValue({patches:[patch('left')],reason:null,foot:{left:false,right:false}});
     await act(()=>{publishGarmentKeys(mesh,['right stocking']);room.advance(false);});
     expect(host.textContent).toContain('仅左腿可穿');expect(host.textContent).toContain('左脚面未贴合');
-    await click('撕扯模式');setCapture();
+    await click('开始撕扯');setCapture();
+    harness.pick.mockImplementationOnce((_id,_ray,_far,uncertain)=>{uncertain();return null;});
+    await pointer('pointerdown',1,0);await pointer('pointerup',1,.09);
+    expect(host.textContent).toContain('暂无法确认衣物遮挡');expect(readStockingState('a').tears).toHaveLength(0);
     await pointer('pointerdown',1,0);await pointer('pointerup',1,0);expect(readStockingState('a').tears).toHaveLength(0);
-    await pointer('pointerdown',1,0);await pointer('pointerdown',2,0);await pointer('pointerup',2,.09);await pointer('pointercancel',2,.09);
+    await pointer('pointerdown',1,0);expect(host.textContent).toContain('抓住左袜');
+    await pointer('pointerdown',2,0);await pointer('pointerup',2,.09);await pointer('pointercancel',2,.09);
     expect(readStockingState('a').tears).toHaveLength(0);await pointer('pointerup',1,.09);
     expect(readStockingState('a').tears).toEqual([{side:'left',u:expect.closeTo(.5),v:expect.closeTo(.5),du:expect.closeTo(0),dv:expect.any(Number)}]);
     expect(host.textContent).toContain('仅左腿可穿 · 1 处破口');
+    const originalTears=readStockingState('a').tears;
+    await click('细网薄纱');expect(readStockingState('a')).toMatchObject({worn:true,style:'mesh',tears:[]});
+    await click('薄黑');expect(readStockingState('a').tears).toBe(originalTears);
+    expect(useStockings.getState().armed).toBeNull();
+    await click('开始撕扯');setCapture();
     await pointer('pointerdown',1,0);await click('换新袜');expect(useStockings.getState().armed).toBeNull();
-    await click('撕扯模式');setCapture();await pointer('pointerup',1,.09);expect(readStockingState('a').tears).toHaveLength(0);
+    await click('开始撕扯');setCapture();await pointer('pointerup',1,.09);expect(readStockingState('a').tears).toHaveLength(0);
+    if (mode==='xr') {
+      const [controller,hand]=sources;
+      Object.assign(hand,{hand:new Map([['index-finger-tip',{}],['thumb-tip',{}]])});
+      await native('squeezestart',controller,0,1);await native('squeeze',controller,.09);await native('squeezeend',controller,.09);
+      expect(readStockingState('a').tears).toHaveLength(0);
+      await native('squeezestart',controller,0);
+      expect(host.textContent).toContain('抓住左袜');
+      await native('selectstart',hand,0);await native('select',hand,.09);await native('selectend',hand,.09);
+      expect(readStockingState('a').tears).toHaveLength(0);
+      await native('squeeze',controller,0,.13);await native('squeezeend',controller,0,.13);
+      expect(readStockingState('a').tears[0]).toMatchObject({side:'left',dv:expect.any(Number)});
+      await native('selectstart',hand,0);await native('selectend',hand,.09); // canceled pinch
+      expect(readStockingState('a').tears).toHaveLength(1);
+      await native('selectstart',hand,0);await native('select',hand,.09);await native('selectend',hand,.09);
+      expect(readStockingState('a').tears).toHaveLength(2);
+      await click('换新袜');await click('开始撕扯');setCapture();
+    }
     await pointer('pointerdown',1,0);
     harness.inspect.mockReturnValue({patches:[patch('right')],reason:null,foot:{left:false,right:true}});
     await act(()=>{publishGarmentKeys(mesh,['outer']);room.advance(false);});
     expect(readStockingFit('r')).not.toBe(firstFit);expect(host.textContent).toContain('仅右腿可穿');expect(host.textContent).not.toContain('脚面未贴合');
-    expect(useStockings.getState().armed).toBeNull();await click('撕扯模式');
+    expect(useStockings.getState().armed).toBeNull();await click('开始撕扯');
     await click('返回衣柜');expect(useStockings.getState().armed).toBeNull();await click('可撕丝袜');await click('脱下');
-    expect(readStockingState('a')).toEqual({worn:false,tears:[]});expect(useBackpack.getState().selected).toBe('a');
+    expect(readStockingState('a')).toMatchObject({worn:false,tears:[]});expect(useBackpack.getState().selected).toBe('a');
     await click('返回衣柜');await act(()=>useLanguageStore.setState({language:'en'}));
     await click('Tearable stockings');expect(host.textContent).toContain('Right leg only');
     await act(()=>{surface={...surface};room.advance(false);});
@@ -100,7 +131,7 @@ it.each(['screen','xr'] as const)('routes %s wardrobe → fresh pair → held pu
       expect(stockingFitStatus('r')).toBe('unknown');
       harness.inspect.mockReturnValue({patches:null,reason});await click('Put on');await act(()=>room.advance(false));
       expect(stockingFitStatus('r')).toBe('unavailable');expect(host.textContent).toContain(english);
-      expect(readStockingState('a').worn).toBe(false);expect(button('Put on')!.disabled).toBe(true);expect(button('Tear mode')!.disabled).toBe(true);
+      expect(readStockingState('a').worn).toBe(false);expect(button('Put on')!.disabled).toBe(true);expect(button('Start tearing')!.disabled).toBe(true);
       await act(()=>useLanguageStore.setState({language:'zh'}));expect(host.textContent).toContain(chinese);
       await act(()=>useLanguageStore.setState({language:'en'}));
     }

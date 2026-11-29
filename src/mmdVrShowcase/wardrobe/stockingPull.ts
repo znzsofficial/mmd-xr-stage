@@ -7,8 +7,9 @@ type Pick = (ray: Ray) => StockingHit | null;
 /** Sample the UV tangents of the displayed fabric at acquisition. A pull can
  * then leave the narrow leg or continue while the dancer turns: its start and
  * direction stay on the grabbed piece, and motion of the actor isn't a drag. */
-export function stockingPull(ray: Ray, grab: StockingHit, height: number, pick: Pick) {
+export function stockingPull(ray: Ray, grab: StockingHit, height: number, pick: Pick, grip?: Vector3) {
   const start = grab.point.clone(), normal = ray.direction.clone(), plane = new Plane().setFromNormalAndCoplanarPoint(normal, start);
+  const gripStart = grip?.clone();
   const { side, u, v } = grab;
   const right = new Vector3(0, 1, 0);
   if (Math.abs(normal.y) > .98) right.set(1, 0, 0);
@@ -27,10 +28,24 @@ export function stockingPull(ray: Ray, grab: StockingHit, height: number, pick: 
     return [0, 0];
   }
   const x = tangent(right), y = tangent(up);
-  return (next: Ray): StockingTear | null => {
-    if (!next.intersectPlane(plane, offset) || offset.sub(start).length() < step * 2) return null;
+  return (next: Ray | Vector3): StockingTear | null => {
+    if (next instanceof Ray) {
+      if (!next.intersectPlane(plane, offset)) return null;
+      offset.sub(start);
+    } else {
+      if (!gripStart) return null;
+      offset.subVectors(next, gripStart);
+    }
+    if (offset.lengthSq() < 4 * step * step) return null;
     const dx = offset.dot(right), dy = offset.dot(up);
-    const du = dx*x[0] + dy*y[0], dv = dx*x[1] + dy*y[1];
+    const du = dx*x[0] + dy*y[0];
+    let dv = dx*x[1] + dy*y[1];
+    // A close grab pulled straight away from the leg still stretches the
+    // fabric. Pushing inward with no sideways motion doesn't make a tear.
+    if (gripStart && Math.hypot(du, dv) < .012) {
+      const stretch = Math.max(0, -offset.dot(normal) - 2 * step) / (height * .46);
+      dv += (v < .12 ? 1 : -1) * stretch;
+    }
     // A single snag opens a local ladder in the knit, never half a leg when
     // the controller travels past the edge or the ray grazes the silhouette.
     const scale = Math.min(1, .23 / Math.max(.0001, Math.hypot(du, dv)));

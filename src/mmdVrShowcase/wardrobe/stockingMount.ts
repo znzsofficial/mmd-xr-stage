@@ -4,8 +4,9 @@ import { shownMaterial, shownObject } from './stockingDraws';
 import { stockingFabric } from './stockingFabric';
 import type { StockingPatch } from './stockingFit';
 import type { StockingSide, StockingTear } from './stockingState';
+import { defaultStockingStyle, stockingStyles, type StockingStyle } from './stockingStyles';
 
-function fabricPatch(patch: StockingPatch, fabric: ReturnType<typeof stockingFabric>) {
+function fabricPatch(patch: StockingPatch, fabric: ReturnType<typeof stockingFabric>, style: StockingStyle) {
   const { draw, vertices, side }=patch, geometry=new BufferGeometry();
   const position=new BufferAttribute(new Float32Array(vertices.length*3),3).setUsage(DynamicDrawUsage);
   geometry.setAttribute('position',position);
@@ -13,7 +14,8 @@ function fabricPatch(patch: StockingPatch, fabric: ReturnType<typeof stockingFab
   geometry.setAttribute('uv',new Float32BufferAttribute(patch.sourceUv,2));
   geometry.setAttribute('uv1',new Float32BufferAttribute(patch.fabricUv,2));
   geometry.setIndex(patch.indices);
-  const material=new MeshPhongMaterial({color:0x352d3d, specular:0x534552, shininess:29, alphaMap:fabric.map,
+  const { color,specular,shininess }=stockingStyles[style];
+  const material=new MeshPhongMaterial({color,specular,shininess,alphaMap:fabric.map,
     transparent:true, alphaTest:.035, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-1});
   const mesh=new Mesh(geometry,material); mesh.name=`wardrobe:stocking:${side}`; mesh.frustumCulled=false;
   // Outside XR input uses the dedicated posed ray below, never a generic
@@ -56,20 +58,24 @@ function fabricPatch(patch: StockingPatch, fabric: ReturnType<typeof stockingFab
     }
     return null;
   }
-  return { mesh, update, pick, dispose(){ geometry.dispose(); material.dispose(); } };
+  return { mesh, update, pick, setStyle(style:StockingStyle){
+    const {color,specular,shininess}=stockingStyles[style];
+    material.color.setHex(color);material.specular.setHex(specular);material.shininess=shininess;
+  }, dispose(){ geometry.dispose(); material.dispose(); } };
 }
 
-export function mountStockings(scene:Scene, fits:StockingPatch[], runtimeId:string) {
+export function mountStockings(scene:Scene, fits:StockingPatch[], runtimeId:string, style:StockingStyle = defaultStockingStyle) {
   const group=new Group(), fabrics=new Map<StockingSide,ReturnType<typeof stockingFabric>>();
   group.name=`wardrobe:stockings:${runtimeId}`;
   const parts=fits.map(fit=>{
     let fabric=fabrics.get(fit.side);
-    if (!fabric) {fabric=stockingFabric(fit.side);fabrics.set(fit.side,fabric);}
-    return fabricPatch(fit,fabric);
+    if (!fabric) {fabric=stockingFabric(fit.side,style);fabrics.set(fit.side,fabric);}
+    return fabricPatch(fit,fabric,style);
   });
   group.add(...parts.map(p=>p.mesh)); scene.add(group);
-  return { group, update(frame:number,changed:boolean,tears:readonly StockingTear[]) {
-    for (const fabric of fabrics.values()) fabric.update(tears);
+  return { group, update(frame:number,changed:boolean,tears:readonly StockingTear[],nextStyle:StockingStyle = defaultStockingStyle) {
+    if (style!==nextStyle) {style=nextStyle;for (const part of parts) part.setStyle(style);}
+    for (const fabric of fabrics.values()) fabric.update(tears,style);
     for (const part of parts) part.update(frame,changed);
   }, pick(caster:Raycaster) {
     let nearest:ReturnType<typeof parts[number]['pick']>=null;

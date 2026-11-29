@@ -1,5 +1,6 @@
-import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, RGFormat } from 'three';
+import { DataTexture, LinearFilter, LinearMipmapLinearFilter, MathUtils, RepeatWrapping, RGFormat } from 'three';
 import type { StockingSide, StockingTear } from './stockingState';
+import { defaultStockingStyle, type StockingStyle } from './stockingStyles';
 
 // Filter the knit, welt and ladder together at distance. Both backends use the
 // ordinary material alpha map (green); a missing thread never writes depth.
@@ -7,15 +8,24 @@ const width = 256, height = 512, tau = Math.PI * 2;
 // WebGL alphaMap reads G; keep R identical for node materials that take a scalar.
 // Both the intact mask and each actor's writable texture use the same RG8 layout.
 const channels = 2;
-let knit: Uint8Array | undefined;
-function intactFabric() {
-  if (knit) return knit;
-  knit = new Uint8Array(width * height * channels);
+const intactMasks = new Map<StockingStyle, Uint8Array>();
+function intactFabric(style: StockingStyle) {
+  const cached = intactMasks.get(style);
+  if (cached) return cached;
+  const knit = new Uint8Array(width * height * channels);
   for (let y=0;y<height;y++) for (let x=0;x<width;x++) {
     const u=(x+.5)/width, v=(y+.5)/height;
     const warp=.5+.5*Math.cos(tau*(u*48+.28*Math.cos(tau*v*100)));
     const weft=.5+.5*Math.cos(tau*(v*112+.3*Math.sin(tau*u*48)));
     let alpha=.38+.11*warp+.065*weft;
+    if (style==='charcoal') alpha=.73+.055*warp+.07*weft;
+    if (style==='ivory') alpha=.57+.18*Math.pow(.5+.5*Math.cos(tau*u*24),3)+.08*weft;
+    if (style==='mesh') {
+      const a=u*18+v*36, b=u*18-v*36;
+      const thread=Math.min(Math.abs(a-Math.round(a)),Math.abs(b-Math.round(b)));
+      // A sheer base behind the diagonal knit keeps the thin fabric tangible.
+      alpha=.095+.72*(1-MathUtils.smoothstep(thread,.046,.115));
+    }
     if (v<.075) alpha+=.12*(1-v/.075); // denser toe box
     if (Math.min(u,1-u)<.007 && v<.948) alpha+=.12; // back seam, also wrapping the sole
     if (v>.945) {
@@ -26,6 +36,7 @@ function intactFabric() {
     const i=channels*(y*width+x);
     knit[i]=knit[i+1]=Math.round(255*alpha);
   }
+  intactMasks.set(style,knit);
   return knit;
 }
 
@@ -58,17 +69,19 @@ function cut(bytes: Uint8Array, tear: StockingTear) {
   }
 }
 
-export function stockingFabric(side: StockingSide) {
-  const bytes=intactFabric().slice(), map=new DataTexture(bytes,width,height,RGFormat);
+export function stockingFabric(side: StockingSide, style: StockingStyle = defaultStockingStyle) {
+  const bytes=intactFabric(style).slice(), map=new DataTexture(bytes,width,height,RGFormat);
   map.name=`Stocking knit · ${side}`; map.channel=1; map.wrapS=RepeatWrapping;
   map.generateMipmaps=true; map.magFilter=LinearFilter; map.minFilter=LinearMipmapLinearFilter; map.needsUpdate=true;
   let last: readonly StockingTear[] | undefined;
-  return { map, update(tears: readonly StockingTear[]) {
-    if (last===tears) return;
-    const appended=last && tears.length>=last.length && last.every((tear,i)=>tears[i]===tear);
+  return { map, update(tears: readonly StockingTear[], nextStyle: StockingStyle) {
+    if (last===tears && style===nextStyle) return;
+    const changedStyle=style!==nextStyle;
+    style=nextStyle;
+    const appended=!changedStyle && last && tears.length>=last.length && last.every((tear,i)=>tears[i]===tear);
     const added=tears.slice(appended?last!.length:0).filter(tear=>tear.side===side);
-    const reset=!appended && !!last?.some(tear=>tear.side===side);
-    if (reset) bytes.set(intactFabric());
+    const reset=changedStyle || (!appended && !!last?.some(tear=>tear.side===side));
+    if (reset) bytes.set(intactFabric(style));
     for (const tear of added) cut(bytes,tear);
     if (reset || added.length) map.needsUpdate=true;
     last=tears;

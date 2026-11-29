@@ -12,7 +12,7 @@ async function writeCrops(backend, tag, pngs) {
 
 // Identical semantics on both entry points. The caller supplies the real
 // buttons and device transitions; readStockingState is an observer only.
-async function play({page,press,back,open,move,hold,capture,settle,whileTorn,xrInterruptions}) {
+async function play({page,press,back,open,move,hold,capture,settle,whileTorn,xrInterruptions,checkStyles}) {
   const state = () => page.evaluate(()=>stockingProbe.status());
   const wait = async (label, predicate) => {
     try { await (await page.waitForFunction(`(${predicate})(stockingProbe.status())`,null,{timeout:12000})).dispose(); }
@@ -24,7 +24,16 @@ async function play({page,press,back,open,move,hold,capture,settle,whileTorn,xrI
   await capture('source-off');
   await press('穿上'); await wait('Positive PMX did not supply a pair of fitted leg surfaces',s=>s.worn && s.fit==='ready');
   await capture('source-intact');
-  await press('撕扯模式'); await wait('The selected garment was not armed',s=>s.armed);
+  const styles = {};
+  if (checkStyles) {
+    for (const label of ['炭灰厚款','象牙罗纹','细网薄纱','薄黑']) {
+      await press(label); await capture(label);
+      styles[label] = await page.evaluate(tag=>stockingProbe.compare('source-off','source-intact',tag),label);
+      if (label==='薄黑') assert(styles[label].every(eye=>eye.every(side=>side.changed<=2)), 'Switching back changed the original weave');
+      else assert(styles[label].every(eye=>eye.some(side=>side.changed>=100)), 'New fabric was not visible: '+label);
+    }
+  }
+  await press('开始撕扯'); await wait('The selected garment was not armed',s=>s.armed);
   const {route,fraction}=await page.evaluate(()=>stockingProbe.plan('left'));
   await move(route[0]); await hold(true); await hold(false); await settle();
   assert.equal((await state()).tears.length,0,'A tap is not a tear');
@@ -69,7 +78,7 @@ async function play({page,press,back,open,move,hold,capture,settle,whileTorn,xrI
   assert(fresh.every(pair=>pair.every(r=>r.garment>=100 && r.changed<=2)),`Replacement did not return to the first intact pair: ${JSON.stringify(fresh)}`);
   await press('脱下'); await wait('Finish with the original actor',s=>!s.worn && s.original);
   await back(); const final=await state(); assert(final.original && final.selected && final.live && !final.worn);
-  return {source,pose,restored,fresh,...(interruptions && {interruptions})};
+  return {source,pose,restored,fresh,...(checkStyles && {styles}),...(interruptions && {interruptions})};
 }
 
 // Change only the simulated display. Keep grip and target-ray poses tracked,
@@ -106,6 +115,43 @@ function interruptDisplay(kind) {
         finally { clearTimeout(timer); frame.getViewerPose=pose; }
       });
     };
+  });
+}
+
+// The ray deliberately points away: the real stocking tool must acquire at
+// the grip or fingertip midpoint, from the displayed pose. These session
+// events run on a live simulated XR frame; no tool methods are called.
+function closeAction({from,to,hand,down}) {
+  const cfg=labFixture, session=labSession, oldX=cfg.stockingHeadX??cfg.headX;
+  const side=hand?'left':'right', inputSource=session.inputSources.find(s=>s.handedness===side);
+  const offset=from.map((n,i)=>n-to[i]), length=Math.hypot(...offset);
+  const [x,y,z]=to.map((n,i)=>n+offset[i]/length*(down?.022:.092));
+  const away={position:{x:3,y:1,z:.1},orientation:{x:0,y:1,z:0,w:0}};
+  const action=hand?'select':'squeeze';
+  return new Promise((resolve,reject)=>{
+    const finish=()=>{cfg.take=null;cfg.headX=oldX;delete cfg.stockingHeadX;clearTimeout(timer);};
+    const timer=setTimeout(()=>{finish();reject(Error('No tracked frame for close grab'));},12000);
+    cfg.stockingHeadX=oldX;cfg.headX=from[0];let frames=0;
+    if (hand) session.aimRay(side,null,away.position);
+    else session.setControllerPose(side,{position:{x,y,z},orientation:{x:0,y:0,z:0,w:1}},away);
+    cfg.take={eyeY:from[1],eyeZ:from[2],inputs(frame){
+      this.time=performance.now();this.frame=frame;
+      if (!hand) return;
+      frame.getJointPose=joint=>{
+        const px=x+(joint.name==='thumb-tip'?.006:-.006);
+        return {emulatedPosition:false,radius:.009,transform:{position:{x:px,y,z,w:1},
+          orientation:{x:0,y:0,z:0,w:1},matrix:new DOMMatrix().translate(px,y,z).toFloat32Array()}};
+      };
+    },afterDraw(){
+      if (++frames!==3) return;
+      try {
+        for (const type of down?[action+'start']:[action,action+'end']) {
+          session.dispatchEvent(Object.assign(new Event(type),{inputSource,frame:this.frame}));
+        }
+        resolve();
+      } catch(error){finish();reject(error);}
+      finally {clearTimeout(timer);if(!down)finish();}
+    }};
   });
 }
 
@@ -148,7 +194,7 @@ module.exports = async function({page,ids,click,until,bButton,frames,target,pick
       const after=await page.evaluate(()=>stockingProbe.status());
       assert.equal(after.tears.length,0,reason+' committed a stale pull');
       assert.equal(after.armed,reason==='viewer-pose-lost',reason+' did not preserve the expected tear mode');
-      if (!after.armed) await press('撕扯模式');
+      if (!after.armed) await press('开始撕扯');
     }
     return checks;
   };
@@ -158,7 +204,26 @@ module.exports = async function({page,ids,click,until,bButton,frames,target,pick
     return gap;
   };
   try {
-    const result=await play({page,press,open,back,move,hold:trigger,capture,settle:()=>frames(4),xrInterruptions:{losses:interruptedPulls,visibleGap}});
+    const result=await play({page,press,open,back,move,hold:trigger,capture,settle:()=>frames(4),checkStyles:true,xrInterruptions:{losses:interruptedPulls,visibleGap}});
+    await open(); await capture('close-off'); await press('穿上'); await page.waitForFunction(()=>stockingProbe.status().fit==='ready');
+    await capture('close-intact');
+    const close={};
+    const {route,fraction}=await page.evaluate(()=>stockingProbe.plan('left'));
+    for (const hand of [false,true]) {
+      if (hand) { await page.evaluate(()=>labSession.swapToHand('left')); await frames(4); }
+      await press('开始撕扯');
+      await page.evaluate(closeAction,{...route[0],hand,down:true});
+      await target({name:'hud-label:抓住左袜 · 拉开后松手'});
+      assert.equal(await page.evaluate(()=>stockingProbe.status().tears.length),0);
+      await page.evaluate(closeAction,{...route[0],hand,down:false});
+      await page.waitForFunction(()=>stockingProbe.status().tears.length===1 && stockingProbe.status().tears[0].side==='left');
+      const label=hand?'pinch-torn':'grip-torn'; await capture(label);
+      const eyes=await page.evaluate(([name,f])=>stockingProbe.compare('close-off','close-intact',name,f),[label,fraction]);
+      assert(eyes.every(([left,right])=>left.revealed>=8 && right.changed<=2),label+': '+JSON.stringify(eyes));
+      close[label]=eyes; await press('换新袜');
+    }
+    await press('脱下'); await back();
+    result.close=close;
     await fs.writeFile(path.join(output,'webgpu-xr/result.json'),JSON.stringify({adapters,...result},null,2));
     return result;
   }

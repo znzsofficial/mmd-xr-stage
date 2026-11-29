@@ -61,7 +61,7 @@ export function stockingBlockers(draws: StockingDraw[]) {
     return chunks;
   });
   const p = new Vector3(), tri = new Triangle(), ids: number[] = [];
-  return (frame: number, ray: Ray, distance: number) => {
+  return (frame: number, ray: Ray, distance: number, onUncertain?: () => void) => {
     const limit = distance * distance;
     for (const chunk of blocks) {
       const { draw, start, end } = chunk, m = draw.material();
@@ -78,7 +78,7 @@ export function stockingBlockers(draws: StockingDraw[]) {
       }
       // A GPU-only moving cloth has no synchronous CPU position. Do not
       // authorize a grab through such a visible draw using its old rest pose.
-      if (chunk.unknown) return true;
+      if (chunk.unknown) { onUncertain?.(); return true; }
       if (!ray.intersectBox(chunk.box, p) || (!chunk.box.containsPoint(ray.origin) && p.distanceToSquared(ray.origin) >= limit)) continue;
       for (let j = start; j + 2 < end; j += 3) {
         pose.vertex(ix?.getX(j) ?? j, tri.a);
