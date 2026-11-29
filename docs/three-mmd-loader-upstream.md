@@ -33,7 +33,7 @@
 
 ## WebGPU 改动投稿建议
 
-**本轮只提交两支。** 均从 `yohawing/three-mmd-loader:develop@6d53bd1` 独立取改动，舞台继续锁 `3259f1b`。审阅和 CI 状态以 PR 为准。
+**本轮提交两支，均通过上游 Node 22／24 CI，仍待审阅（2026-11-29 核对）。** 两支都从 `yohawing/three-mmd-loader:develop@6d53bd1` 独立取改动。舞台继续锁 `3259f1b`，合并后等正式 npm 包再按[维护流程](./three-mmd-loader-maintenance.md#怎么保持同步)同步。最新状态以 PR 为准。
 
 - [#53：大骨架容量校验](https://github.com/yohawing/three-mmd-loader/pull/53)，fork `review/webgpu-bone-texture-capacity@e858c46`。从舞台的 r187 规则拓展到 r186；同一个生成 PMX 在两个版本都画出由最高索引骨驱动的面片。r184、普通骨架和设备上限拒绝行为均有对照。[实绘](./performance/model-feature-coverage.md#webgpu-xr-大骨架纹理)
 - [#54：JS 位移赋予](https://github.com/yohawing/three-mmd-loader/pull/54)，fork `review/pmx-append-translation@c30e7bd`。修正绑定偏移，关节求解后保留已算出的位移；用公开生成的正负倍率链、本地赋予、骨形态及 IK 对拍随包 WASM。另发现非零帧切轨时的绑定姿势重采问题，独立留待处理。[实测](./performance/model-feature-coverage.md#pmx-赋予pmd-顶点禁边和贴图路径)
