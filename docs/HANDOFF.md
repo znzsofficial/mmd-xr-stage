@@ -2,7 +2,7 @@
 
 **当前正式版：WebGPU XR 支持作者的 SDEF 蒙皮。** [正式站](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [`960d8f5` 固定部署](https://278792b0.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md)。
 
-**本轮已验：**同一原衣屈膝 90°，两种比例的双眼本体、描边和归位通过；合成夹具核对普通投影和大骨架纹理。r184 的密集形态顺序已修，loader CI 通过；同步版验过 1,201 项舞台测试、57 项工具测试和成品双眼放置。[SDEF 实绘](./performance/model-feature-coverage.md#webgpu-xr-的-sdef) · [大骨架实绘](./performance/model-feature-coverage.md#webgpu-xr-大骨架纹理)。静音档只做功能验证，暂无帧时和 Quest 实戴数据。
+**本轮已验：**原先放不上去的 1,182 骨角色已能放下、播舞、托衣和收回再放；另一原衣屈膝 90°，两种比例下双眼本体、描边及归位通过。合成夹具验证普通投影；r184 的密集形态顺序已修。loader CI、1,201 项舞台测试、57 项工具测试和成品双眼放置通过。[大骨架实绘](./performance/model-feature-coverage.md#webgpu-xr-大骨架纹理) · [SDEF 实绘](./performance/model-feature-coverage.md#webgpu-xr-的-sdef)。静音档只做功能验证，未测帧时与 Quest 实戴。
 
 ## 正式站能做什么
 
@@ -20,8 +20,9 @@
 
 ## 下次从哪里接
 
+- **如果继续画面兼容：**先找一件实际用了 [SubTexture](./performance/model-feature-coverage.md#待复现的材质兼容) 的原衣。验收看绕行和播放 UV 形态时，两眼纹样都贴在衣面上，透明遮挡正确。描边从零显现、Worker 物理未排期。
+- **如果继续性能：**等机器恢复可计时的档位，在同一海站长椅、原衣与画质下，比较冷首放从确认到双眼提交后一秒内的最长停顿，另确认收回再放仍顺畅。上屏后的驱动等待与已上线的逐帧贴图上传分开看。[桌面对照与暂缓项](./performance/README.md#晚间收尾) · [Quest 72 Hz 按需回访](./performance/README.md#下一轮海站-72-hz)。
 - **如果回访丝袜：**在同一原衣演员上只拉一侧，确认真机握持／捏合后有「抓住左袜／右袜」、拉开松手才形成破口。看不清 GPU 活动衣片的遮挡时仍拒绝抓取并说明原因；可关角色物理后重新点「开始撕扯」。
-- **如果继续性能：**同一海站长椅、原衣与画质，比较冷首放从确认到双眼提交后一秒内的最长停顿，另确认收回再放仍顺畅。上屏后的驱动等待与已上线的逐帧贴图上传分开看。[桌面对照与暂缓项](./performance/README.md#晚间收尾) · [Quest 72 Hz 按需回访](./performance/README.md#下一轮海站-72-hz)。
 
 ## 场景与复现入口
 
@@ -45,8 +46,10 @@
 
 上游 [#48、#51 和 #73](./three-mmd-loader-upstream.md) 已随 0.9.1 接入并替换重叠的 fork 实现。保留独立 UV、求值器热切换、刚体中心读取和 GPU 形态缓存。WebGPU 换图复用上游的颜色与透明度节点。
 
+**投稿待决定：**大骨架容量校验值得优先单独投稿；SDEF 等公开夹具补齐两代 Three 的绘制回归后再独立提。现有正式版可继续用。本轮未开 PR。[投稿范围与验收条件](./three-mmd-loader-upstream.md#webgpu-改动投稿建议)
+
 ## 未排期事项
 
-UV 形态与透明度分开处理，CCD 优化在取得新版基准前留在 fork；暂不继续投稿。角色慢帧与模型兼容专项、历史设备回访、恋活卡导入仍按需处理。旧记录中“多人／导入物件未开放”仅适用于早期单角色版本。
+UV 形态独立评估，CCD 优化在取得新版基准前留在 fork。角色慢帧与模型兼容专项、历史设备回访、恋活卡导入仍按需处理。旧记录中“多人／导入物件未开放”仅适用于早期单角色版本。
 
 [文档索引](./README.md) · [角色画风对照](./scenery/character-toon-references.md) · [较早的完整交接](./handoff-history-2026-11-26.md)。本机私有审图索引：`local-review/README.md`。

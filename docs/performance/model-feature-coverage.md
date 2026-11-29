@@ -69,6 +69,11 @@ TSL 在形态之后、布料等 `positionNode` 位移之前，用原骨架空间
 
 旧版 r184 的密集形态节点在编译时追加语句，需用独立的 TSL 栈将它留在 SDEF 之前。r184／r187 的着色器均核对了「密集形态 → SDEF → 材质位移」顺序；舞台默认仍用稀疏形态。
 
+## 待复现的材质兼容
+
+- **SubTexture（PMX 球图模式 3）优先。** 当前 WebGL 和 TSL 都用视空间法线采样，模式 3 也走这条路径。[takahirox 的实现](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/docs/subtexture.md)按变形后的附加 UV1 取样，并单独处理 RGBA。先找到实际使用该模式的原衣：同姿绕行时纹样应贴在衣面上；播放附加 UV 形态时纹样随作者坐标移动。核对屏幕和最终双眼的透明遮挡、形态归零及普通球图负对照。目前只核过源码，还没有该实模的失败画面。
+- **描边从零显现暂缓。** TSL 挂接时会略过初始线宽或边线 alpha 为零的材质；[takahirox 按当帧材质决定是否绘制轮廓](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/src/effects/MMDOutlineEffect.ts#L58-L90)。有明确动画样本再检查 `0 → 可见 → 0` 的边线，保留作者关边的材质。此前 [0.9.1 的淡出与回原对照](#091-上游材质形态)没有覆盖起始即不可见的边线。
+
 ## 为何下一步先看形态纹理，而不是压缩底色图
 
 回到此前 505 骨、52 个顶点形态的参考角色 A。空场 → 一人 → 两个相同实例 → 移除一人 → 清空，同一个 WebGL renderer 计数。用 `texStorage2D/3D` 记录格式、层数和 mip 尺寸；不读取本地文件大小来猜 GPU 用量。

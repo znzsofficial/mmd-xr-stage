@@ -31,6 +31,14 @@
 
 [mmd-anim #73](https://github.com/yohawing/mmd-anim/pull/73) 于 11 月 29 日合入 `develop`（`c24bea9`），随后进入 mmd-anim `v0.5.7`（`ea8153c`）和 loader `0.9.1`。此前基于 `0.5.5` 复编的候选只改了 Bullet WASM；两种官方入口的 WASM 都与它逐字节一致。取正式包重跑 336 帧实模，双侧接触计数、13 个有序接触与蒙皮取样均一致。[源码构建与双眼对照](./performance/bullet-step-profile.md#第二轮看舞时两只手柄都离开演员)
 
+## WebGPU 改动投稿建议
+
+2026-11-29 核对：官方 `main` 和 `develop` 都在 `6d53bd1`，npm 仍是 `0.9.1`。官方容量校验仍在挂接时按 uniform 容量拒绝大骨架；TSL 路径还没有 SDEF。两项在舞台已上线，投稿不是发布前提。
+
+- **优先提出大骨架容量校验。** [fork `1db47b2`](https://github.com/znzsofficial/three-mmd-loader/commit/1db47b2) 放行能装入 Three r187 骨骼纹理的模型，保留旧版上限校验与原骨编号。改动小，普通 WebGPU 查看器同样受益。下轮若投稿，从最新官方目标分支带上容量边界用例，再用公开生成的 PMX 让实际可见顶点引用超出 uniform 上限的骨，核对普通、大骨架和超设备容量三种情况。[舞台实模证据](./performance/model-feature-coverage.md#webgpu-xr-大骨架纹理)
+- **SDEF 值得另提，先补独立的公开绘制回归。** [fork `b007b6a`](https://github.com/znzsofficial/three-mmd-loader/commit/b007b6a) 让 TSL 本体、描边和阴影共享骨架空间变形，[`544610d`](https://github.com/znzsofficial/three-mmd-loader/commit/544610d) 修正 r184 的密集形态顺序，两次改动一起带上。复用生成的混合 SDEF／BDEF 夹具，核对 r184／r187 的形态顺序、摆放比例、法线、描边和投影；r187 另验骨骼纹理。当前普通投影已有实绘，loader 专用自阴影应在公开夹具复验后再写入 PR 结论。可注明 [takahirox 的接入参考](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/docs/sdef.md)。[舞台实绘与约束](./performance/model-feature-coverage.md#webgpu-xr-的-sdef)
+- **舞台适配留在游戏。** 脸部局部投影、GPU 托衣遇到 SDEF 时走 Bullet，以及生成的 pnpm 补丁都留在各自仓库。上游提交使用源码、公开夹具和非具名结果。#48、#51、#73 已发版，无需重提 #49。
+
 ## 其他候选如何处理
 
 | 候选 | 处置与依据 |

@@ -8,6 +8,8 @@
 
 **暂缓：**叶簇合并采样未改善长椅机位，海岬整组隐藏也无稳定收益；等有纹理或几何瓶颈证据再看 KTX2 和远景减面。[公园分账](./scenery-render-work.md#海站公园空场逐组隐藏对照)；换引擎、改默认画质、降低物理精度和追 120 Hz 均不列入下一轮。
 
+**Worker 物理暂不排期。** takahirox 的[旧结果丢弃和超时回退](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/docs/worker-physics-validation.md)可作调度参考。若同一舞段证实主线程物理是主要瓶颈，先对照现有 loader 的 [Bullet Worker](https://github.com/yohawing/three-mmd-loader/blob/v0.9.1/docs/api/worker.md#配信と物理)，分开比较主线程耗时和衣物／触觉响应。冷首放的 GPU 驱动等待另查。静音档只核对功能、画面和工作量；计时恢复后再做同机同档配对。
+
 <a id="下一轮海站-72-hz"></a>
 
 ## 实戴回访：海站 72 Hz
