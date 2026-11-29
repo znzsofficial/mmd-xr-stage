@@ -59,12 +59,11 @@ async function observeStand(id){
       localZ:local?.z,measured:local&&s?projectDepth(s,local):null,detail:sample?.exteriorCovered,labels:!!get('pelvic:controls'),
       art:get('observation:vagina')?.material.map?.image.getAttribute('aria-label')};
   }
-  const receipts=[];let maxDrops=0,coveredShellFrames=0;
+  const receipts=[];let maxDrops=0;
   const off=usePelvic.subscribe((s,p)=>{const f=s.byAsset[id]?.fluid,last=p.byAsset[id]?.fluid;
     if(f&&last&&(f.vaginal>last.vaginal||f.fantasyUterine>last.fantasyUterine))receipts.push(read());});
   const {scene,gl}=gameTargets.floorState(),original=scene.onBeforeRender;let mask=null;
   scene.onBeforeRender=function(...args){original.apply(this,args);
-    const s=usePelvic.getState();if(s.support[id]?.obstruction&&visible(get(seal)))coveredShellFrames++;
     maxDrops=Math.max(maxDrops,get('play:liquid-spray')?.count??0);
     if(mask)mask.visible=false;
   };
@@ -101,7 +100,7 @@ async function observeStand(id){
       }catch(e){reset();reject(e);}}};
     });
   }
-  window.standTake={read,capture,receipts,stats:()=>({maxDrops,coveredShellFrames}),dispose(){scene.onBeforeRender=original;off();}};
+  window.standTake={read,capture,receipts,stats:()=>({maxDrops}),dispose(){scene.onBeforeRender=original;off();}};
 }
 
 module.exports=async function({page,ids,click,until,bButton,frames,target,pickMounted,aim,trigger,exposed}){
@@ -141,7 +140,8 @@ module.exports=async function({page,ids,click,until,bButton,frames,target,pickMo
   await slideFit('−');const restored=await wait('restored stationary rail',s=>s.rod&&s.home);
   assert(Math.hypot(...restored.world.map((v,i)=>v-parked.world[i]))<.0001);
   await press('模型');await press('将外阴附件装到裸肤上');
-  await wait('mounted is independent of exposed outlet',s=>s.mounted&&!s.confirmed&&!s.shell);
+  const mounted=await wait('mounted is independent of exposed outlet',s=>s.mounted&&!s.confirmed&&s.home);
+  assert(Math.hypot(...mounted.world.map((v,i)=>v-restored.world[i]))<.0001,'Installing the shell moved the parked stand');
   let beforeMorph,openMorph,morphTravel;
   if(exposed&&process.env.POSE_TAKE_MORPH){
     await require('./game-floor-pose-take.cjs').selectMorph({page,ids,press},process.env.POSE_TAKE_MORPH);
@@ -149,7 +149,7 @@ module.exports=async function({page,ids,click,until,bButton,frames,target,pickMo
   }
   await press('操作');
   if(exposed){await press('确认入口露出');await wait('explicitly cleared skin',s=>s.confirmed&&!s.blocked&&s.shell);}
-  else{await wait('measured garment obstruction',s=>s.blocked==='garment'&&!s.shell);await absent(['确认入口露出']);await press('保持穿衣继续');}
+  else{await wait('measured garment obstruction',s=>s.blocked==='garment');await absent(['确认入口露出']);await press('保持穿衣继续');}
   await wait('real rail after clothing choice',s=>s.home&&!s.inside&&!s.running);
   await press('阴道');await wait('live illustration',s=>!!s.art);
   await save('workbench','observation:vagina',true);
@@ -179,7 +179,7 @@ module.exports=async function({page,ids,click,until,bButton,frames,target,pickMo
   await bButton();await wait('public B menu interrupts world input and clears orders',s=>s.owned&&!s.running&&!s.labels&&!s.order);
   await click('hudScenery');await click('hudClassroom');await until('new room has no inherited stand',s=>s.room==='classroom'&&s.ready&&!s.live&&!gameTargets.find({name:'pelvic:stand-piece'}));
   const final=await read(),receipts=await page.evaluate(()=>standTake.receipts),stats=await page.evaluate(()=>standTake.stats());
-  assert.equal(stats.coveredShellFrames,0);assert(exposed?stats.maxDrops>0:stats.maxDrops===0,'Wrong exterior routing: '+JSON.stringify(stats));
+  assert(exposed?stats.maxDrops>0:stats.maxDrops===0,'Wrong exterior routing: '+JSON.stringify(stats));
   assert.equal(receipts.length,2);assert(receipts.every(r=>r.running&&r.localZ<0&&r.measured>0));
   assert.deepEqual(final.fluid,{vaginal:1,fantasyUterine:1});await page.evaluate(()=>standTake.dispose());
   if(!await page.evaluate(()=>gameTargets.find({key:'settingsVrDesktopExit'})))await bButton();

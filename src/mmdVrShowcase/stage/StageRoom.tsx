@@ -731,7 +731,8 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
       {characterToy && <group ref={wristGroup} name="play:character" pointerEvents="none" visible={false}><PlayPiece toy={characterToy}/></group>}
       {wristCue.art}
       <RemoteWearable getSurface={runtime.getModelSurface} getEggSurface={backend?.getEggSurface} isRoomStale={isRoomStale}/>
-      <PelvicRig ref={pelvic} getRoot={runtime.getModelRoot} getSurface={runtime.getModelSurface} getGarmentPose={backend?.getGarmentPose}/>
+      <PelvicRig ref={pelvic} getRoot={runtime.getModelRoot} getSurface={runtime.getModelSurface} getGarmentPose={backend?.getGarmentPose}
+        createTissueMaterial={backend?.createPelvicTissueMaterial}/>
       <PelvicObserver rig={pelvic}/>
       <PoseHandles/>
       <StageEnvironment scenery={scenery} prefs={mmdPrefs} profile={profile} lighting={lightCfg}

@@ -14,7 +14,7 @@ import {unionPosedBox} from './garmentBounds';
 // uncovered entrance. Unknown/merged materials still require manual review.
 const clothing=/pelvic[-_: ]?blocker|skirt|shorts|trouser|pants|panties|panty|underwear|leggings|tights|hosiery|stocking|pantyhose|bodysuit|swimsuit|leotard|bikini|dress|kimono|coat|スカート|パンツ|ぱんつ|ショーツ|ズボン|タイツ|ストッキング|インナー|レオタード|ワンピース|水着|下着|裙|褲|裤|裆|襠|连衣|連衣|泳装|泳裝|胖次|袜|襪|丝|絲/i;
 const visible=(o:Object3D)=>{for(let n:Object3D|null=o;n;n=n.parent)if(!n.visible)return false;return true;};
-function garment(m:Material){const meta=m.userData.mmdMaterial;
+export function isPelvicGarment(m:Material){const meta=m.userData.mmdMaterial;
   return m.userData.pelvicBlocker===true||[m.name,meta?.name,meta?.englishName,meta?.memo].some(x=>typeof x==='string'&&clothing.test(x));}
 type Body={mesh:Mesh;source:SkinnedMesh|null;bones:Set<number>;shown:boolean};
 type Layer={body:Body;mesh:Mesh;owner:Object3D;material:Material;key:string;start:number;end:number;pose:ReturnType<typeof createWandPose>|null;oversize:boolean;invalid:boolean;shown:boolean};
@@ -33,8 +33,8 @@ export function createGarmentGuard(root:Object3D,surface?:WandModel|null,pose?:G
   const keys=()=>surface?garmentKeys(surface.mesh):undefined;
   let registered=keys(),guard=indexGarmentGuard(root,surface,registered,pose);
   const probe=Object.assign((frame:PelvicFrame,withPrint=false):Obstruction=>{
-    if(pose===null||pose&&!pose.sampleable())return 'unverified';
     if(registered!==keys()){registered=keys();guard=indexGarmentGuard(root,surface,registered,pose);probe.garmentNames=guard.garmentNames;}
+    if(pose===null||pose&&!pose.sampleable()){guard.invalidate();return 'unverified';}
     return guard(frame,withPrint);
   },{blockerName:()=>guard.blockerName(),print:()=>guard.print(),printReady:()=>guard.printReady(),garmentNames:guard.garmentNames});return probe;
 }
@@ -48,7 +48,7 @@ function indexGarmentGuard(root:Object3D,surface?:WandModel|null,registered?:Rea
     const range=(owner:Object3D,m:Material|undefined,start:number,end:number,localIndex=0)=>{
       if(!m||end<=start||m.userData.mmdTslOutlineMaterial)return;
       const i=sourceMaterialSlot(owner,sourceMaterials,m,localIndex),author=sourceMaterials[i]??m;
-      const key=keys[i];if(!registered?.has(key)&&!garment(m)&&(author===m||!garment(author)))return;
+      const key=keys[i];if(!registered?.has(key)&&!isPelvicGarment(m)&&(author===m||!isPelvicGarment(author)))return;
       if(source&&!oversize)pose??=createWandPose(mesh as SkinnedMesh,source,base?.morphs,base?.position);
       if(!body)bodies.push(body={mesh,source,bones:new Set(),shown:false});
       layers.push({body,mesh,owner,material:m,key,start,end:Math.min(total,end),pose,oversize,invalid:false,shown:false});
@@ -121,10 +121,10 @@ function indexGarmentGuard(root:Object3D,surface?:WandModel|null,registered?:Rea
      const r=frame.radiusM;zone.min.set(-r,-r,-.35*r);zone.max.set(r,r,Math.max(.075*frame.scale,2*r,-pelvicRailTravel(frame,PELVIC_LIMITS.position[0])));
     // The accessory print has its own cursor. Turning the attachment on must
     // never delay or invalidate a previously verified outlet or a running take.
-    if(!blocker&&cursor<chunks.length&&!scan(false,zone,r,frame))return 'unverified';
+     const checked=blocker||cursor===chunks.length||scan(false,zone,r,frame);
     if(wanted&&!printed){printZone.min.set(-r*halfX,-r*halfY,-.35*r);printZone.max.set(r*halfX,r*halfY,zone.max.z);
       if(scan(true,printZone,r,frame)){print!.commit();published=print!.value;printed=true;}}
-    return blocker?'garment':undefined;
+     return blocker?'garment':checked?undefined:'unverified';
   }
   function scan(ink:boolean,query:Box3,r:number,frame:PelvicFrame){
     worldZone.copy(query).applyMatrix4(frame.world);
@@ -156,5 +156,6 @@ function indexGarmentGuard(root:Object3D,surface?:WandModel|null,registered?:Rea
     }
     if(ink)inkCursor=chunks.length;else cursor=chunks.length;return true;
   }
-  return Object.assign(probe,{garmentNames:[...new Set(layers.map(l=>l.key))],blockerName:()=>blocker?.key,print:()=>published,printReady:()=>printed});
+   return Object.assign(probe,{garmentNames:[...new Set(layers.map(l=>l.key))],blockerName:()=>blocker?.key,
+     print:()=>published,printReady:()=>printed,invalidate:restart});
 }

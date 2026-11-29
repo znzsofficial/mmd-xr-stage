@@ -8,19 +8,22 @@ import type { WandModel } from '../play/wandSurface';
 import type { ActorContactFrame } from '../play/actorResponse';
 import {faceMorphNames} from '../play/faceMorphs';
 import { createPortDrawing, createStandDrawing, placeWorld } from './drawing';
-import { createGarmentGuard, type GarmentPose } from './garment';
-import { createPelvicSolver, pelvicRailMatrix, registerPelvicSocket, samplePelvicFrame,
+import { createGarmentGuard, type GarmentPose, type Obstruction } from './garment';
+import { createPelvicSolver, defaultPelvicCalibration, pelvicRailMatrix, registerPelvicSocket, samplePelvicFrame,
   type PelvicCalibration, type PelvicContact, type PelvicFrame } from './geometry';
 import { createPelvicInput, isMountedVisible, mountPelvicInput, samplePelvicNozzle } from './input';
 import { measuredRailPosition, pelvicRailTravel } from './path';
 import {createStandHold} from './rigHold';
 import {createPartnerDrawing} from './partnerDrawing';
-import {visibleRim} from './vulvaForm';
-import { advancePelvic, canDrawAdapter, clearPelvicSupport, consumePelvicDose, discardPelvicDoses, endPelvic, interruptPelvic, tracksExteriorOrder,
-  presentRailTechnique, publishParkedSample, publishPelvicSample, publishPelvicSupport, rememberRimEntry, usePelvic, PELVIC_LIMITS, type PelvicSample, type PelvicSupport } from './store';
+import {visibleRim,type RimState} from './vulvaForm';
+import {createPelvicSurface,type PelvicSkinBed} from './surfaceFit';
+import type { TissueMaterialFactory } from './vulvaStageFinish';
+import { advancePelvic, clearPelvicSupport, consumePelvicDose, discardPelvicDoses, endPelvic, interruptPelvic, tracksExteriorOrder,
+  presentRailTechnique, publishParkedSample, publishPelvicSample, publishPelvicSupport, rememberRimEntry, settlePelvicSurface, usePelvic, PELVIC_LIMITS,
+  type PelvicProfile, type PelvicSample, type PelvicSupport } from './store';
 
 export type PelvicRigProps={getRoot:(runtimeId:string)=>Object3D|null;getSurface?:(runtimeId:string)=>WandModel|null;
-  getGarmentPose?:(runtimeId:string)=>GarmentPose|null};
+  getGarmentPose?:(runtimeId:string)=>GarmentPose|null;createTissueMaterial?:TissueMaterialFactory};
 type Options=PelvicRigProps & {scene:Scene;host:Group;standPiece:()=>Group|null;standSpray:() => ((f:GripFrame)=>void)|null;tracked?:(frame:XRFrame)=>boolean};
 type Binding=ReturnType<typeof bind>;
 type Aperture={assetId:string;runtimeId:string;amount:number};
@@ -37,13 +40,22 @@ function manualSeed(root:Object3D,live:BackpackLive):PelvicSupport['manualSeed']
   center.y-=.025*h/scale;
   return {origin:center.toArray(),unitsPerMeter:h/(1.65*scale)};
 }
-function bind(o:Options,id:string,live:BackpackLive,root:Object3D,c:PelvicCalibration){
+function bind(o:Options,id:string,live:BackpackLive,root:Object3D,profile:PelvicProfile){
+  const c=profile.calibration;
   const socket=registerPelvicSocket(root,c),runtimeId=live.runtimeId;
-  const surface=o.getSurface?.(runtimeId);
+  const model=o.getSurface?.(runtimeId),surface=model?.root===root?model:null;
   const support:PelvicSupport={runtimeId,kind:socket?.kind??'missing',anchorName:socket?.anchor.name??'',manualSeed:manualSeed(root,live),
-    responseMorphs:surface?.root===root?faceMorphNames(surface.mesh):undefined};
+    responseMorphs:surface?faceMorphNames(surface.mesh):undefined};
   const responseFrame:ActorContactFrame={root,runtimeId,assetId:id,token:-1,motion:'outside',depthM:0,dt:0};
-  return {root,runtimeId,c,socket,support,responseFrame,frame:null as PelvicFrame|null,guard:null as ReturnType<typeof createGarmentGuard>|null,showShell:false,port:createPortDrawing(o.host,id,!o.getGarmentPose)};
+  return {root,runtimeId,c,socket,support,responseFrame,surface,
+    skin:surface&&socket?createPelvicSurface(surface,socket,profile.surfaceEntry?defaultPelvicCalibration:c):null,
+    frame:null as PelvicFrame|null,legacy:undefined as PelvicFrame|undefined,fitted:undefined as PelvicFrame|undefined,
+    garmentPose:undefined as GarmentPose|null|undefined,guard:null as ReturnType<typeof createGarmentGuard>|null,
+    bed:undefined as PelvicSkinBed|undefined,depthOnly:false,showShell:false,port:createPortDrawing(o.host,id,o.createTissueMaterial)};
+}
+
+function drawPort(b:Binding,f:PelvicFrame,preview:boolean,contact:PelvicContact|undefined,rim:RimState){
+  return b.port.draw(f,b.showShell,preview,contact,rim,b.guard?.print(),b.bed,b.depthOnly);
 }
 function observations(){
   const axis=new Vector3(),tailToTip=new Vector3(),inward=new Vector3(0,0,-1);
@@ -131,11 +143,12 @@ export function mountPelvicRig(o:Options):PelvicRigHandle&{dispose:()=>void}{
       if(unsafe){for(const b of bindings.values())b.port.group.visible=false;interrupt();return;}
       for(const [id,live] of Object.entries(bag.live)){
         const profile=state.byAsset[id],root=profile&&live.visible&&o.getRoot(live.runtimeId);if(!root)continue;
-        let b=bindings.get(id);if(!b){b=bind(o,id,live,root,profile.calibration);bindings.set(id,b);}
+        let b=bindings.get(id);if(!b){b=bind(o,id,live,root,profile);bindings.set(id,b);}
         if(profile.calibration!==b.c){
           const c=profile.calibration,prev=b.c.manual,next=c.manual;
           if(prev!==next&&(!prev||!next||prev.unitsPerMeter!==next.unitsPerMeter||prev.origin.some((n,i)=>n!==next.origin[i]))){
             b.socket=registerPelvicSocket(root,c);b.support={...b.support,kind:b.socket?.kind??'missing',anchorName:b.socket?.anchor.name??'',obstruction:undefined};
+            b.skin=b.surface&&b.socket?createPelvicSurface(b.surface,b.socket,c):null;
           }
           // Fit parameters do not change the character's rendered topology.
           // Invalidate temporal evidence, but keep garment buffers and art.
@@ -144,19 +157,38 @@ export function mountPelvicRig(o:Options):PelvicRigHandle&{dispose:()=>void}{
         if(a?.assetId!==id&&bag.selected!==id&&!profile.showAdapter){
           b.port.group.visible=false;if(usePelvic.getState().support[id]!==b.support)publishPelvicSupport(id,b.support);continue;
         }
-        b.frame=samplePelvicFrame(b.socket,b.c,b.frame??undefined);
-        const obstruction=b.frame?(b.guard??=createGarmentGuard(root,o.getSurface?.(live.runtimeId),o.getGarmentPose?.(live.runtimeId)))(b.frame,profile.showAdapter):undefined,kind=b.frame?b.socket!.kind:'missing';
+        const legacy=samplePelvicFrame(b.socket,b.c,b.legacy);if(legacy)b.legacy=legacy;
+        const surfaceReady=!!(legacy&&b.skin?.advance());
+        const surfaceFit:PelvicSupport['surfaceFit']=surfaceReady?'ready':b.skin?.pending?'pending':'unavailable';
+        let surfaceEntry=profile.surfaceEntry;
+        if(surfaceEntry==='pending'&&surfaceFit!=='pending')surfaceEntry=settlePelvicSurface(id,live.runtimeId,profile,surfaceReady);
+        b.frame=legacy;
+        if(surfaceEntry==='fitted'&&legacy){
+          b.fitted??={world:new Matrix4(),inverse:new Matrix4(),radiusM:0,lengthM:0,scale:0};
+          // Never fall through to a different opening while this calibrated
+          // surface is unavailable. The existing loss path retires the rig.
+          b.frame=surfaceReady?b.skin!.frame(legacy,b.c,b.fitted):null;
+        }
+        const f=b.frame,kind=f?b.socket!.kind:'missing';
+        let obstruction:Obstruction;
+        if(f){
+          const garmentPose=o.getGarmentPose?.(live.runtimeId);
+          if(!b.guard||b.garmentPose!==garmentPose){b.garmentPose=garmentPose;b.guard=createGarmentGuard(root,b.surface,garmentPose);}
+          obstruction=b.guard(f,profile.showAdapter);
+        }
         const garmentNames=b.guard?.garmentNames,blockerName=obstruction==='garment'?b.guard?.blockerName():undefined;
-        if(b.support.obstruction!==obstruction||b.support.kind!==kind||b.support.garmentNames!==garmentNames||b.support.blockerName!==blockerName)
-          b.support={...b.support,kind,obstruction,garmentNames,blockerName};
+        if(b.support.obstruction!==obstruction||b.support.kind!==kind||b.support.garmentNames!==garmentNames||b.support.blockerName!==blockerName||b.support.surfaceFit!==surfaceFit)
+          b.support={...b.support,kind,obstruction,garmentNames,blockerName,surfaceFit};
         if(usePelvic.getState().support[id]!==b.support)publishPelvicSupport(id,b.support);
-        // WebGL clips a partial garment print in onBeforeCompile. On the
-        // sparse WebGPU surface, require explicit exposure. The drawing then
-        // vetoes the whole shell if its bounds overlap any printed coverage.
-        const shellClear=!o.getGarmentPose||(profile.clothingClear&&!profile.clothed&&!obstruction);
-        b.showShell=!!(shellClear&&b.frame&&b.guard?.printReady()&&canDrawAdapter(profile,b.support));
-        if(!b.frame)b.port.group.visible=false;
-        else if(!a?.running||a.assetId!==id)b.port.draw(b.frame,b.showShell,bag.selected===id,undefined,visibleRim(profile),b.guard?.print());
+        // A complete posed print clips individual fragments in both backends.
+        // With GPU-only offsets, draw just the shallow, measured bed through
+        // normal scene depth; this never supplies exterior clearance.
+        b.bed=f&&profile.showAdapter&&surfaceReady?b.skin?.rebase(f):undefined;
+        const printReady=b.guard?.printReady()===true;
+        b.depthOnly=!!o.getGarmentPose&&!printReady;
+        b.showShell=profile.showAdapter&&surfaceEntry!=='pending'&&!!f&&(printReady||b.depthOnly&&!!b.bed);
+        if(!f)b.port.group.visible=false;
+        else if(!a?.running||a.assetId!==id)drawPort(b,f,bag.selected===id,undefined,visibleRim(profile));
         else b.port.group.visible=false; // a running piece draws only after its pose is known (including a verified hold)
       }
       if(!a){if(owner)reset();retirePartner();token=-1;owner=actor=null;return;}
@@ -167,7 +199,7 @@ export function mountPelvicRig(o:Options):PelvicRigHandle&{dispose:()=>void}{
         usePelvic.getState().active?.token!==a.token){cancel(a.token);return;}
       // Starting requires a clothing choice. The current skin/garment check
       // controls stage art only; admission still comes from this actor's solver.
-      const exposed=profile.clothingClear&&!b.support.obstruction;
+       const exposed=profile.clothingClear&&!profile.clothed&&!b.support.obstruction;
       if(o.getGarmentPose&&a.running&&!profile.clothed&&!exposed){interrupt();return;}
       if(a.awaitingWorld){hideStand();return;}
       const holder=o.standPiece(),asPartner=profile.standAppearance==='partner',floorY=bag.live[a.assetId].position[1];
@@ -196,7 +228,7 @@ export function mountPelvicRig(o:Options):PelvicRigHandle&{dispose:()=>void}{
            if(asPartner!==!!partner?.group.visible){piece=drawStand(b,f,holder!,floorY,asPartner);hold.record(f,piece);}
            else if(asPartner)partner?.draw(f,railWorld,floorY);
             const show=b.showShell;
-            b.port.draw(f,show,bag.selected===a.assetId,exposed||show?heldContact:undefined,visibleRim(profile),b.guard?.print());
+             drawPort(b,f,bag.selected===a.assetId,exposed||show?heldContact:undefined,visibleRim(profile));
             const previous=state.sample;
             if(previous&&(previous.exteriorOrderReady||previous.outletVisible&&!exposed)){
               publishPelvicSample(token,{...previous,exteriorOrderReady:false,outletVisible:exposed&&previous.outletVisible,
@@ -239,7 +271,7 @@ export function mountPelvicRig(o:Options):PelvicRigHandle&{dispose:()=>void}{
       else if(contact.motion!=='inside')rimEdge=null;
       if(rimEdge&&contact.outletInside){rememberRimEntry(a.token,rimEdge);rimEdge=null;}
       const show=b.showShell;
-      const amount=b.port.draw(f,show,bag.selected===a.assetId,exposed||show?contact:undefined,visibleRim(usePelvic.getState().byAsset[a.assetId]),b.guard?.print());
+       const amount=drawPort(b,f,bag.selected===a.assetId,exposed||show?contact:undefined,visibleRim(usePelvic.getState().byAsset[a.assetId]));
       if(exposed&&amount>0)aperture={assetId:a.assetId,runtimeId:a.runtimeId,amount};
       if(a.mode==='standAuto'&&((!rebound&&!contact.continuous)||!reading.aligned||(!contact.outletInside&&contact.outletLocal.z < -1e-6)))discardPelvicDoses(a.token);
       if(contact.motion){response=b.responseFrame;response.motion=contact.motion;response.token=a.token;response.dt=delta;response.depthM=contact.depthM/f.scale;}

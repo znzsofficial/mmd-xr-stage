@@ -2,9 +2,10 @@ import { BufferGeometry, CylinderGeometry, Group, Matrix4, Mesh, MeshStandardMat
 import { createSealShell, makeCarriage, makeStandFoot, makeTracks } from './rigArt';
 import { pelvicSeal, type PelvicContact, type PelvicFrame } from './geometry';
 import {readAtlasView} from './atlas/view';
-import type {FoldStyle,RimState} from './vulvaForm';
-import {createTissueCover,createTissueMaterial,createVulvaRoughness} from './vulvaStageFinish';
+import type {RimState} from './vulvaForm';
+import {createTissueCover,createTissueMaterial,createVulvaRoughness,type TissueMaterialFactory} from './vulvaStageFinish';
 import type {GarmentPrint} from './garmentPrint';
+import type {PelvicSkinBed} from './surfaceFit';
 
 const closed:PelvicContact={inside:false,depthM:0,atCervix:false,outletInside:false,outletVisible:false,outletLocal:new Vector3(),shaftLocal:[]};
 const parentInverse=new Matrix4();
@@ -16,26 +17,29 @@ export function placeWorld(node:Object3D,world:Matrix4){
   node.matrix.decompose(node.position,node.quaternion,node.scale);node.matrixWorldNeedsUpdate=true;node.updateWorldMatrix(false,false);
 }
 
-export function createPortDrawing(host:Object3D,assetId:string,clipPartial=true){
+export function createPortDrawing(host:Object3D,assetId:string,makeMaterial:TissueMaterialFactory=createTissueMaterial){
   const group=new Group();group.name=`pelvic:adapter:${assetId}`;group.visible=false;host.add(group);
   const finish=createVulvaRoughness();
-  const cover=createTissueCover(clipPartial),shellMaterial=createTissueMaterial(finish,clipPartial?cover:undefined);
-  const seed={radiusM:.02},seal=pelvicSeal(seed,closed,true)!,shell=createSealShell();
+  const cover=createTissueCover(),shellMaterial=makeMaterial(finish,cover);
+  const seed={radiusM:.02},seal=pelvicSeal(seed,closed,true)!,shell=createSealShell(true);
   const molded=new Mesh(shell.geom,shellMaterial);molded.name='pelvic:seal';group.add(molded);
   const mark=new Mesh(new TorusGeometry(1,.055,8,40),new MeshStandardMaterial({color:'#6dc6bd',roughness:.64,wireframe:false}));
   mark.visible=false;mark.name='pelvic:calibration-guide';group.add(mark);
-  let lastRadius=-1,wasOpen=false,lastStyle:FoldStyle|undefined,lastRim:RimState|undefined;
-  return {group,draw(f:PelvicFrame,showShell:boolean,preview:boolean,contact:PelvicContact=closed,rim:RimState='off',print?:GarmentPrint|null){
+  return {group,draw(f:PelvicFrame,showShell:boolean,preview:boolean,contact:PelvicContact=closed,rim:RimState='off',print?:GarmentPrint|null,
+    bed?:PelvicSkinBed,depthOnly=false){
     placeWorld(group,f.world);group.visible=showShell||preview;mark.visible=preview&&!showShell;molded.visible=showShell;
     if(!contact.outletInside)contact=closed;
     if(mark.visible)mark.scale.set(f.radiusM*1.62,f.radiusM*1.72,f.radiusM);
     const style=showShell?readAtlasView(assetId).foldStyle:undefined;
     let amount=0;
-    if(contact.inside||showShell&&(wasOpen||lastStyle!==style||lastRim!==rim||Math.abs(lastRadius-f.radiusM)>1e-8)){
+    if(contact.inside||showShell){
       const opening=pelvicSeal(f,contact,true,seal)!;amount=opening.openness;
-      if(showShell){shell.fit(opening,f.radiusM,style,rim);lastRadius=f.radiusM;lastStyle=style;lastRim=rim;wasOpen=amount>0;}
+      if(showShell)shell.fit(opening,f.radiusM,style,rim,bed,depthOnly);
     }
-    if(showShell){if(!shell.geom.boundingBox)shell.geom.computeBoundingBox();molded.visible=cover.apply(print,f.radiusM,shell.geom.boundingBox!);}
+    if(showShell){if(!shell.geom.boundingBox)shell.geom.computeBoundingBox();
+      const clear=cover.apply(print,f.radiusM,shell.geom.boundingBox!);
+      molded.visible=clear&&shell.geom.drawRange.count>0;
+    }
     return amount;
   },dispose(){group.removeFromParent();shell.geom.dispose();finish.dispose();cover.dispose();shellMaterial.dispose();mark.geometry.dispose();mark.material.dispose();}};
 }

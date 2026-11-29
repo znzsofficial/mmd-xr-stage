@@ -1,4 +1,4 @@
-import {DataTexture,LinearFilter,LinearMipmapLinearFilter,MeshStandardMaterial,NearestFilter,RedFormat,type Box3} from 'three';
+import {DataTexture,LinearFilter,LinearMipmapLinearFilter,MeshStandardMaterial,NearestFilter,RedFormat,type Box3,type Material} from 'three';
 import {formColors,vulvaHalves} from './vulvaForm';
 import {foldFinish,stageRoughness} from './vulvaFinish';
 import {printW,printH,halfX,halfY,type GarmentPrint} from './garmentPrint';
@@ -22,7 +22,7 @@ export function createVulvaRoughness(){
   texture.generateMipmaps=true;texture.needsUpdate=true;return texture;
 }
 
-export function createTissueCover(clipPartial=true){
+export function createTissueCover(){
   const bytes=new Uint8Array(printW*printH),tex=new DataTexture(bytes,printW,printH,RedFormat);
   tex.name='pelvic:garment-coverage';tex.minFilter=tex.magFilter=NearestFilter;tex.needsUpdate=true;
   const field={value:tex},scale={value:0};let last:GarmentPrint|null=null,version=-1;
@@ -33,26 +33,27 @@ export function createTissueCover(clipPartial=true){
     const row=(y:number)=>Math.min(printH-1,Math.max(0,Math.floor((.5+y/(2*r*halfY))*printH)));
     const hiX=col(bounds.max.x),hiY=row(bounds.max.y),loX=col(bounds.min.x);
     for(let y=row(bounds.min.y);y<=hiY;y++)for(let x=loX;x<=hiX;x++){
-      const covered=sample.pixels[y*printW+x]!==0;
-      if(clipPartial&&!covered)return true; // fragment shader clips the remaining covered cells
-      if(!clipPartial&&covered)return false; // no such shader: reject the whole shell
+      if(!sample.pixels[y*printW+x])return true;
     }
-    return !clipPartial;
+    return false;
   }};
 }
 
-export function createTissueMaterial(roughnessMap:DataTexture,cover?:ReturnType<typeof createTissueCover>){
+export type TissueCover=ReturnType<typeof createTissueCover>;
+export type TissueMaterialFactory=(roughnessMap:DataTexture,cover:TissueCover)=>Material;
+
+export function createTissueMaterial(roughnessMap:DataTexture,cover:TissueCover){
   const material=new MeshStandardMaterial({name:'pelvic:tissue',vertexColors:true,roughness:1,roughnessMap});
   // This skin sits against toon-shaded actors. Use the room's soft fill as
   // the tissue's ambient colour rather than the darker Lambert irradiance/π.
   // Direct light, occlusion and the narrow specular lobe keep their normals;
   // the material still goes dark in an unlit room.
-  material.onBeforeCompile=shader=>{if(cover){shader.uniforms.garmentField=cover.field;shader.uniforms.garmentScale=cover.scale;
+  material.onBeforeCompile=shader=>{shader.uniforms.garmentField=cover.field;shader.uniforms.garmentScale=cover.scale;
     shader.vertexShader='varying vec2 vFitXY;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvFitXY=position.xy;');
     shader.fragmentShader='varying vec2 vFitXY; uniform sampler2D garmentField; uniform float garmentScale;\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>',
-      `#include <clipping_planes_fragment>\nif(garmentScale>0.0 && texture2D(garmentField,vec2(.5)+vFitXY*garmentScale/vec2(${2*halfX}.0,${2*halfY}.0)).r>.5)discard;`);}
+       `#include <clipping_planes_fragment>\nif(garmentScale>0.0 && texture2D(garmentField,vec2(.5)+vFitXY*garmentScale/vec2(${2*halfX}.0,${2*halfY}.0)).r>.5)discard;`);
     shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_end>',
     '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= 1.13 * PI;');};
-  material.customProgramCacheKey=()=>cover?'pelvic-skin-cloth-print-v1':'pelvic-skin-fill-v1';
+  material.customProgramCacheKey=()=>'pelvic-skin-cloth-print-v1';
   return material;
 }

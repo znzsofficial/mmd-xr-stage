@@ -71,13 +71,40 @@ export function disablePelvic(assetId:string){
   if(!selected(assetId)||!state().byAsset[assetId])return false;
   releasePelvic(assetId);usePelvic.setState(s=>({byAsset:omit(s.byAsset,assetId)}));return true;
 }
-/** Mount on the actor's underlying skin, even while a separate garment covers
- * it. Do not change the clothing choice, operating token or delivery route. */
+/** The first explicit mount can seat an unused opening. A fitted or confirmed
+ * entrance, and any placed or held rig, keep their measured reference. */
 export function setPelvicAdapter(assetId:string,runtimeId:string,on:boolean){
   const {byAsset,support}=state(),p=byAsset[assetId],s=support[assetId];
   if(!selected(assetId)||!p||useBackpack.getState().live[assetId]?.runtimeId!==runtimeId||
     (on&&(!s||s.runtimeId!==runtimeId||s.kind==='missing')))return false;
-  writeProfile(assetId,{...p,showAdapter:on});return true;
+  const c=p.calibration,d=defaultPelvicCalibration;
+  const unused=!p.entryLocked&&!p.clothingClear&&!p.clothed&&!c.manual&&c.offsetM.every(n=>n===0)&&
+    c.pitchDeg===d.pitchDeg&&c.yawDeg===d.yawDeg&&c.radiusM===d.radiusM&&c.lengthM===d.lengthM;
+  const lookup=s?.surfaceFit==='pending'||s?.surfaceFit==='ready';
+  const request=on&&!p.showAdapter&&!p.surfaceEntry&&lookup&&unused&&!operating(assetId);
+  const surfaceEntry=request?'pending':!on&&p.surfaceEntry==='pending'?undefined:p.surfaceEntry;
+  writeProfile(assetId,{...p,showAdapter:on,surfaceEntry});return true;
+}
+
+function operating(assetId:string){
+  const {stand,held}=useStagePlay.getState();
+  return state().active?.assetId===assetId||stand?.assetId===assetId||held?.toy==='dildo';
+}
+
+/** Consume the user's installation request from the same live actor. A rod or
+ * clothing choice made while indexing settles the existing reference first. */
+export function settlePelvicSurface(assetId:string,runtimeId:string,p:PelvicProfile,match:boolean){
+  if(state().byAsset[assetId]!==p||p.surfaceEntry!=='pending'||!ready(assetId)||
+    useBackpack.getState().live[assetId]?.runtimeId!==runtimeId)return;
+  const surfaceEntry=match&&!operating(assetId)?'fitted':undefined;
+  writeProfile(assetId,{...p,surfaceEntry});return surfaceEntry;
+}
+
+export function usePelvicBoneEntry(assetId:string){
+  const {byAsset,active}=state(),p=byAsset[assetId];
+  if(!selected(assetId)||!p?.surfaceEntry)return false;
+  if(active?.assetId===assetId)park(active);
+  writeProfile(assetId,{...p,surfaceEntry:undefined,entryLocked:true,clothingClear:false,clothed:false});return true;
 }
 export function patchPelvic(assetId:string,patch:PelvicPatch){
   const p=state().byAsset[assetId];if(!selected(assetId)||!p)return false;
@@ -88,7 +115,9 @@ export function patchPelvic(assetId:string,patch:PelvicPatch){
   if(geometryChanged&&active?.assetId===assetId)park(active);
   const targetChanged=!!patch.container&&patch.container!==p.container&&active?.assetId===assetId;
   if(targetChanged)doseCount=0;
+  const locks=!!patch.calibration||patch.clothingClear===true||patch.clothed===true;
   const next:PelvicProfile={...p,calibration:patch.calibration?calibrate(p.calibration,patch.calibration):p.calibration,
+    ...(locks?{entryLocked:true}:{}),...(patch.calibration?.manual||locks&&p.surfaceEntry==='pending'?{surfaceEntry:undefined}:{}),
     clothingClear,clothed,rimMode:patch.rimMode??p.rimMode,
     standAppearance:patch.standAppearance==='partner'||patch.standAppearance==='stand'?patch.standAppearance:p.standAppearance,
     container:patch.container==='vaginal'||patch.container==='fantasyUterine'?patch.container:p.container,
@@ -168,6 +197,8 @@ export function assignPelvic(assetId:string,mode:PelvicMode,source:PelvicActive[
     if(play.held?.toy!=='dildo'||play.held.hand!==hand)play.equip('dildo',hand);
     const held=useStagePlay.getState().held;if(held?.toy!=='dildo'||held.hand!==hand)return false;
   }else if(play.stand?.assetId!==assetId)play.mountStand(assetId);
+  const p=state().byAsset[assetId];
+  if(p&&!p.entryLocked)writeProfile(assetId,{...p,entryLocked:true,surfaceEntry:p.surfaceEntry==='pending'?undefined:p.surfaceEntry});
   park({assetId,runtimeId:live.runtimeId,mode,source,token:0,running:false,awaitingWorld:false,position:outside});return true;
 }
 export function startPelvic(assetId:string){

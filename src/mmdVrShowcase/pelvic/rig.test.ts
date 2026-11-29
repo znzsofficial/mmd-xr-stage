@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { Bone, BoxGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, Raycaster, Scene, Skeleton, SkinnedMesh, Uint16BufferAttribute, Vector3 } from 'three';
+import { Bone, BoxGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, PlaneGeometry, Raycaster, Scene, Skeleton, SkinnedMesh, Uint16BufferAttribute, Vector3 } from 'three';
 import { clearBackpack, useBackpack } from '../backpack/store';
 import { useMmdVrStore } from '../mmdVrStore';
 import { useHudWorldInput } from '../hud/hudWorldInput';
@@ -9,13 +9,14 @@ import {createRoomPropDisplay} from '../stage/roomPropDisplay';
 import { makeSilicone } from '../play/workshopModels';
 import { siliconeMount, siliconeOutlet, siliconeTilt, centerZ, tipHeight } from '../play/siliconeProfile';
 import type { GripFrame } from '../play/propView';
-import { mountPelvicRig } from './rig';
+import type { WandModel } from '../play/wandSurface';
+import { mountPelvicRig, type PelvicRigProps } from './rig';
 import { queuePelvicGrip } from './input';
 import {fitRows,type Fit} from './fitRows';
 import {setAtlasView} from './atlas/view';
 import { pelvicRailMatrix, registerPelvicSocket, samplePelvicFrame } from './geometry';
 import { assignPelvic, clearRailTechnique, enablePelvic, nudgePelvic, patchPelvic, requestPelvicDose, requestStrokeDose, saveRailTechnique,
-   setActorResponse, setPelvicAdapter, startPelvic, startRailTechnique, stopPelvic, usePelvic } from './store';
+   setActorResponse, setPelvicAdapter, startPelvic, startRailTechnique, stopPelvic, usePelvic, usePelvicBoneEntry } from './store';
 
 const st=usePelvic.getState,initialStage=useMmdVrStore.getState();
 const cleanup:(()=>void)[]=[];
@@ -23,8 +24,8 @@ afterEach(()=>{while(cleanup.length)cleanup.pop()!();clearBackpack();useStagePla
 const grip=():GripFrame=>({at:new Vector3(4,5,6),dir:new Vector3(1,0,0),usable:true,action:'off',dt:1/90});
 function actualPiece(){const piece=new Group(),part=new Mesh(makeSilicone(),new MeshBasicMaterial());part.name='play:piece:dildo';
   part.position.fromArray(siliconeMount);part.rotation.x=siliconeTilt;piece.add(part);cleanup.push(()=>{part.geometry.dispose();part.material.dispose();});return piece;}
-function fixture(source:'screen'|'xr',face?:ReturnType<typeof faceFixture>){
-  const scene=new Scene(),host=new Group(),root=face?.root??new Group(),piece=actualPiece();scene.add(host,root);host.add(piece);
+function fixture(source:'screen'|'xr',face?:ReturnType<typeof faceFixture>,surface?:WandModel,getGarmentPose?:PelvicRigProps['getGarmentPose']){
+  const scene=new Scene(),host=new Group(),root=face?.root??surface?.root??new Group(),piece=actualPiece();scene.add(host,root);host.add(piece);
   root.position.set(-.5,1,-.94);root.rotation.y=.63;root.scale.setScalar(1.1);
   const file=new File(['m'],'fixture.pmx');
   useMmdVrStore.setState({overlayOpen:true,presentation:source,physicsBusy:false,physicsFatal:false,playing:false});
@@ -32,12 +33,75 @@ function fixture(source:'screen'|'xr',face?:ReturnType<typeof faceFixture>){
   const session=Object.assign(new EventTarget(),{visibilityState:'visible'}) as unknown as XRSession;
   const emissions:{at:Vector3;dir:Vector3;usable:boolean;action:string}[]=[];
   const emit=(f:GripFrame)=>emissions.push({at:f.at.clone(),dir:f.dir.clone(),usable:f.usable,action:f.action});
-  const viewer={tracked:true};const driver=mountPelvicRig({scene,host,getRoot:()=>root,getSurface:()=>face??null,standPiece:()=>piece,standSpray:()=>emit,tracked:()=>viewer.tracked});cleanup.push(driver.dispose);
+  const viewer={tracked:true};const driver=mountPelvicRig({scene,host,getRoot:()=>root,getSurface:()=>surface??face??null,getGarmentPose,
+    standPiece:()=>piece,standSpray:()=>emit,tracked:()=>viewer.tracked});cleanup.push(driver.dispose);
   const tick=()=>driver.advance(1/90,source==='xr'?{session} as XRFrame:undefined);
-  enablePelvic('a',true);tick();expect(st().support.a.kind).toBe('missing');expect(st().support.a.manualSeed!.unitsPerMeter).toBeCloseTo(1);
-  patchPelvic('a',{calibration:{manual:{origin:[0,0,0],unitsPerMeter:1},pitchDeg:0}});patchPelvic('a',{clothingClear:true});
+  enablePelvic('a',true);tick();
+  if(!surface){expect(st().support.a.kind).toBe('missing');expect(st().support.a.manualSeed!.unitsPerMeter).toBeCloseTo(1);
+    patchPelvic('a',{calibration:{manual:{origin:[0,0,0],unitsPerMeter:1},pitchDeg:0}});patchPelvic('a',{clothingClear:true});}
   return {scene,root,piece,session,viewer,driver,emissions,emit,tick};
 }
+
+function skinFixture(){
+  const root=new Group(),geo=new PlaneGeometry(.33,.32).translate(0,-.06,.054);
+  // Keep cold registration pending on the first tick independent of CPU speed.
+  const faces=Array.from(geo.index!.array);geo.setIndex(Array.from({length:faces.length*2100},(_,i)=>faces[i%faces.length]));
+  const count=geo.getAttribute('position').count;
+  geo.setAttribute('skinIndex',new Uint16BufferAttribute(Array.from({length:count*4},(_,i)=>i%4===0?1:0),4));
+  geo.setAttribute('skinWeight',new Float32BufferAttribute(Array.from({length:count*4},(_,i)=>i%4===0?1:0),4));
+  geo.morphTargetsRelative=true;geo.morphAttributes.position=[new Float32BufferAttribute(Array.from({length:count*3},(_,i)=>i%3===2?.013:0),3)];
+  const mat=new MeshBasicMaterial({name:'Body Skin'}),mesh=new SkinnedMesh(geo,mat),hip=new Bone(),leg=new Bone(),right=new Bone(),chest=new Bone();
+  hip.name='Hips';leg.name='LeftThigh';right.name='RightThigh';chest.name='Spine';
+  leg.position.x=.10;right.position.x=-.10;chest.position.y=.24;
+  hip.add(leg,right,chest);mesh.add(hip);root.add(mesh);mesh.bind(new Skeleton([hip,leg,right,chest]));
+  cleanup.push(()=>{geo.dispose();mat.dispose();mesh.skeleton.dispose();});
+  return {root,mesh,renderOrderMeshes:[],leg,mat};
+}
+
+function finishSkinProbe(tick:()=>void){for(let i=0;i<240&&st().support.a.surfaceFit==='pending';i++)tick();}
+
+it('finishes a single cold installation and follows the displayed thigh and morph with the same measured rail entry',()=>{
+  const skin=skinFixture(),{scene,root,piece,tick}=fixture('screen',undefined,skin);
+  const profile=()=>st().byAsset.a,anchor=()=>scene.getObjectByName('pelvic:adapter:a')!,shell=()=>scene.getObjectByName('pelvic:seal')!;
+  const c=profile().calibration,s=registerPelvicSocket(root,c)!;
+  expect(st().support.a.surfaceFit).toBe('pending');
+  expect(setPelvicAdapter('a','m',true)).toBe(true);expect(profile().surfaceEntry).toBe('pending');
+  finishSkinProbe(tick);expect(profile()).toMatchObject({surfaceEntry:'fitted',clothingClear:false});expect(shell().visible).toBe(true);
+  const surfacePoint=anchor().getWorldPosition(new Vector3()),legacy=new Vector3().setFromMatrixPosition(samplePelvicFrame(s,c)!.world);
+  expect(surfacePoint.distanceTo(legacy)).toBeGreaterThan(.020);expect(root.worldToLocal(surfacePoint.clone()).z).toBeCloseTo(.054,5);
+  skin.leg.position.z+=.019;skin.mesh.morphTargetInfluences![0]=.7;root.updateMatrixWorld(true);tick();
+  expect(root.worldToLocal(anchor().getWorldPosition(new Vector3())).z).toBeCloseTo(.054+.019+.013*.7,5);
+  expect(assignPelvic('a','standManual','screen')).toBe(true);tick();
+  const nozzle=()=>piece.localToWorld(new Vector3(...siliconeOutlet.position));
+  expect(anchor().worldToLocal(nozzle()).distanceTo(new Vector3(...st().parkedSample!.tip))).toBeLessThan(1e-6);
+  expect(startPelvic('a')).toBe(false);patchPelvic('a',{clothingClear:true});tick();expect(startPelvic('a')).toBe(true);
+  nudgePelvic('a',.8);for(let i=0;i<60;i++)tick();expect(st().sample?.outletInside).toBe(true);
+  expect(anchor().worldToLocal(nozzle()).distanceTo(new Vector3(...st().sample!.tip))).toBeLessThan(1e-6);
+  expect(requestPelvicDose('a','vaginal')).toBe(true);
+  skin.mat.visible=false;tick();expect(st().support.a.kind).toBe('missing');expect(st().active?.running).toBe(false);expect(profile().fluid.vaginal).toBe(0);
+  expect(usePelvicBoneEntry('a')).toBe(true);tick();expect(st().support.a.kind).toBe('bones');expect(profile().surfaceEntry).toBeUndefined();
+  expect(anchor().getWorldPosition(new Vector3()).distanceTo(legacy)).toBeLessThan(1e-6);
+  expect(st().active?.running).toBe(false);
+});
+
+it('keeps the parked calibration when the scan completes and uses depth-only art without claiming GPU cloth clearance',()=>{
+  const skin=skinFixture();let sampleable=true;
+  const pose={position:skin.mesh.geometry.getAttribute('position'),sampleable:()=>sampleable};
+  const {scene,piece,tick,emissions}=fixture('xr',undefined,skin,()=>pose);
+  expect(setPelvicAdapter('a','m',true)).toBe(true);expect(st().byAsset.a.surfaceEntry).toBe('pending');
+  expect(assignPelvic('a','standManual','xr')).toBe(true);tick();
+  const parked=piece.matrixWorld.clone();finishSkinProbe(tick);
+  expect(st().support.a.surfaceFit).toBe('ready');expect(st().byAsset.a.surfaceEntry).toBeUndefined();
+  expect(st().byAsset.a.clothingClear).toBe(false);expect(piece.matrixWorld.equals(parked)).toBe(true);
+  // The renderer may know its garment's depth while the CPU cannot verify the
+  // entrance. Use the projected, shallow skin bed and keep exposure unverified.
+  sampleable=false;tick();expect(st().support.a.obstruction).toBe('unverified');
+  expect(scene.getObjectByName('pelvic:seal')!.visible).toBe(true);
+  expect(startPelvic('a')).toBe(false);expect(requestPelvicDose('a','external')).toBe(false);
+  patchPelvic('a',{clothed:true});tick();expect(startPelvic('a')).toBe(true);nudgePelvic('a',.7);
+  for(let i=0;i<60;i++)tick();expect(st().sample).toMatchObject({outletInside:true,outletVisible:false});
+  expect(requestPelvicDose('a','external')).toBe(false);expect(emissions.some(e=>e.action==='start')).toBe(false);
+});
 
 it('moves the real stand nozzle along the calibrated curve on a frozen VMD, meters at that nozzle, and closes the thick shell on interruption',()=>{
   const {scene,root,piece,tick,driver,emissions}=fixture('screen');tick();

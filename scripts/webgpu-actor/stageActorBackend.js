@@ -12,6 +12,7 @@ import {bindAuthoredSurface} from './authoredSurface.js';
 import {authoredSurface} from '../../src/mmdVrShowcase/play/authoredSurface';
 import {createFloorPoseSkirt} from './poseSkirtDisplay.js';
 import {createModelTextureUploads} from '../../src/mmdVrShowcase/stage/loading/modelTextureUploads';
+import {createGpuTissueMaterial} from '../../src/mmdVrShowcase/pelvic/vulvaGpuFinish';
 
 const empty = () => ({mode:'none', cloth:'none', nodes:0, clothSteps:0, fullBodies:0, keptBodies:0,
   bulletSteps:0, bulletSimulatedSteps:0, updatedBones:0, evaluations:0, poseSeconds:0, physicsDelta:0});
@@ -68,6 +69,7 @@ export async function createStageActorBackend(renderer, scene, light, origin, gr
     beginModelLoad:firstUse?.model,
     prepareModelTextures:textureUploads.prepare,
     getGarmentPose:id=>actorFor(id)?.garment??null,
+    createPelvicTissueMaterial:createGpuTissueMaterial,
     getEggSurface:id=>actorFor(id)?.egg(),
     prepareMilkOutlets:(model,stale,bytes)=>prepareFloorMilk(model,stale,bytes,()=>{
       const actor=actors.get(model);return actor?.cloth?.active||actor?.skirt.active;

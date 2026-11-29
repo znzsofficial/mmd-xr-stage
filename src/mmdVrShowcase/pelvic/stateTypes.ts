@@ -20,6 +20,9 @@ export type PelvicProfile = {
   apertureMorph?:string|null;
   /** Actor-local mount choice, independent of calibration and outlet exposure. */
   showAdapter:boolean;
+  /** Only a mount on an unused calibration can request a new entrance. */
+  surfaceEntry?:'pending'|'fitted';
+  entryLocked?:true;
   /** Per-actor rail presentation. Older profiles use the mechanical stand. */
   standAppearance?:StandAppearance;
   /** A chosen game event, local to this backpack actor. No medical meaning. */
@@ -51,12 +54,11 @@ export type PelvicSample = {
 export type PelvicSupport = {
   runtimeId:string; kind:'bones'|'manual'|'missing'; anchorName:string;
   obstruction?:'garment'|'unverified'; manualSeed?:NonNullable<PelvicCalibration['manual']>;
+  surfaceFit?:'pending'|'ready'|'unavailable';
   /** Named garment layers on this drawable; blockerName requires a current triangle hit. */
   garmentNames?:readonly string[]; blockerName?:string;
   responseMorphs?:readonly string[];
 };
-
-export const canDrawAdapter=(p:PelvicProfile,s:PelvicSupport)=>p.showAdapter&&s.kind!=='missing'&&s.obstruction!=='unverified';
 
 export function canStartAtOpening(p:PelvicProfile,s:PelvicSupport|undefined){
   return !!s&&s.kind!=='missing'&&(!!p.clothed||p.clothingClear&&!s.obstruction);

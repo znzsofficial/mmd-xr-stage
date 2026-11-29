@@ -13,12 +13,20 @@ function named(b: Bone, re: RegExp) {
 }
 function usable(m: Matrix4) { return m.elements.every(Number.isFinite) && m.determinant() > 0; }
 
+/** The skin seat uses the same lower-body evidence as the bone estimate. */
+export function pelvicSkinBones(skeleton: Skeleton, anchor: Object3D) {
+  return new Set(skeleton.bones.flatMap((bone, i) => bone === anchor || named(bone, hip) || named(bone, waist) || thighs.some(re => named(bone, re)) ? [i] : []));
+}
+
 /** Fit once from bind matrices, even when invoked during a dance. The
  * estimated landmark is only a starting point; no mesh bounds or ray picks. */
 export function registerPelvicSocket(root: Object3D, c: PelvicCalibration): PelvicSocket | null {
   const manual = c.manual;
   if (manual && (!(manual.unitsPerMeter > 0) || !Number.isFinite(manual.unitsPerMeter) || !manual.origin.every(Number.isFinite))) return null;
-  root.updateWorldMatrix(true, true);
+  // SkinnedMesh refreshes its attached bind inverse in updateMatrixWorld.
+  // Prime it before the first skin query, including a newly placed actor.
+  root.updateWorldMatrix(true, false);
+  root.updateMatrixWorld(true);
   const seen = new Set<Skeleton>();
   let found: PelvicSocket | null = null;
   root.traverse(node => {

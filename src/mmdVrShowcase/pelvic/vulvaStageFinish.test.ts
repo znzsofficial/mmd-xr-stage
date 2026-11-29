@@ -6,17 +6,29 @@ import {observedCut} from './atlas/exteriorStudy';
 import {setAtlasView,useAtlasSettings} from './atlas/view';
 import {createSealShell} from './vulvaMesh';
 import {foldStyles,formColors,vulvaHalves} from './vulvaForm';
-import {createGarmentPrint} from './garmentPrint';
+import {createGarmentPrint,halfX,printH,printW} from './garmentPrint';
+import {createGpuTissueMaterial} from './vulvaGpuFinish';
+import type {TissueCover} from './vulvaStageFinish';
 
-it('without fragment clipping hides the entire attachment on even partial overlap, and restores a cleared print',()=>{
-  const port=createPortDrawing(new Group(),'clear-only',false),mesh=port.group.getObjectByName('pelvic:seal') as Mesh;
+it('keeps the WebGPU shell submitted on partial overlap, uploads the current local print and hides it under full coverage',()=>{
+  let cover:TissueCover|undefined;
+  const port=createPortDrawing(new Group(),'local-cover',(roughnessMap,field)=>{
+    cover=field;return createGpuTissueMaterial(roughnessMap,field);
+  }),mesh=port.group.getObjectByName('pelvic:seal') as Mesh;
   const f={world:new Matrix4(),inverse:new Matrix4(),radiusM:.024,lengthM:.092,scale:1};
   const ink=createGarmentPrint(),draw=()=>port.draw(f,true,false,undefined,'off',ink.value);
   try{
     draw();expect(mesh.visible).toBe(true);
-    ink.triangle(new Vector3(0,0,0),new Vector3(.016,.009,.015),new Vector3(.014,-.009,.012),f.radiusM);ink.commit();
-    expect(ink.value.covered).toBeGreaterThan(0);draw();expect(mesh.visible).toBe(false);
-    ink.reset();ink.commit();draw();expect(mesh.visible).toBe(true);
+    expect(mesh.material).toMatchObject({isNodeMaterial:true,maskNode:expect.anything(),depthTest:true,depthWrite:true});
+    const rect=(x0:number,x1:number)=>{
+      const a=new Vector3(x0,-.10,.012),b=new Vector3(x1,-.10,.012),c=new Vector3(x1,.10,.012),d=new Vector3(x0,.10,.012);
+      ink.reset();ink.triangle(a,b,c,f.radiusM);ink.triangle(a,c,d,f.radiusM);ink.commit();draw();
+    };
+    const inkAt=(x:number)=>cover!.field.value.image.data![Math.floor(printH/2)*printW+Math.floor((.5+x/(2*halfX*f.radiusM))*printW)];
+    rect(-.08,.001);expect(mesh.visible).toBe(true);expect([inkAt(-.018),inkAt(.018)]).toEqual([255,0]);
+    rect(.001,.08);expect(mesh.visible).toBe(true);expect([inkAt(-.018),inkAt(.018)]).toEqual([0,255]);
+    rect(-.08,.08);expect(ink.value.covered).toBe(printW*printH);expect(mesh.visible).toBe(false);
+    ink.reset();ink.commit();draw();expect(mesh.visible).toBe(true);expect(cover!.scale.value).toBe(0);
   }finally{port.dispose();}
 });
 
@@ -47,7 +59,7 @@ it('places two tapered wet arcs, a shaded root and matte pads on the drawn attac
   }finally{port.dispose();}
 });
 
-it('matches the observed affine cut at every vertex, retaining UV, pigment and roughness across cuts and stationary draws',()=>{
+it('matches the observed cut and leaves the attachment margin stage-only, retaining UV and pigment',()=>{
   const id='finish',port=createPortDrawing(new Group(),id),mesh=port.group.getObjectByName('pelvic:seal') as Mesh,
     atlas=createSealShell(),g=mesh.geometry,at=(name:string)=>g.getAttribute(name) as BufferAttribute,
     tex=(mesh.material as MeshStandardMaterial).roughnessMap as DataTexture,bytes=tex.image.data!.slice();
@@ -63,9 +75,16 @@ it('matches the observed affine cut at every vertex, retaining UV, pigment and r
           const sample={tip:c.outletLocal.toArray(),tail:c.shaftLocal[0].toArray(),shaft:c.shaftLocal.map(v=>v.toArray()),outletInside:c.outletInside,
             atCervix:c.atCervix,aligned:true,angleDeg:0,depth:c.depthM,radiusM:frame.radiusM,lengthM:frame.lengthM};
           atlas.fitCut(observedCut(sample),1,style,rim);
-          const stagePos=at('position'),atlasPos=atlas.geom.getAttribute('position');let diff=0;
-          for(let i=0;i<stagePos.array.length;i++)diff=Math.max(diff,Math.abs(stagePos.array[i]-atlasPos.array[i]*frame.radiusM));
-          expect(diff).toBeLessThan(1e-8);expect(Buffer.from(at('color').array.buffer).equals(Buffer.from(atlas.geom.getAttribute('color').array.buffer))).toBe(true);
+          const stagePos=at('position'),atlasPos=atlas.geom.getAttribute('position');let coreDiff=0,marginDiff=0;
+          const columns=formColors.length,rows=vulvaHalves[0].rows;
+          for(let i=0;i<stagePos.array.length;i++){
+            const v=Math.floor(i/3),station=rows[Math.floor(v/columns)%rows.length].sites[0].station;
+            const diff=Math.abs(stagePos.array[i]-atlasPos.array[i]*frame.radiusM);
+            if(v%columns<=14&&station>=-1.56&&station<=2.68)coreDiff=Math.max(coreDiff,diff);
+            else marginDiff=Math.max(marginDiff,diff);
+          }
+          expect(coreDiff).toBeLessThan(1e-8);expect(marginDiff).toBeGreaterThan(.001);
+          expect(Buffer.from(at('color').array.buffer).equals(Buffer.from(atlas.geom.getAttribute('color').array.buffer))).toBe(true);
           if(lastColor!==-1)expect(at('color').version).toBe(lastColor);lastColor=at('color').version;
           const pv=stagePos.version,nv=at('normal').version;for(let n=0;n<3;n++)port.draw(frame,true,false,c,rim);
           expect(stagePos.version).toBe(pv);expect(at('normal').version).toBe(nv);expect(at('color').version).toBe(lastColor);

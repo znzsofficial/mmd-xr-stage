@@ -3,6 +3,7 @@ import type { MmdPhysicsBackend, MmdPhysicsStepContext } from '@yohawing/three-m
 import type { DirectionalLight } from 'three';
 import type { SampleMilkOutlet } from '../bodyState/lactation/outlets';
 import type { GarmentPose } from '../pelvic/garment';
+import type { TissueMaterialFactory } from '../pelvic/vulvaStageFinish';
 import type { EggSurfaceBackend } from '../play/remote/eggSurface';
 import type { fitPoseSkirt } from './poseSkirtClearance';
 import type { PlacementWork } from '../diagnostics/placementWork';
@@ -71,6 +72,7 @@ export interface RoomActorBackend {
   readonly styles?: RoomActorStyles;
   prepareMilkOutlets?(model:ThreeMmdModel,stale:()=>boolean,bytes?:Uint8Array):Promise<SampleMilkOutlet>;
   getGarmentPose:(runtimeId:string)=>GarmentPose|null;
+  createPelvicTissueMaterial?:TissueMaterialFactory;
   getEggSurface?:(runtimeId:string)=>EggSurfaceBackend|undefined;
   attach(model: ThreeMmdModel,source:{file:File;resolver:TextureResolver;companionFiles:readonly File[];pmxBytes?:Uint8Array},timing?:ModelLoadTiming): RoomActorBinding;
   setLight(light: DirectionalLight | null): void;
