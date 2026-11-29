@@ -1,6 +1,7 @@
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, NormalRGPacking } from 'three';
 import { cameraViewMatrix, float, mix, normalMap, normalView, positionViewDirection, smoothstep, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { unzlibSync } from 'three/addons/libs/fflate.module.js';
+import { toonBand } from './toonBand.js';
 
 // This fixture accepts the paired RG-normal / R+A-parameter convention only
 // for cloth selected in the Endfield grade. Decode data, not display pixels:
@@ -97,7 +98,7 @@ function hardwareReflection(N, L, V, nv, rough, paint) {
   const ray = N.mul(nv.mul(2)).sub(V);
   const miss = ray.dot(L).oneMinus().max(0).add(ray.dot(side).pow2().mul(3));
   const width = rough.pow2().mul(.44).add(.07);
-  const strip = smoothstep(width.mul(.12), width, miss).oneMinus();
+  const strip = toonBand(width.mul(.12), width, miss).oneMinus();
   const bloom = smoothstep(0, width.add(.5), miss).oneMinus();
   const conductor = paint.mul(.79).add(.16);
   return conductor.mul(strip.mul(rough.mul(-.64).add(1.18)).add(bloom.mul(.24)));
@@ -110,7 +111,7 @@ function satinReflection(N, H, nh, rough, paint) {
   const fold = normalView.cross(N);
   const along = H.dot(fold).pow2().div(fold.dot(fold).add(.04));
   const miss = nh.pow2().oneMinus().sub(along.mul(.64)).max(0);
-  const roll = smoothstep(0, rough.mul(.35).add(.12), miss).oneMinus();
+  const roll = toonBand(0, rough.mul(.35).add(.12), miss).oneMinus();
   const fiber = mix(vec3(.62), paint.sqrt(), .62);
   return fiber.mul(roll).mul(rough.oneMinus().pow2().mul(.44).add(.045));
 }
@@ -139,7 +140,7 @@ export function endfieldGarment(paint, base, role, incident, dataMap) {
   let rgb;
   if (role === 'leather') {
     const body = ink.mul(direct.mul(.55).add(.34));
-    const broad = smoothstep(.64, .98, nh).pow2(), crest = smoothstep(.92, .998, nh);
+    const broad = smoothstep(.64, .98, nh).pow2(), crest = toonBand(.92, .998, nh);
     rgb = body.add(reflectionLight.mul(broad.mul(.082).add(crest.mul(.066))));
   } else {
     if (!sample && role === 'cloth') {
@@ -156,7 +157,7 @@ export function endfieldGarment(paint, base, role, incident, dataMap) {
         // outside its satin reflection. The wider second band opens the
         // light-facing slope; the trough retains the shadow pigment.
         const pleat = mix(normalView.dot(L), nl, .80);
-        const lit = smoothstep(-.24, .44, pleat), slope = smoothstep(.18, .84, pleat);
+        const lit = toonBand(-.24, .44, pleat), slope = toonBand(.18, .84, pleat);
         const diffuse = vec3(.34, .36, .40).add(key.mul(vec3(.82, .80, .77).mul(lit).add(slope.mul(.47))));
         const silk = ink.mul(diffuse).add(reflectionLight.mul(satinReflection(N, H, nh, sample.a.pow(1 / 2.2).max(.12), paint)));
         rgb = mix(silk, metal, sample.b); // continuous source P.R, before highlight roll-off

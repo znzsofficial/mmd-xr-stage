@@ -33,6 +33,12 @@
 | 正式会话导出 | [WebGL 记录器](../src/mmdVrShowcase/diagnostics/MmdVrDiagnostics.tsx)记录可见回调间隔、模型更新 CPU 墙钟、绘制调用／三角形；另有 Bullet 步进、放置和回场等分项。 | [WebGPU 记录器](../scripts/webgpu-actor/floorPerformance.js)记录可见回调间隔、模型 CPU、绘制计数，并按可见演员附画风和布料模式（可为 `mixed`）。两端用[同一导出格式](../src/mmdVrShowcase/diagnostics/performanceReport.ts)；`slowIntervals` 是超过实得刷新周期 1.5 倍的可见回调数，不是合成器丢帧数。 |
 | **GPU 分段计时** | 正式 XR 报告未导出 GPU pass 时间。开发用[海站 WebGL 探针](../scripts/verify-harbour-light.cjs)可用 `EXT_disjoint_timer_query_webgl2` 测指定绘制。 | 在 WebGPU 入口加 `gpuTiming=1`；设备支持 `timestamp-query` 时，[正式记录器](../scripts/webgpu-actor/floorGpuTiming.js)稀疏抽取一帧，分列原生布料 compute、Three compute、双眼主场景和最终双眼转色。不含其他离屏绘制和合成器，不是整帧 GPU 时间。无该项读数留 `null`，不可用／漏采按状态记录，关闭此选项不分配查询资源。[独立布料实验](./performance/gpu-cloth-lab.md#真实-vmd-同段对照)另按物理步分账。 |
 
+### WebGPU XR 材质抗锯齿
+
+在准备页 **观看画质 → 画质细调 → 抗锯齿 → 开**，再进 VR。流畅与平衡的自动档不开 MSAA。实得多重采样时，[角色材质](../scripts/webgpu-actor/materialAdapter.js)只为原贴图的镂空绘制使用 Alpha-to-Coverage；淡出、半透明、SubTexture 及更换底图走各自原有路径。两种仿画风的[明暗交界](../scripts/webgpu-actor/toonBand.js)在不足一像素时按实际像素宽度展开，保留较宽的原过渡。没有新全屏后处理。
+
+桌面硬件 WebGPU、实得 4×、每眼投影纹理 480×480。保持同姿、同灯光与眼图尺寸，缓慢转动七个角度，读最终双眼像素。生成夹具的镂空区逐像素帧间亮暗跳变指标下降 **17%／18%**，半透明和不透明几何对照的定帧像素一致。原衣实模两种画风均完成双眼绘制；该实模的贴图槽是实色或透明混合，变化集中在少量着色边缘。未测 Quest 帧时及实戴观感。原图：`local-review/screenshots/material-aa/`。
+
 ### 静态布景 Render Bundles 和双眼单遍绘制
 
 **静态 Render Bundles 已试验，未在正式舞台启用。** Three r187 的 WebGPU XR 已在每帧分别为两眼录制临时命令；这和 `BundleGroup` 跨帧复用静态命令不同。以[海站出口吊牌](../src/mmdVrShowcase/scenery/terminus/PlatformWayfinding.tsx)的 5 个不透明网格做命令层对照：普通组每眼各录 5 个 draw，各用自己的深度层，成功提交。换成 `BundleGroup` 后，两个眼层仍各录 5 个，而显式 bundle 里是 0 个 draw。r187 [执行显式 bundle](https://github.com/mrdoob/three.js/blob/r187/src/renderers/webgpu/WebGPUBackend.js#L1414-L1445) 时分层目标的 `currentPass` 仍是 `null`，在左右眼开始前抛错。这个试验用了真实的 Three 列表及编码路径、记录器代替原生 GPU；它验证兼容性，不是毫秒数或头显结果。升级 Three 后再用同一吊牌测双眼像素、转身剔除与跨帧录制次数。本机复现：`node local-review/verification/render-bundles-r187/probe.mjs`。

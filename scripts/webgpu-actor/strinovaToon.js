@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { float, mix, normalView, objectWorldMatrix, positionWorld, smoothstep, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { actorKeyLight } from './hybridToon.js';
 import { mmdStylePigment } from './mmdStylePigment.js';
+import { toonBand } from './toonBand.js';
 
 // The eyes locate the portrait in the bind pose. Carry that frame with the
 // evaluated head, independently of VMD gaze, local bone axes and actor scale.
@@ -35,7 +36,7 @@ function faceLight(mesh, light) {
   const bearing = vec2(x.dot(light),z.dot(light));
   const horizontal = bearing.length(), direction = bearing.div(horizontal.max(.0001));
   const front = cheek.mul(cheek).oneMinus().sqrt();
-  const lit = smoothstep(-.10,.12,cheek.mul(direction.x).add(front.mul(direction.y)).sub(.12));
+  const lit = toonBand(-.10,.12,cheek.mul(direction.x).add(front.mul(direction.y)).sub(.12));
   return mix(.77,lit,smoothstep(.05,.32,horizontal));
 }
 
@@ -43,18 +44,18 @@ export function strinovaColor(mmd, material, role, mesh, strandMask) {
   const { paint,resolve } = mmdStylePigment(material), key = actorKeyLight(material);
   const nl = normalView.dot(key.view);
   if (role === 'face' || role === 'skin') {
-    const lit = role === 'face' ? faceLight(mesh,key.world) : smoothstep(-.16,.16,nl);
+    const lit = role === 'face' ? faceLight(mesh,key.world) : toonBand(-.16,.16,nl);
     // Modest contrast on the entire face leaves painted-in liner and blush
     // intact. Independent eyes/lashes never enter the list of styled draws.
     const tone = mix(vec3(.80,.63,.63),vec3(1.16,1.13,1.08),lit.mul(key.band));
     return resolve(mix(paint.pow(.91).mul(tone),mmd,.14).clamp(),mmd);
   }
   if (role === 'hair') {
-    const lightSide = smoothstep(-.08,.16,nl), lit = lightSide.mul(key.band);
+    const lightSide = toonBand(-.08,.16,nl), lit = lightSide.mul(key.band);
     let hair = paint.pow(.93).mul(mix(vec3(.66,.57,.65),vec3(1.15,1.09,1.06),lit));
     hair = mix(hair,mmd,.23);
     if (strandMask) {
-      const mark = texture(strandMask).sample(uv()).r;
+      const mark = texture(strandMask).sample(uv()).r; // trilinear mask, including subpixel streaks
       const amount = mark.mul(lightSide.mul(.58).add(.32)).mul(key.band)
         .mul(material.userData.stageMaterial?.originalDiffuseWeight ?? 1);
       // Move partway towards the lighter *pigment* only within the UV mark;
@@ -66,7 +67,7 @@ export function strinovaColor(mmd, material, role, mesh, strandMask) {
   }
   // Two cool painted folds and a flatter light-facing panel. Unlike the
   // Endfield textile there is no roughness/gloss reflection lobe on the cloth.
-  const mid = smoothstep(-.27,-.06,nl).mul(key.band), top = smoothstep(.34,.51,nl).mul(key.band);
+  const mid = toonBand(-.27,-.06,nl).mul(key.band), top = toonBand(.34,.51,nl).mul(key.band);
   const shadow = role === 'leather' ? vec3(.35,.33,.43) : vec3(.46,.49,.63);
   const tone = mix(mix(shadow,vec3(.79,.79,.87),mid),vec3(1.13,1.11,1.10),top);
   // Retain the authored sphere/reflection on identified fittings.

@@ -63,6 +63,17 @@ function editableStageColor(mesh, material, balanced, ambientIntensity) {
   return original;
 }
 
+function syncCutoutCoverage(material) {
+  // The loader's declared cutout can temporarily enter the blend path through
+  // a PMX morph or a wardrobe edit. A replacement map has no cutout evidence.
+  const enabled = material.alphaTest > 0 && !material.transparent && material.opacity === 1 &&
+    material.depthWrite && material.colorWrite && material.userData.stageMaterial.originalDiffuseWeight.value === 1;
+  if (material.alphaToCoverage !== enabled) {
+    material.alphaToCoverage = enabled;
+    material.needsUpdate = true;
+  }
+}
+
 /**
  * One facade per fixture renderer. Use geometryAwareAlpha: true on the loader
  * (its WebGL outlines normally enable this scan). Load with loadOptions, then
@@ -82,6 +93,8 @@ function editableStageColor(mesh, material, balanced, ambientIntensity) {
 export async function createActorMaterialAdapter(renderer, light, { balancedModelColor = false, ambientIntensity = 0.55, hybridSlots, endfield = false, stageEdits = false, reuseStylePasses = false } = {}) {
   const defaultSlots = parseHybridSlots(hybridSlots, endfield);
   const actors = new Map();
+  const cutoutDraws = new Map();
+  const multisampledStage = stageEdits && renderer.samples > 1;
   const stylePasses = reuseStylePasses ? createActorStylePasses(renderer) : null;
   function shadowFailure(a,error) {
     // A bad optional caster must never take down the device session's actor.
@@ -190,7 +203,7 @@ export async function createActorMaterialAdapter(renderer, light, { balancedMode
       // in the color pass. This adapter has no dedicated XR shadow pass.
       if (attached && renderer.xr.enabled && !(options?.selfShadowEnabled ?? options?.selfShadow)) disposeMmdTslShadowCaster(model.mesh);
       if (attached && (stageEdits || balancedModelColor || slots.size)) {
-        const base=new Map(),input=new Map();
+        const base=new Map(),input=new Map(),cutouts=[];
         for (const [index, material] of [model.mesh.material].flat().entries()) {
           // Only fork toon surfaces have these uniforms. Appended edges use a
           // different material; opacityNode, alpha test and depth stay loader-owned.
@@ -198,6 +211,8 @@ export async function createActorMaterialAdapter(renderer, light, { balancedMode
           let original = material.colorNode;
           if (stageEdits) original = editableStageColor(model.mesh, material, balancedModelColor, ambientIntensity);
           else if (balancedModelColor) material.colorNode = balancedToonColor(original, .76 + .34 * Math.min(3, Math.max(0, ambientIntensity)));
+          if (multisampledStage && material.userData.mmdMaterial?.transparencyMode === 'alphaTest' &&
+              material.userData.stageMaterial.diffuse && !material.userData.mmdTslHasSubTexture) cutouts.push(material);
           if (!canStyle && slots.has(index)) {
             const pigment=mmdStylePigment(material), mmd=material.colorNode;
             material.colorNode=pigment.resolve(hybridToonColor(mmd,actorKeyLight(material),slots.get(index),pigment.paint),mmd);
@@ -209,6 +224,7 @@ export async function createActorMaterialAdapter(renderer, light, { balancedMode
             input.set(material,endfield?material.colorNode:original);
           }
         }
+        if(cutouts.length)cutoutDraws.set(model,cutouts);
         if(canStyle)actors.set(model,{base,input,count,slots,bake,thinSkin,evidence,geometry,cast:true,endfieldReady:styleReady&&!evidence,styles:new Map(),mode:'mmd'});
         if(endfield && prepareStyle(model,detailMaps))setStyle(model,'endfield');
       }
@@ -232,15 +248,18 @@ export async function createActorMaterialAdapter(renderer, light, { balancedMode
     prepare(scene,afterMaterialSync) {
       const ready=pipeline.prepareRender(scene);
       afterMaterialSync?.();
+      for (const draws of cutoutDraws.values()) for (const material of draws) syncCutoutCoverage(material);
       if (ready) for (const a of actors.values()) if(a.mode==='endfield'&&a.cast&&a.shadow){
         try {a.shadow.prepare();} catch(e){shadowFailure(a,e);}
       }
       return ready;
     },
     detach(model) {
+      cutoutDraws.delete(model);
       retire(model);return pipeline.detach(model);
     },
     dispose() {
+      cutoutDraws.clear();
       for(const model of actors.keys())retire(model);stylePasses?.dispose();pipeline.dispose();
     },
   };

@@ -6,6 +6,7 @@ import { endfieldGarment } from './endfieldCloth.js';
 import { mappedFace } from './endfieldFace.js';
 import { skinBandDelta, surfaceRadii } from './skinDiffusion.js';
 import { skinTransmission } from './skinTransmission.js';
+import { toonBand } from './toonBand.js';
 
 function skinLandmarks(mesh) {
   const find = (...names) => mesh.skeleton?.bones.find(b => [b.name, b.userData.mmdEnglishBoneName].some(n => n && names.includes(n.toLowerCase())));
@@ -32,10 +33,10 @@ function cheekLighting({head,left,right,eyeSpan}, L, geometric, paint, base, key
 }
 
 function skinBase(paint,base,diffuse,key,diffusion,eyeSpan) {
-  let band=smoothstep(-.23,.23,diffuse);
+  let band=toonBand(-.23,.23,diffuse);
   if (diffusion !== 0) {
-    const delta=skinBandDelta(band,diffuse,.23,surfaceRadii(diffuse,eyeSpan));
-    band=band.add(delta.mul(float(diffusion).clamp()));
+    const delta=skinBandDelta(smoothstep(-.23,.23,diffuse),diffuse,.23,surfaceRadii(diffuse,eyeSpan));
+    band=band.add(delta.mul(float(diffusion).clamp())).clamp();
   }
   const ink=paint.pow(.77).mul(mix(vec3(.78,.64,.67),vec3(1.29,1.22,1.19),band.mul(key)));
   return mix(ink,base,.09).clamp();
@@ -62,7 +63,7 @@ export function endfieldColor(base, mmd, material, role, mesh, maps, index) {
     const form = smoothstep(-.34,.53,nl).mul(key);
     const half = L.add(positionViewDirection), nh = normalView.dot(half.div(half.length().max(.0001)));
     const strand = smoothstep(.10,.43,paint.dot(vec3(.28,.58,.14)));
-    const glint = smoothstep(.69,.95,nh).mul(strand).mul(form);
+    const glint = toonBand(.69,.95,nh).mul(strand).mul(form);
     const body = paint.pow(.83).mul(mix(vec3(.64,.53,.58), vec3(1.42,1.31,1.16), form));
     return resolve(mix(body,base,.12).add(paint.mul(vec3(.42,.36,.26)).mul(glint)).clamp(),mmd);
   }

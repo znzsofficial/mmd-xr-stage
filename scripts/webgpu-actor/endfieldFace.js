@@ -2,6 +2,7 @@ import { DataTexture, LinearFilter, LinearMipmapLinearFilter } from 'three';
 import { float, mix, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
 import { mapDirectory, matchingPack, rgba8 } from './endfieldCloth.js';
 import { skinBandDelta, surfaceRadii } from './skinDiffusion.js';
+import { toonBand } from './toonBand.js';
 
 const only = a => a.length === 1 ? a[0] : null;
 async function pixels(file) {
@@ -67,7 +68,8 @@ export function mappedFace(paint,base,fieldSet,side,front,nl,key,diffusion=1,eye
   // At exactly front/back the mirror switches UV islands. Ease into the
   // symmetric axial light there instead of snapping a temple to the other side.
   const sideWeight=smoothstep(0,.18,side.abs().div(len));
-  const sdf=smoothstep(threshold.sub(.13),threshold.add(.13),dist);
+  const faceDistance=dist.sub(threshold);
+  const sdf=toonBand(-.13,.13,faceDistance);
   const face=mix(smoothstep(-.1,.1,azimuth),sdf,sideWeight);
   // Near-polar lights have an undefined horizontal bearing. Neck/atlas
   // islands selected by the refine G channel use the posed surface normal.
@@ -78,9 +80,9 @@ export function mappedFace(paint,base,fieldSet,side,front,nl,key,diffusion=1,eye
   if (diffusion !== 0) {
     // The SDF encodes azimuth / π, not a metric texture distance. Filter in
     // that authored coordinate: pose and placement scale don't stretch it.
-    const sdfDelta=skinBandDelta(sdf,dist.sub(threshold),.13,vec3(.32,.18,.09));
+    const sdfDelta=skinBandDelta(smoothstep(-.13,.13,faceDistance),faceDistance,.13,vec3(.32,.18,.09));
     const normalDelta=skinBandDelta(geometric,nl.sub(.10),.45,surfaceRadii(nl,eyeSpan));
-    bands=bands.add(mix(normalDelta,sdfDelta.mul(sideWeight),faceWeight).mul(float(diffusion).clamp()));
+    bands=bands.add(mix(normalDelta,sdfDelta.mul(sideWeight),faceWeight).mul(float(diffusion).clamp())).clamp();
   }
   // Use the middle wavelength to address the author's ramp once. The
   // geometric/SDF banks carry the spectral spread; neither blurs the pigment.
