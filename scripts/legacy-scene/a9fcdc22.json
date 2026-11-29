@@ -1,0 +1,17 @@
+{
+  "revision": "e25960575e1f3d9d0dda19a9fa9eee62e37f0515",
+  "dist": {
+    "files": 523,
+    "sha256": "6ad9075df03e5b1b4daa2d11ee4a789c02290390baa51d1ff6f5bc64cd2540ab"
+  },
+  "assets": {
+    "assets/PlanetPhysics-CVA7Gawk.js": "89df29d77bb4b368ca2f4ded31249b3f62062523b0f3b0531053bf1871c5415b",
+    "assets/emulate-BSnw0Nn3.js": "f6515a0d6162a9842befeaa958063e0030c8073e1c39c79a1be95caede648114",
+    "assets/index-BklK_qp0.js": "d630fe767e1bb13a8980c99f8c4d3877835af5b27166c1145a0b2d6e371eef9e",
+    "assets/mmd_anim_wasm_bg-JLfK7uSX.wasm": "143cdb90c49148db3936292eed2b2bec0d02d413eb55aec31fef9073043c6347",
+    "assets/rapier-Cb9E2hAs.js": "6db8b4c9a4df1d01b67566f44997be23332d9abac836f22b95d4dbd5f3f114e7",
+    "assets/stage-host-Bil7xHa1.js": "baf5ae1a50d65d66072c14dabb65a637b060b3439cb613b12f12e23b469b94c0",
+    "labs/cloth/assets/index-BciuV8Ak.js": "d19cb020e5edb1d24a305560fbf6395b059f8553dc199dfa777c6722e96c0c5a",
+    "labs/cloth/assets/mmd_anim_wasm_bg-JLfK7uSX.wasm": "143cdb90c49148db3936292eed2b2bec0d02d413eb55aec31fef9073043c6347"
+  }
+}
