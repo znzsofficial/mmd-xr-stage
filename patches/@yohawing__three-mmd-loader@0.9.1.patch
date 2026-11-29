@@ -2650,11 +2650,11 @@ index 040ca2b..bdb2bde 100644
      };
 diff --git a/dist/webgpu/subtexture-shadow.d.ts b/dist/webgpu/subtexture-shadow.d.ts
 new file mode 100644
-index 0000000..700d229
+index 0000000..867a1ab
 --- /dev/null
 +++ b/dist/webgpu/subtexture-shadow.d.ts
 @@ -0,0 +1,4 @@
-+import * as THREE from "three/webgpu";
++import type * as THREE from "three/webgpu";
 +export declare function readMmdTslSubTextureShadowMask(material: THREE.Material): THREE.Node<"bool"> | null;
 +/** Use the surface's binary mask in both Three's depth pass and the R32F reference pass. */
 +export declare function enableMmdTslSubTextureShadows(mesh: THREE.Mesh): void;
