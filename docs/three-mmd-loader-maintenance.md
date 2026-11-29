@@ -6,7 +6,7 @@
 
 | 截至 2026-11-29 | 使用的版本 | 去哪里核对 |
 |---|---|---|
-| 本项目检出 | loader 0.9.1 + fork `7f9afb7`，Three r187 | [发布记录](./release-history.md) · [源码锁定清单](../loader-source.json)：355 个 loader `dist/` 文件 |
+| 正式站与当前检出 | 舞台 [`1e82e9d`](https://56d6dd0b.mmd-xr-stage.pages.dev)，loader 0.9.1 + fork `7f9afb7`，Three r187 | [发布记录](./release-history.md) · [源码锁定清单](../loader-source.json)：355 个 loader `dist/` 文件 |
 | 我们的 fork | [`main@7f9afb7`](https://github.com/znzsofficial/three-mmd-loader/commit/7f9afb7) | 添加按模型共享骨缓冲、PMX／PMD 原稿兼容、稳定阴影与 Worker 失败恢复。使用 npm 和 `package-lock.json` |
 | 官方 | [`v0.9.1@6d53bd1`](https://github.com/yohawing/three-mmd-loader/releases/tag/v0.9.1)，mmd-anim 0.5.7 | 开发依赖锁定 Three r184；舞台继续使用 r187 |
 
@@ -27,6 +27,17 @@
 | 帧时与诊断 | fork 提供可选的调试快照开关、矩阵传播合并及分段计时；舞台按需采样，不写入私有文件名。见[物理切换](./performance/physics-toggle.md)与[运行时测量](./performance/xr-runtime-performance.md)。 |
 | 玩家功能 | 背包、GLB/glTF 物件、衣柜、持物、GPU 裙摆与跨后端续场由舞台实现。它们不随官方 loader 单独发版。 |
 
+## 角色从加载到绘制
+
+1. **文件与解析。** 准备页和运行时共用舞台的 [`assetPaths.ts`](../src/mmdImport/assetPaths.ts)：已有贴图绑定优先，其次查字面文件名，必要时在同一包内查解码别名。loader 的 [`texture-source.ts`](https://github.com/znzsofficial/three-mmd-loader/blob/7f9afb7/src/three/texture-source.ts) 负责自定义 resolver、`textureMap` 和 URL 资源；相对路径按段转义。PMD 的原始 IK 字段保留，`×4` 只在构建运行链时应用。顶点禁边转为 `mmdEdgeScale` 供绘制消费。
+2. **求值与热切。** [舞台运行时](../src/mmdVrShowcase/mmdRuntime/mmdRuntime.ts)拥有当前演员、动作轨和 Bullet 世界；开关物理可原地交换求值器。JS 的 PMX 位移赋予按绑定姿势取增量，和随包 WASM 对齐。VMD 时刻与物理子步分开，暂停仍能拨衣；手部碰撞和触觉来自同一步同步 Bullet。loader 的 Worker 可独立使用；取消和超时会拒收迟到的姿势，切回同步从原绑定状态建立求值，不回滚已经执行的物理。[回退对照](./performance/bullet-step-profile.md#bullet-worker-与舞台交互)
+3. **材质与变形。** [`loaded-model.ts`](https://github.com/znzsofficial/three-mmd-loader/blob/7f9afb7/src/three/loaded-model.ts)应用已展开的形态权重。WebGL 更新绘制用的绝对 UV；WebGPU 默认由稀疏计算更新位置／UV。SubTexture 表面和阴影共读求值后的 `uv1.xy`，透明度参与覆盖判定；描边使用自己的宽度和 alpha。顶点顺序为形态、骨架空间 SDEF、材质／布料位移。XR 的通用演员投影走普通阴影图；独立 loader 的 TSL 专用自阴影由 `pipeline.render` 调用，绘制后恢复渲染状态。仿终末地的局部脸影由舞台另管。[像素与深度对照](./performance/model-feature-coverage.md#subtexture-与动态描边)
+4. **提交与释放。** [WebGPU 演员后端](../scripts/webgpu-actor/stageActorBackend.js)为本房间的各个活实例准备材质，按帧供双眼绘制。舞台仅在原生 Three r187 对合适的骨架启用 `shareBoneMatrices`：表面与描边在渲染上下文中共享一个 uniform 缓冲，按活网格区分数据；大骨架沿用 Three 的骨纹理，要求上一帧骨数据的绘制沿用既有路径。挂接中途失败与退场走同一资源释放顺序。[挂接异常回归](../src/mmdVrShowcase/stage/stageActorBackend.test.ts) · [海站写入对照](./performance/quest-harbour-2026-11-28.md#表面与描边共享骨矩阵缓冲)
+
+### 验证口径
+
+loader 在自己的检出用 `npm run lint`、`npm run build`、`npm test` 与 `npm run test:shading` 验证；[本版 Node 22／24 CI](https://github.com/znzsofficial/three-mmd-loader/actions/runs/46252962348)覆盖 loader 开发依赖 Three r184。舞台用 Three r187，发布验收另外走真实背包放置、模拟 XR 最终双眼和退场。WebGPU 的 **21 → 1** 是海站同一原衣的骨矩阵写入数，已核对双眼画面与退场资源释放；同档帧时与 Quest 实戴待测。上游投稿各项的独立用例见[借鉴清单](./three-mmd-loader-upstream.md#takahirox-对照与兼容收口)。
+
 ## 怎么保持同步
 
 1. `pnpm loader:upstream` 比对 npm 稳定版、tag、tarball 完整性和 `fork/main`。在 **loader 仓库**从 fork 主线合入新 tag，用 npm、锁定的原生制品和回归测试核对扩展；已有官方等价实现的改用官方代码。
@@ -34,4 +45,4 @@
 3. 从已提交且干净的 fork 检出运行 `pnpm loader:export <fork目录>`，再 `pnpm install`、`pnpm loader:verify`。将生成补丁、`loader-source.json`、锁文件和对应资产一起提交；不手改补丁。
 4. 复验受影响路径、全套测试、构建与正常入口的画面，再按[发布流程](./deployment.md)部署同一份制品。每版的实模和制品证据记入[发布记录](./release-history.md)。
 
-[上游 PR 与分支](./three-mmd-loader-upstream.md) · [历史排障、旧基准及发布记录](./three-mmd-loader-history.md)
+[借鉴清单、上游 PR 与分支](./three-mmd-loader-upstream.md#webgpu-改动投稿建议) · [历史排障、旧基准及发布记录](./three-mmd-loader-history.md)

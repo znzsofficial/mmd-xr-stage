@@ -1,6 +1,6 @@
 # three-mmd-loader：上游贡献与分支
 
-[舞台使用的版本](./three-mmd-loader-maintenance.md) · [历史排障](./three-mmd-loader-history.md)
+[takahirox 借鉴清单与投稿顺序](#webgpu-改动投稿建议) · [实现分工](./three-mmd-loader-maintenance.md#角色从加载到绘制) · [历史排障](./three-mmd-loader-history.md)
 
 **2026-11-29 核对：**[loader 0.9.1](https://github.com/yohawing/three-mmd-loader/releases/tag/v0.9.1) 同时包含 [#48](https://github.com/yohawing/three-mmd-loader/pull/48)、[#51](https://github.com/yohawing/three-mmd-loader/pull/51) 和随 mmd-anim 0.5.7 发布的 [#73](https://github.com/yohawing/mmd-anim/pull/73)。舞台 fork 合入正式 tag，直接使用上游的材质求值、共享骨架同步和 Bullet 制品。[舞台依赖与保留扩展](./three-mmd-loader-maintenance.md)
 
@@ -33,30 +33,44 @@
 
 ## WebGPU 改动投稿建议
 
-2026-11-29 核对：官方 `main` 和 `develop` 都在 `6d53bd1`，npm 仍是 `0.9.1`。官方容量校验仍在挂接时按 uniform 容量拒绝大骨架；TSL 路径还没有 SDEF。两项在舞台已上线，投稿不是发布前提。
+**首批建议：大骨架容量校验单独提；借鉴项先提描边、PMD 兼容和相对贴图 URL。** PMX 位移赋予和 Worker 回包也可各自送审。SDEF、SubTexture 的公开实绘回归应随各自的源码提交。下表已实现项都在[舞台 `1e82e9d`](https://56d6dd0b.mmd-xr-stage.pages.dev)锁定的 fork `7f9afb7`，尚未向上游开 PR。
 
-- **优先提出大骨架容量校验。** [fork `1db47b2`](https://github.com/znzsofficial/three-mmd-loader/commit/1db47b2) 放行能装入 Three r187 骨骼纹理的模型，保留旧版上限校验与原骨编号。改动小，普通 WebGPU 查看器同样受益。下轮若投稿，从最新官方目标分支带上容量边界用例，再用公开生成的 PMX 让实际可见顶点引用超出 uniform 上限的骨，核对普通、大骨架和超设备容量三种情况。[舞台实模证据](./performance/model-feature-coverage.md#webgpu-xr-大骨架纹理)
-- **SDEF 值得另提，先补独立的公开绘制回归。** [fork `b007b6a`](https://github.com/znzsofficial/three-mmd-loader/commit/b007b6a) 让 TSL 本体、描边和阴影共享骨架空间变形，[`544610d`](https://github.com/znzsofficial/three-mmd-loader/commit/544610d) 修正 r184 的密集形态顺序，两次改动一起带上。复用生成的混合 SDEF／BDEF 夹具，核对 r184／r187 的形态顺序、摆放比例、法线、描边和投影；r187 另验骨骼纹理。当前普通投影已有实绘，loader 专用自阴影应在公开夹具复验后再写入 PR 结论。可注明 [takahirox 的接入参考](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/docs/sdef.md)。[舞台实绘与约束](./performance/model-feature-coverage.md#webgpu-xr-的-sdef)
-- **材质和描边可各自提交。** SubTexture 用生成 RGBA 夹具覆盖 UV 形态、透明投影与普通球图对照；描边覆盖初始零 alpha、归零和 `0 / 0.5 / 1` 顶点倍率。不要提交本机原衣或把两项绑到舞台画风上。[材质实绘](./performance/model-feature-coverage.md#subtexture-与动态描边)
-- **Worker 迟到回包适合独立修复。** 测试只需公开生成的模型和两种传输回放；物理回退与交互协议另议。[取消及超时对照](./performance/bullet-step-profile.md#bullet-worker-与舞台交互)
-- **舞台适配留在游戏。** 脸部局部投影、GPU 托衣遇到 SDEF 时走 Bullet，以及生成的 pnpm 补丁都留在各自仓库。上游提交使用源码、公开夹具和非具名结果。#48、#51、#73 已发版，无需重提 #49。
-
-## 其他候选如何处理
-
-| 候选 | 处置与依据 |
-|---|---|
-| 标准／附加 UV | 与透明度分开；投稿前核对普通 Three 几何与 WebGPU 已有稀疏计算，避免在挂载或恢复时重复变形。 |
-| CCD 活跃骨链 | 新版求解器已拆分。保留 fork 的实现；投稿前再测新版的矩阵、残差及几乎所有骨链都活跃时的成本。 |
-| 物理中心读取、求值器热切换、诊断计时 | 保留 fork。前两项涉及公开 API 与生命周期；宜先讨论通用需求，不把舞台交互或观测接口一并提交。 |
-| 旧修复 | [#38](https://github.com/yohawing/three-mmd-loader/pull/38)、[#40](https://github.com/yohawing/three-mmd-loader/pull/40) 已合入。官方 0.9.0 还提供范围接触查询、共享代理几何、r186/r187 自阴影兼容，不重复投稿。 |
+2026-11-29 核对：[yohawing loader](https://github.com/yohawing/three-mmd-loader/tree/6d53bd1) 的 `main`／`develop` 均为 `6d53bd1`，npm `0.9.1`；[mmd-anim](https://github.com/yohawing/mmd-anim/releases/tag/v0.5.7) 最新正式版为 `0.5.7`。借鉴的实现固定看 [takahirox `21c18d58`](https://github.com/takahirox/three-mmd-loader/tree/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4)（[MIT 许可证](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/LICENSE)）；核对时其主线 `d0bd6bc` 比参考点只改了协作流程。舞台使用 yohawing 的 loader 加自有 fork 补丁，参考实现没有作为运行时依赖引入。
 
 ### takahirox 对照与兼容收口
 
-核对 `takahirox/three-mmd-loader@d0bd6bc`、`yohawing/three-mmd-loader@6d53bd1` 和正式 mmd-anim 0.5.7。SDEF、SubTexture（含阴影）、动态描边及顶点倍率保留在现用 loader；PMX 骨／组合／材质／UV 求值、Type 2 刚体回写和固定物理步已有现行路径。
+下表已实现项的投稿目标都是 `yohawing/three-mmd-loader`。提交号用来找源码；`ffba638` 和 `55f30b5` 混有相邻功能，按行取对应改动和用例。
 
-- **新增可独立投稿：**PMX 位移赋予与随包 WASM 对齐；PMD 原始禁边和四分之一角步幅；模型相对贴图 URL 编码。各自有生成数据和针对两端的回归，不带舞台背包的包内别名规则。
-- **归属：**阴影的源材质和覆写释放、Worker 逻辑与物理实例代次修复属于 loader。共享骨缓冲是原生 Three r187 的显式选项；舞台启用它，保留普通阴影缓冲和老版本默认路径。[Actor 生命周期](./architecture/maintenance.md#清理与验证预算) · [GPU 工作量](./performance/quest-harbour-2026-11-28.md#表面与描边共享骨矩阵缓冲)
-- **另立原生兼容验证：**受限 IK 跨 `±π` 可能走反向长弧；带 `0x1000` 的 Type 0 刚体可能不随后相位骨更新。两项在夹具复现，涉及同步和原生求值次序；要同时比较关／开物理、实际步幅或接触后再改。takahirox 的额外阻尼、相连刚体互撞、关节角约定和预热有独立取舍，现有作者轨迹继续沿用正式 Bullet。
+| 项目 | 从哪里参考、现在怎样做 | 投稿判断与验收 |
+|---|---|---|
+| 描边从零显现 | 参考 [按当帧显隐和线宽绘制](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/src/effects/MMDOutlineEffect.ts#L58-L95)。fork [`ffba638`](https://github.com/znzsofficial/three-mmd-loader/commit/ffba638) 为作者开边且能被加算形态激活的槽预留描边，之后由已求值的线宽和 alpha 控制绘制。 | **优先单提。** `MaterialMorph.test.ts` 已覆盖零宽／零 alpha；带生成 PMX 做 `0 → 0.5 → 1 → 0` 实绘，对照作者关边和隐藏时的深度。原鞋已有[双眼对照](./performance/model-feature-coverage.md#subtexture-与动态描边)。 |
+| WebGPU 逐顶点线宽 | 参考 [描边顶点倍率](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/src/effects/MMDOutlineEffect.ts#L27-L41)。fork [`55f30b5`](https://github.com/znzsofficial/three-mmd-loader/commit/55f30b5) 把 `mmdEdgeScale` 乘到现有 TSL 屏幕空间位移；官方 WebGL 已消费该属性。 | **优先单提。** 带 `OutlineVertex.test.ts` 和 `0 / 0.5 / 1` 生成夹具；缺属性用 `1`，验全宽对照和混合 SDEF 的描边。[实绘](./performance/model-feature-coverage.md#逐顶点线宽和纹样投影) |
+| PMD 原稿兼容 | 参考 [顶点禁边](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/src/loaders/MMDLoader.ts#L632-L640) 和 [PMD IK 步幅换算](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/src/loaders/MMDLoader.ts#L760-L808)。fork [`f20402f`](https://github.com/znzsofficial/three-mmd-loader/commit/f20402f) 解码禁边，按 PMD 的原始步幅 `×4` 装配 JS 求解链。 | **优先提。** `PmdCompatibility.test.ts` 和生成器可一起带上：禁边 `0/1/0` 得倍率 `1/0/1`；同样的 `0.1` 输入，PMD 单步 `0.4 rad`、PMX `0.1 rad`。独立提 PMD 时，WebGL 已可验证禁边；TSL 显示依赖上面的顶点倍率修复。 |
+| 模型相对贴图 URL | 参考 [按路径段规范化、转义及保留显式 URI](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/docs/texture-resource-paths.md)。fork [`8ca6b6a`](https://github.com/znzsofficial/three-mmd-loader/commit/8ca6b6a) 让文件名里的空格、Unicode、`#` 正确进入请求。 | **优先单提。** 带 `Textures.test.ts`、`ThreeMmdLoader.test.ts` 的生成输入，验字面和转义两种拼法、`textureMap`/自定义 resolver 优先。舞台本地 File 的同包解码别名留在 `assetPaths.ts`。 |
+| PMX 位移赋予 | [takahirox 的 grant 对比](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/docs/grants.md) 提供了排查线索。fork [`baea8fb`](https://github.com/znzsofficial/three-mmd-loader/commit/baea8fb) 的实际语义取自现有 [mmd-anim 的位置偏移求值](https://github.com/yohawing/mmd-anim/blob/ea8153c/crates/mmd-anim-runtime/src/runtime/world.rs#L134-L164)：JS 从绑定姿势取增量，IK 后保留已求值的位移。 | **适合单提。** 带 `DefaultMmdRuntime.test.ts`；同一 PMX/VMD 在 JS、随包 WASM、合轨与物理热切之间保持受赋予顶点。模型空间的 local grant 语义另议。[实际热切证据](./performance/model-feature-coverage.md#pmx-赋予pmd-顶点禁边和贴图路径) |
+| WebGPU SDEF | 参考 [形态之后、材质位移之前的接入和阴影覆写](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/docs/sdef.md)。fork [`b007b6a`](https://github.com/znzsofficial/three-mmd-loader/commit/b007b6a) 在骨架空间处理摆位缩放；[`544610d`](https://github.com/znzsofficial/three-mmd-loader/commit/544610d) 修正 r184 密集 morph 顺序。 | **两提交一起提，先整理独立实绘。** `SdefSkinning.test.ts` 核对着色顺序；用生成混合 BDEF/SDEF 夹具测 r184/r187 的关节、缩放、法线、描边和两种阴影；r187 再验骨纹理。已有[正常投影实绘](./performance/model-feature-coverage.md#webgpu-xr-的-sdef)，专用自阴影需用实际发生 SDEF 变形的投影面复验。 |
+| SubTexture 表面与投影 | 参考 [模式 3 用动画后的 UV1 取 RGBA](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/docs/subtexture.md)，表面见 [`ffba638`](https://github.com/znzsofficial/three-mmd-loader/commit/ffba638)，同样遮罩进入投影见 [`55f30b5`](https://github.com/znzsofficial/three-mmd-loader/commit/55f30b5)，按源材质更新与恢复 pass 见 [`8e40937`](https://github.com/znzsofficial/three-mmd-loader/commit/8e40937)。 | **适合提，先核对 UV 依赖，再提投影。** 官方 0.9.1 已有 WebGPU 稀疏附加 UV 写回；WebGL 的绝对 UV 写回见 fork `uv-morphs.ts`。用生成 RGBA 夹具覆盖 VMD、缺图、缺 UV1 和普通乘／加球图，再测同槽半透／透空投影、归零与两种阴影 pass。[现有实绘](./performance/model-feature-coverage.md#逐顶点线宽和纹样投影) |
+| Worker 旧回包与失败恢复 | 参考 [丢弃旧结果和故障退路](https://github.com/takahirox/three-mmd-loader/blob/21c18d58f2d05e28efd8c3caa6c96ec151fc56e4/docs/worker-physics-validation.md)。fork [`58cacab`](https://github.com/znzsofficial/three-mmd-loader/commit/58cacab) 对齐有效请求；[`672df61`](https://github.com/znzsofficial/three-mmd-loader/commit/672df61) 补物理 Worker 代次、启动回收和同步绑定姿势。 | **适合分两支提。** `WorkerMmdRuntime.test.ts`／`WorkerPool.test.ts` 覆盖取消、覆盖、transfer 与 SAB 槽归还、旧 Worker 不能误伤同池新演员、同步接回的姿势。现有调用方仍自行给超时信号；XR 接触传输和队列合并单独讨论。[实测](./performance/bullet-step-profile.md#bullet-worker-与舞台交互) |
+
+### 有复现，适合先开兼容问题
+
+- **受限 IK 跨 `±π`。** 生成夹具里 JS 和 WASM 都可超过作者步幅，takahirox 的角连续性实现可作对照。用同一夹具向 loader／mmd-anim 报告，先确定两端应同样到达的结果，再分别修各自的求解入口。
+- **Type 0 刚体与后相位骨。** `0x1000` 的跟骨刚体在生成夹具中没有随骨移动到当步位置。适合向 mmd-anim 先报复现；需要确认读哪一帧的后相位姿势，并验暂停、seek 重种和实际接触。
+- **Worker 调度。** 单在途、合并预览和超时重建值得参考。现有回放证实 SAB 的普通请求可越过精确请求；简单改优先级会改变外部物理步进序列。先定义可覆盖的预览与必须按序的物理输入，以及同一步的接触回包。[队列对照](./performance/bullet-step-profile.md#bullet-worker-与舞台交互)
+
+现有实现已覆盖 PMX 骨／组合／材质／UV 形态、Type 2 回写和固定物理子步。额外阻尼、相连刚体互撞与默认预热会改变作者物理轨迹，采用前需各自对照。takahirox 的普通光照与贴图公式差异也留待同原衣、固定灯光比较。
+
+## 其他候选如何处理
+
+| 项目 | 来源与投稿边界 |
+|---|---|
+| 大骨架容量校验 | **第一支 `yohawing/three-mmd-loader` PR。** 来自 [Three r187 原生骨骼纹理](https://github.com/mrdoob/three.js/blob/r187/src/nodes/accessors/Skinning.js#L49-L87)，fork [`1db47b2`](https://github.com/znzsofficial/three-mmd-loader/commit/1db47b2) 修正 loader 的提前拒绝。带 `SkinningCapacity.test.ts` 和普通、超 uniform 但能用纹理、超设备容量三组；实绘顶点要确实引用高位骨。[已有实模证据](./performance/model-feature-coverage.md#webgpu-xr-大骨架纹理) |
+| GPU 共享骨矩阵 | **先提交可复现工作量或开设计讨论。** fork [`7f9afb7`](https://github.com/znzsofficial/three-mmd-loader/commit/7f9afb7) 基于 Three 的共享 uniform group，按活网格和渲染上下文共享；舞台显式启用。验证普通查看器、多演员、材质切换、资源释放与旧版／运动向量回退后再谈 loader 采用；通用骨缓冲方案也适合与 Three 讨论。[实测 21 → 1](./performance/quest-harbour-2026-11-28.md#表面与描边共享骨矩阵缓冲) |
+| CPU 同步、材质形态、Bullet 空流形 | 官方已随 0.9.1 纳入 [#48](https://github.com/yohawing/three-mmd-loader/pull/48)、[#51](https://github.com/yohawing/three-mmd-loader/pull/51) 和 mmd-anim [#73](https://github.com/yohawing/mmd-anim/pull/73)；#49 已被 #51 接替。早期 [#38](https://github.com/yohawing/three-mmd-loader/pull/38)、[#40](https://github.com/yohawing/three-mmd-loader/pull/40) 同样已合入。 |
+| CCD 活跃骨链、刚体中心读取、热切求值器 | 目前留 fork。活跃骨链优化要补新版基准；另两者涉及 API 和生命周期，先讨论有哪些通用调用方。 |
+| XR 和玩法集成 | 双眼切片适配、脸部投影、背包 File 匹配、拨衣触觉、托衣 SDEF 回退、首放诊断与生成的 pnpm 补丁留舞台。[实现分工](./three-mmd-loader-maintenance.md#角色从加载到绘制) |
+
+投稿时从最新官方目标分支取对应的源码和回归。在 PR 中链接参考的固定提交，写清规范行为、fork 的适配和还未覆盖的入口；附生成式夹具及去标识的结果。本机原衣、路径和截图留 `local-review/`。
 
 ## Fork 的工作流与 0.9.1 分支清理（2026-11-29）
 

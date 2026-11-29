@@ -1,6 +1,6 @@
 # WebGL2 / WebGPU XR 正式生产栈
 
-**默认 XR 和屏幕观看用 WebGL2；WebGPU 是可选的 XR 渲染后端。** 两者进入同一个舞台、使用同一套 VMD 求值和身体物理；主要差别在演员与布景怎样绘制、谁解裙摆，以及左右眼怎样输出。[当前正式版与玩家入口](./webgpu-xr-status.md#当前正式版) · [各版本的验证范围](./release-history.md#发布记录)
+**默认 XR 和屏幕观看用 WebGL2；WebGPU 是可选的 XR 渲染后端。** 两者进入同一个舞台、使用同一套 VMD 求值和身体物理；主要差别在演员与布景怎样绘制、谁解裙摆，以及左右眼怎样输出。[当前正式版与玩家入口](./webgpu-xr-status.md#当前正式版) · [loader 与舞台的实现分工](./three-mmd-loader-maintenance.md#角色从加载到绘制) · [各版本的验证范围](./release-history.md#发布记录)
 
 ## 两端共用什么
 

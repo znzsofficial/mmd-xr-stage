@@ -46,7 +46,7 @@
 
 上游 [#48、#51 和 #73](./three-mmd-loader-upstream.md) 已随 0.9.1 接入并替换重叠的 fork 实现。保留独立 UV、求值器热切换、刚体中心读取和 GPU 形态缓存。WebGPU 换图复用上游的颜色与透明度节点。
 
-**投稿待决定：**大骨架容量校验值得优先单独投稿；SDEF 等公开夹具补齐两代 Three 的绘制回归后再独立提。现有正式版可继续用。本轮未开 PR。[投稿范围与验收条件](./three-mmd-loader-upstream.md#webgpu-改动投稿建议)
+**投稿建议：**先单提 Three 骨纹理容量校验；借鉴项先提动态描边、逐顶点线宽、PMD 和相对贴图 URL。PMX 位移赋予和 Worker 可独立提，SDEF 与 SubTexture 按各自的公开实绘条件准备。尚未开 PR。[借鉴来源、源码提交和验收表](./three-mmd-loader-upstream.md#takahirox-对照与兼容收口) · [从文件到双眼的实现分工](./three-mmd-loader-maintenance.md#角色从加载到绘制)
 
 ## 未排期事项
 
