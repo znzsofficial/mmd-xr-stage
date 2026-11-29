@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
 import {readFileSync} from 'node:fs';
 import {setImmediate as nextTurn} from 'node:timers/promises';
-import {Matrix4,Object3D,Vector3,Vector4} from 'three';
+import {Float32BufferAttribute,Matrix4,Object3D,Vector3,Vector4} from 'three';
 import {ThreeMmdLoader,FallbackCore,disposeMmdModel} from '@yohawing/three-mmd-loader';
 import {mixedMaskPmx} from '../experiments/gpu-cloth/fixtures/mixed-mask.mjs';
 import {fitRig} from '../experiments/gpu-cloth/rig.js';
@@ -231,6 +231,17 @@ test('placed, posed PMX: compact palette skins the same authored faces at both p
   assert.equal(driver.step(2,[null,null]),1); // stale frame reseeds, does not replay the pause
   assert.equal(d.submits.length,prior+3);driver.reset();driver.dispose();assert.equal(d.submits.length,prior+3);
   assert.ok(d.buffers.every(b=>!!b.destroyed===(b!==points&&b!==goals)));assert.equal(driver.step(1/72,[null,null]),0);
+});
+
+test('keeps SDEF cloth samples on Bullet when displayed skinning is nonlinear',async t=>{
+  const {mesh}=await loadFixture(t),rig=fitRig(mesh);
+  const geometry=mesh.geometry,flags=new Float32BufferAttribute(new Float32Array(geometry.attributes.position.count),1);
+  geometry.setAttribute('matricesSdefEnabled',flags);
+  const samples=makeHandSamples(mesh,rig,{linearOnly:true});
+  assert.ok(samples.faces.length);
+  flags.setX(samples.faces[0].ids[0],1);
+  assert.throws(()=>makeHandSamples(mesh,rig,{linearOnly:true}),/SDEF garment contact stays on Bullet/);
+  assert.deepEqual(makeHandSamples(mesh,rig).faces,samples.faces);
 });
 
 test('zero-tick loss and placement changes reach the next sweep without visiting any bones',async t=>{

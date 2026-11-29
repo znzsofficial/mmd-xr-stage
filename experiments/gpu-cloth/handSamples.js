@@ -5,7 +5,7 @@ import {packSamples} from './faceSamples.js';
 // miss a grip. Thin layers in the same bind-space cell share a representative;
 // never manufacture a panel across a slit or connect two unconnected bones.
 export const MAX_HAND_SAMPLES=2048;
-export function makeHandSamples(mesh,rig){
+export function makeHandSamples(mesh,rig,{linearOnly=false}={}){
   if(mesh.userData?.mmdTslSparsePositionMorphs!==undefined||mesh.geometry.attributes.position.isStorageBufferAttribute)throw Error('Hand surface fitting requires original PMX geometry before TSL attach');
   const g=mesh.geometry,{position,skinWeight,skinIndex}=g.attributes,mats=[].concat(mesh.material);
   const mobile=new Float32Array(position.count);
@@ -36,5 +36,10 @@ export function makeHandSamples(mesh,rig){
     }
   }
   while(bins.size>MAX_HAND_SAMPLES)coarsen();
-  return packSamples(mesh,rig,[...bins.values()]);
+  const faces=[...bins.values()];
+  const sdef=linearOnly&&g.attributes.matricesSdefEnabled;
+  if(sdef&&faces.some(({ids})=>ids.some(i=>sdef.getX(i)>=.5))) {
+    throw Error('GPU cloth hand samples use linear skinning; SDEF garment contact stays on Bullet');
+  }
+  return packSamples(mesh,rig,faces);
 }

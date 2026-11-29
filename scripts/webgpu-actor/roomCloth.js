@@ -7,7 +7,7 @@ import { createClothDriver } from './clothDriver.js';
 // and appends new material groups for outlines. No scene/mesh clone.
 export function prepareRoomCloth(mesh) {
   const rig = fitRig(mesh);
-  rig.handSamples = makeHandSamples(mesh, rig);
+  rig.handSamples = makeHandSamples(mesh, rig, { linearOnly:true });
   return rig;
 }
 

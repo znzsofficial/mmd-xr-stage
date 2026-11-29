@@ -1247,6 +1247,53 @@ index 5eac275..d218db7 100644
 -export { computeMmdTslSparsePositionMorphs, disposeMmdTslSparsePositionMorphs, enableMmdTslSparsePositionMorphs } from "./sparse-morph-runtime.js";
 +export { computeMmdTslSparsePositionMorphs, disposeMmdTslSparsePositionMorphs, enableMmdTslSparsePositionMorphs, invalidateMmdTslSparseMorphOutputs } from "./sparse-morph-runtime.js";
  export { createMmdTslModelLoadOptions, createMmdTslPipeline, createModelLoadOptions } from "./pipeline.js";
+diff --git a/dist/webgpu/material-assembly.js b/dist/webgpu/material-assembly.js
+index c7600eb..e05cffa 100644
+--- a/dist/webgpu/material-assembly.js
++++ b/dist/webgpu/material-assembly.js
+@@ -1,6 +1,7 @@
+ import * as THREE from "three/webgpu";
+ import * as TSL from "three/tsl";
+ import { createMmdTslToonMaterial, syncMmdTslMaterialState } from "./material-core.js";
++import { enableMmdTslSdefShadows, prepareMmdTslSdefGeometry, setupMmdTslSdefPosition } from "./sdef-skinning.js";
+ const sourceMaterialDisposalStates = new WeakMap();
+ /** @experimental */
+ export function createMmdTslMaterialFromSource(sourceMaterial, options = {}) {
+@@ -82,9 +83,12 @@ function disposeSourceMaterialOnce(sourceMaterial) {
+ }
+ /** @experimental */
+ export function replaceMmdModelMaterialsWithTsl(mesh, options = {}) {
++    const sdef = prepareMmdTslSdefGeometry(mesh);
+     const sourceMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+     const nodeMaterials = sourceMaterials.map((sourceMaterial) => {
+         const nodeMaterial = createMmdTslMaterialFromSource(sourceMaterial, options);
++        if (sdef)
++            nodeMaterial.setupPosition = setupMmdTslSdefPosition;
+         // Replacement transfers the source material's lifetime to the node
+         // material without disposing textures that remain in the TSL graph.
+         nodeMaterial.addEventListener("dispose", disposeSourceMaterialOnce(sourceMaterial));
+@@ -94,9 +98,12 @@ export function replaceMmdModelMaterialsWithTsl(mesh, options = {}) {
+     if (options.appendOutlineGroups === true) {
+         appendMmdTslOutlineGroups(mesh, options);
+     }
++    if (sdef)
++        enableMmdTslSdefShadows(mesh);
+ }
+ /** @experimental */
+ export function appendMmdTslOutlineGroups(mesh, options = {}) {
++    const sdef = prepareMmdTslSdefGeometry(mesh);
+     const materialList = Array.isArray(mesh.material) ? [...mesh.material] : [mesh.material];
+     const bodyGroups = mesh.geometry.groups.map((group) => ({
+         start: group.start,
+@@ -114,6 +121,8 @@ export function appendMmdTslOutlineGroups(mesh, options = {}) {
+             continue;
+         }
+         const outlineMaterial = createMmdTslOutlineMaterial(metadata, options, group.materialIndex);
++        if (sdef)
++            outlineMaterial.setupPosition = setupMmdTslSdefPosition;
+         const outlineMaterialIndex = materialList.length;
+         materialList.push(outlineMaterial);
+         mesh.geometry.addGroup(group.start, group.count, outlineMaterialIndex);
 diff --git a/dist/webgpu/material-core.js b/dist/webgpu/material-core.js
 index 8a2e4eb..a4fc491 100644
 --- a/dist/webgpu/material-core.js
@@ -1348,6 +1395,289 @@ index ce6ab25..c3a49e4 100644
                  }
                  syncMaterialStates(state);
                  syncReceiverVisibility(state);
+diff --git a/dist/webgpu/sdef-skinning.d.ts b/dist/webgpu/sdef-skinning.d.ts
+new file mode 100644
+index 0000000..dbbcdf9
+--- /dev/null
++++ b/dist/webgpu/sdef-skinning.d.ts
+@@ -0,0 +1,5 @@
++import * as THREE from "three/webgpu";
++export declare function prepareMmdTslSdefGeometry(mesh: THREE.Mesh): boolean;
++/** Shared body, edge and shadow vertex setup; safe to call on another NodeMaterial. */
++export declare function setupMmdTslSdefPosition(this: THREE.NodeMaterial, builder: THREE.NodeBuilder): THREE.Node;
++export declare function enableMmdTslSdefShadows(mesh: THREE.Mesh): void;
+diff --git a/dist/webgpu/sdef-skinning.js b/dist/webgpu/sdef-skinning.js
+new file mode 100644
+index 0000000..5270247
+--- /dev/null
++++ b/dist/webgpu/sdef-skinning.js
+@@ -0,0 +1,215 @@
++import * as THREE from "three/webgpu";
++import * as TSL from "three/tsl";
++const sdefCenter = "mmdTslSdefCenter"; // xyz: C, w: per-vertex SDEF enable
++const sdefOffset0 = "mmdTslSdefRW0";
++const sdefOffset1 = "mmdTslSdefRW1";
++const threeRevision = Number.parseInt(THREE.REVISION, 10);
++export function prepareMmdTslSdefGeometry(mesh) {
++    if (!mesh.isSkinnedMesh)
++        return false;
++    const { geometry } = mesh;
++    if (geometry.hasAttribute(sdefCenter))
++        return true;
++    const { position, matricesSdefEnabled, matricesSdefC, matricesSdefRW0, matricesSdefRW1 } = geometry.attributes;
++    if (!position || matricesSdefEnabled?.count !== position.count || matricesSdefC?.count !== position.count ||
++        matricesSdefRW0?.count !== position.count || matricesSdefRW1?.count !== position.count)
++        return false;
++    // Keep the parser's attributes available to CPU surface queries. The shader
++    // reads one interleaved vertex buffer, leaving slots for UVs and styled edges.
++    const stride = 10;
++    const packed = new Float32Array(position.count * stride);
++    for (let vertex = 0; vertex < position.count; vertex += 1) {
++        const i = vertex * stride;
++        packed[i] = matricesSdefC.getX(vertex);
++        packed[i + 1] = matricesSdefC.getY(vertex);
++        packed[i + 2] = matricesSdefC.getZ(vertex);
++        packed[i + 3] = matricesSdefEnabled.getX(vertex);
++        packed[i + 4] = matricesSdefRW0.getX(vertex);
++        packed[i + 5] = matricesSdefRW0.getY(vertex);
++        packed[i + 6] = matricesSdefRW0.getZ(vertex);
++        packed[i + 7] = matricesSdefRW1.getX(vertex);
++        packed[i + 8] = matricesSdefRW1.getY(vertex);
++        packed[i + 9] = matricesSdefRW1.getZ(vertex);
++    }
++    const buffer = new THREE.InterleavedBuffer(packed, stride);
++    geometry.setAttribute(sdefCenter, new THREE.InterleavedBufferAttribute(buffer, 4, 0));
++    geometry.setAttribute(sdefOffset0, new THREE.InterleavedBufferAttribute(buffer, 3, 4));
++    geometry.setAttribute(sdefOffset1, new THREE.InterleavedBufferAttribute(buffer, 3, 7));
++    return true;
++}
++function column(matrix, index) {
++    return matrix.element(TSL.uint(index)).xyz;
++}
++// The same four cases as material-sdef.ts, for a rigid rig-space rotation.
++const rotationQuaternion = TSL.Fn(([bone]) => {
++    const x = column(bone, 0).toVar();
++    const y = column(bone, 1).toVar();
++    const z = column(bone, 2).toVar();
++    const trace = x.x.add(y.y).add(z.z).toVar();
++    const q = TSL.vec4().toVar();
++    TSL.If(trace.greaterThan(0), () => {
++        const s = trace.add(1).sqrt().mul(2).toVar();
++        q.assign(TSL.vec4(y.z.sub(z.y).div(s), z.x.sub(x.z).div(s), x.y.sub(y.x).div(s), s.mul(0.25)));
++    }).ElseIf(x.x.greaterThan(y.y).and(x.x.greaterThan(z.z)), () => {
++        const s = x.x.add(1).sub(y.y).sub(z.z).max(0).sqrt().mul(2).toVar();
++        q.assign(TSL.vec4(s.mul(0.25), x.y.add(y.x).div(s), x.z.add(z.x).div(s), y.z.sub(z.y).div(s)));
++    }).ElseIf(y.y.greaterThan(z.z), () => {
++        const s = y.y.add(1).sub(x.x).sub(z.z).max(0).sqrt().mul(2).toVar();
++        q.assign(TSL.vec4(x.y.add(y.x).div(s), s.mul(0.25), y.z.add(z.y).div(s), z.x.sub(x.z).div(s)));
++    }).Else(() => {
++        const s = z.z.add(1).sub(x.x).sub(y.y).max(0).sqrt().mul(2).toVar();
++        q.assign(TSL.vec4(x.z.add(z.x).div(s), y.z.add(z.y).div(s), s.mul(0.25), x.y.sub(y.x).div(s)));
++    });
++    return q;
++}, { bone: "mat4", return: "vec4" });
++const slerp = TSL.Fn(([a, b, weight]) => {
++    const dot = TSL.dot(a, b).toVar();
++    const end = dot.lessThan(0).select(b.negate(), b).toVar();
++    const cosine = dot.abs().min(1).toVar();
++    const q = TSL.vec4().toVar();
++    TSL.If(cosine.greaterThan(0.999999), () => {
++        q.assign(TSL.mix(a, end, weight).normalize());
++    }).Else(() => {
++        const angle = cosine.acos().toVar();
++        const first = TSL.sin(weight.oneMinus().mul(angle));
++        const second = TSL.sin(weight.mul(angle));
++        q.assign(a.mul(first).add(end.mul(second)).div(angle.sin()));
++    });
++    return q;
++}, { a: "vec4", b: "vec4", weight: "float", return: "vec4" });
++function rotate(q, direction) {
++    const axis = q.xyz;
++    const cross = axis.cross(direction).mul(2).toVar();
++    return direction.add(cross.mul(q.w)).add(axis.cross(cross));
++}
++// r184's WGSL backend does not generate a matrix inverse. Bind matrices are
++// affine, so solve for the three coordinates in their basis instead.
++function unbindPosition(bind, point) {
++    const x = column(bind, 0);
++    const y = column(bind, 1);
++    const z = column(bind, 2);
++    const yz = y.cross(z).toVar();
++    const relative = point.sub(column(bind, 3)).toVar();
++    return TSL.vec3(yz.dot(relative), z.cross(x).dot(relative), x.cross(y).dot(relative)).div(x.dot(yz));
++}
++function boneMatrices(builder, mesh) {
++    const count = mesh.skeleton.bones.length;
++    const native = builder;
++    if (threeRevision < 186 || count * 64 <= native.getUniformBufferLimit()) {
++        const palette = TSL.referenceBuffer("skeleton.boneMatrices", "mat4", count, undefined);
++        return (index) => palette.element(index);
++    }
++    // Use the same Skeleton-owned texture as Three's native skinning branch.
++    const textureFor = (skeleton) => {
++        if (!skeleton.boneTexture)
++            skeleton.computeBoneTexture();
++        return skeleton.boneTexture;
++    };
++    const palette = TSL.texture(textureFor(mesh.skeleton));
++    TSL.OnObjectUpdate(({ object }) => {
++        const current = object.skeleton;
++        palette.value = textureFor(current);
++    });
++    const size = TSL.int(TSL.textureSize(palette).x).toVar();
++    return (index) => {
++        const texel = TSL.int(index).mul(4).toVar();
++        const y = texel.div(size).toVar();
++        const x = texel.sub(y.mul(size)).toVar();
++        return TSL.mat4(palette.load(TSL.ivec2(x, y)), palette.load(TSL.ivec2(x.add(1), y)), palette.load(TSL.ivec2(x.add(2), y)), palette.load(TSL.ivec2(x.add(3), y)));
++    };
++}
++const applySdef = TSL.Fn(([position, normal, tangent], builder) => {
++    const { geometry } = builder;
++    const palette = boneMatrices(builder, builder.object);
++    const index = TSL.attribute("skinIndex", "uvec4");
++    const weight = TSL.attribute("skinWeight", "vec4");
++    const bind = TSL.reference("bindMatrix", "mat4", undefined);
++    const bindInverse = TSL.reference("bindMatrixInverse", "mat4", undefined);
++    // Three's attached palette includes world placement and scale. Strip that
++    // common frame before blending rotations, as in the stage's WebGL path.
++    const toRig = bind.mul(bindInverse).toVar();
++    const bone0 = toRig.mul(palette(index.x)).toVar();
++    const bone1 = toRig.mul(palette(index.y)).toVar();
++    const rotation = slerp(rotationQuaternion(bone0), rotationQuaternion(bone1), weight.y).toVar();
++    const center = TSL.attribute(sdefCenter, "vec4").xyz;
++    const relative = bind.mul(TSL.vec4(position, 1)).xyz.sub(center);
++    const offset0 = bone0.mul(TSL.vec4(TSL.attribute(sdefOffset0, "vec3"), 1)).xyz.mul(weight.x);
++    const offset1 = bone1.mul(TSL.vec4(TSL.attribute(sdefOffset1, "vec3"), 1)).xyz.mul(weight.y);
++    TSL.positionLocal.assign(unbindPosition(bind, rotate(rotation, relative).add(offset0).add(offset1)));
++    // Match the WebGL SDEF normal convention and honor the current outline input.
++    if (geometry.hasAttribute("normal")) {
++        TSL.normalLocal.assign(rotate(rotation, normal));
++        if (geometry.hasAttribute("tangent"))
++            TSL.tangentLocal.assign(rotate(rotation, tangent));
++    }
++}, "void");
++/** Shared body, edge and shadow vertex setup; safe to call on another NodeMaterial. */
++export function setupMmdTslSdefPosition(builder) {
++    const { geometry } = builder;
++    const mesh = builder.object;
++    if (!mesh.isSkinnedMesh || !geometry.hasAttribute(sdefCenter)) {
++        return THREE.NodeMaterial.prototype.setupPosition.call(this, builder);
++    }
++    const morphs = geometry.morphAttributes;
++    if (morphs.position?.length || morphs.normal?.length || morphs.color?.length) {
++        const morph = TSL.morphReference(mesh);
++        // r184 needs the explicit stack call; from r185 these are statements.
++        if (threeRevision < 185)
++            morph.toStack();
++    }
++    // Seed the live varyings outside either branch, after any dense morphs or
++    // outline normal seed. Sparse morphs arrive through the position attribute.
++    const position = TSL.positionLocal.toVar();
++    const normal = geometry.hasAttribute("normal") ? TSL.normalLocal.toVar() : TSL.vec3(0);
++    const tangent = geometry.hasAttribute("tangent") ? TSL.tangentLocal.toVar() : TSL.vec3(0);
++    TSL.If(TSL.attribute(sdefCenter, "vec4").w.greaterThanEqual(0.5), () => {
++        applySdef(position, normal, tangent);
++    }).Else(() => {
++        // Keep Three's existing BDEF (also used for QDEF in TSL) and its
++        // frame-scoped skeleton update, registered when this shader is built.
++        const skin = TSL.skinning(mesh);
++        if (threeRevision < 185)
++            skin.toStack();
++    });
++    if (this.displacementMap) {
++        const map = TSL.materialReference("displacementMap", "texture");
++        const scale = TSL.materialReference("displacementScale", "float");
++        const bias = TSL.materialReference("displacementBias", "float");
++        TSL.positionLocal.addAssign(TSL.normalLocal.normalize().mul(map.x.mul(scale).add(bias)));
++    }
++    if (this.positionNode !== null) {
++        TSL.positionLocal.assign(TSL.subBuild(this.positionNode, "POSITION", "vec3"));
++    }
++    return TSL.positionLocal;
++}
++const shadowHooksInstalled = new WeakSet();
++export function enableMmdTslSdefShadows(mesh) {
++    if (shadowHooksInstalled.has(mesh))
++        return;
++    shadowHooksInstalled.add(mesh);
++    const before = mesh.onBeforeShadow;
++    const after = mesh.onAfterShadow;
++    let patched;
++    function restore() {
++        if (patched?.setupPosition === setupMmdTslSdefPosition) {
++            delete patched.setupPosition;
++        }
++        patched = undefined;
++    }
++    // Common Renderer transfers positionNode to its shared shadow override,
++    // but not the pre-positionNode skinning stage. Scope it to this caster draw.
++    mesh.onBeforeShadow = function (...args) {
++        restore();
++        before.apply(this, args);
++        const override = args[5];
++        if (override?.isNodeMaterial && override.setupPosition === THREE.NodeMaterial.prototype.setupPosition &&
++            !Object.hasOwn(override, "setupPosition")) {
++            patched = override;
++            override.setupPosition = setupMmdTslSdefPosition;
++        }
++    };
++    mesh.onAfterShadow = function (...args) {
++        restore();
++        after.apply(this, args);
++    };
++}
+diff --git a/dist/webgpu/self-shadow-pass.js b/dist/webgpu/self-shadow-pass.js
+index 98dcc0d..4f67089 100644
+--- a/dist/webgpu/self-shadow-pass.js
++++ b/dist/webgpu/self-shadow-pass.js
+@@ -4,6 +4,7 @@ import { MMD_SELF_SHADOW_LAYER } from "../three/shadow.js";
+ import { createMmdTslShadowVisibilityNode } from "./shadow-visibility.js";
+ import { getMmdShadowProjection } from "../three/mmd-shadow-projection.js";
+ import { castsMmdReferenceShadow } from "../three/material/material-shadow-casting.js";
++import { setupMmdTslSdefPosition } from "./sdef-skinning.js";
+ /**
+  * Stores reference z/w in R32F, with a separate raster depth attachment.
+  * Receivers interpolate that raw value before MMD's mode-dependent comparison.
+@@ -48,6 +49,7 @@ export function createMmdTslSelfShadowPass(renderer, light) {
+         // This directional pass owns its override independently of Three's light cache.
+         shadowMaterial = new THREE.NodeMaterial();
+         shadowMaterial.name = "ShadowMaterial";
++        shadowMaterial.setupPosition = setupMmdTslSdefPosition;
+         shadowMaterial.colorNode = vec4(0, 0, 0, 1);
+         shadowMaterial.blending = THREE.NoBlending;
+         shadowMaterial.fog = false;
+diff --git a/dist/webgpu/shadow-caster.js b/dist/webgpu/shadow-caster.js
+index da5f7c1..d81609a 100644
+--- a/dist/webgpu/shadow-caster.js
++++ b/dist/webgpu/shadow-caster.js
+@@ -1,5 +1,6 @@
+ import { MMD_SELF_SHADOW_LAYER } from "../three/shadow.js";
+ import * as THREE from "three/webgpu";
++import { enableMmdTslSdefShadows, prepareMmdTslSdefGeometry, setupMmdTslSdefPosition } from "./sdef-skinning.js";
+ const shadowCasterStates = new WeakMap();
+ /**
+  * Creates a shadow-only child representation with compatible opaque-side and
+@@ -52,6 +53,7 @@ export function createMmdTslShadowCaster(mesh, options = {}) {
+     if (buckets.length === 0) {
+         return null;
+     }
++    const sdef = prepareMmdTslSdefGeometry(mesh);
+     const geometry = createShadowCasterGeometry(mesh.geometry, buckets);
+     const materials = buckets.map((bucket) => bucket.material);
+     const proxy = new THREE.SkinnedMesh(geometry, materials.length === 1 ? materials[0] : materials);
+@@ -64,6 +66,11 @@ export function createMmdTslShadowCaster(mesh, options = {}) {
+     proxy.receiveShadow = false;
+     proxy.frustumCulled = mesh.frustumCulled;
+     proxy.layers.set(normalizeShadowLayer(options.shadowLayer));
++    if (sdef) {
++        for (const material of materials)
++            material.setupPosition = setupMmdTslSdefPosition;
++        enableMmdTslSdefShadows(proxy);
++    }
+     proxy.userData.mmdTslShadowCaster = {
+         opaqueDraws: opaqueBuckets.size,
+         alphaTestDraws: alphaBuckets.size,
 diff --git a/dist/webgpu/skinning-capacity.d.ts b/dist/webgpu/skinning-capacity.d.ts
 index c78b156..cdfc448 100644
 --- a/dist/webgpu/skinning-capacity.d.ts

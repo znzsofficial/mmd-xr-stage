@@ -44,6 +44,9 @@ export function createFaceKeyShadow(renderer, mesh, light, slots) {
   const casts=new Map(), materials=[mesh.material].flat();
   for (const i of slots) {
     const source=materials[i], m=new MeshBasicNodeMaterial({side:DoubleSide});
+    // Use the surface's pre-positionNode skinning; the live cloth offset is
+    // copied separately in drawCasters.
+    if (Object.hasOwn(source,'setupPosition')) m.setupPosition=source.setupPosition;
     const alpha=source.opacityNode ?? materialOpacity;
     // Coverage is stable in shadow texels, not eye/screen pixels. Alpha gaps
     // admit deeper geometry; two overlapping cards don't erase one another.
