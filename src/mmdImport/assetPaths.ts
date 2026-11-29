@@ -1,9 +1,10 @@
-import { relativePath } from "./folderFiles";
+import { relativeDir, relativePath } from "./folderFiles";
 
 const packageRoots = new WeakMap<File, string>();
 const companionBindings = new WeakMap<File, Map<string, File>>();
 
 const referenceKey = (value: string) => value.replaceAll("\\", "/").normalize("NFC").toLowerCase();
+const unsafeRelativePath = /^(?:\/|[a-z][a-z\d+.-]*:)|[\x00-\x1f\x7f]/i;
 
 export function bindCompanion(model: File, reference: string, file: File) {
   let bindings = companionBindings.get(model);
@@ -13,7 +14,7 @@ export function bindCompanion(model: File, reference: string, file: File) {
 
 export function normalizeAssetPath(path: string): string | null {
   const normalized = path.replaceAll("\\", "/").normalize("NFC");
-  if (/^(?:\/|[a-z]+:)/i.test(normalized) || /[\x00-\x1f]/.test(normalized)) return null;
+  if (unsafeRelativePath.test(normalized)) return null;
   const parts: string[] = [];
   for (const part of normalized.split("/")) {
     if (!part || part === ".") continue;
@@ -23,6 +24,25 @@ export function normalizeAssetPath(path: string): string | null {
     } else parts.push(part);
   }
   return parts.join("/");
+}
+
+function decodeFilenameAlias(reference: string): string | undefined {
+  if (!reference.includes("%")) return undefined;
+  const parts = reference.split("/");
+  try {
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      if (!part.includes("%")) continue;
+      const decoded = decodeURIComponent(part);
+      // A filename alias cannot introduce a new directory or traversal segment.
+      if (decoded === "." || decoded === ".." || /[/\\]/.test(decoded)) return undefined;
+      parts[i] = decoded;
+    }
+  } catch {
+    return undefined;
+  }
+  const decoded = parts.join("/");
+  return unsafeRelativePath.test(decoded) ? undefined : decoded;
 }
 
 export function withAssetPath(file: File, path: string, root?: string) {
@@ -40,23 +60,41 @@ export function createCompanionIndex(files: readonly File[]) {
   for (const f of members) {
     const path = normalizeAssetPath(relativePath(f));
     if (path) add(byPath, path.toLowerCase(), f);
-    add(byName, f.name.toLowerCase(), f);
+    add(byName, referenceKey(f.name), f);
   }
   return (model: File, reference: string) => {
     const bound = companionBindings.get(model)?.get(referenceKey(reference));
     if (bound && members.has(bound)) return { matches: [bound], fallback: false };
-    const directory = relativePath(model).split("/").slice(0, -1).join("/");
+    const referencePath = reference.replaceAll("\\", "/");
+    const isMmd = /\.(?:pmd|pmx)$/i.test(model.name);
+    if (isMmd && unsafeRelativePath.test(referencePath)) return { matches: [], fallback: false };
+    const directory = relativeDir(model);
     const root = packageRoots.get(model);
-    const target = normalizeAssetPath(`${directory ? `${directory}/` : ""}${reference}`)?.toLowerCase();
-    if (!target || (root && !target.startsWith(`${root.toLowerCase()}/`))) return { matches: [], fallback: false };
+    const targetPath = (path: string) => normalizeAssetPath(`${directory ? `${directory}/` : ""}${path}`)?.toLowerCase();
+    const target = targetPath(referencePath);
+    if (!target || (root && !target.startsWith(`${referenceKey(root)}/`))) return { matches: [], fallback: false };
     const exact = byPath.get(target) ?? [];
     const samePackage = (f: File) => !root || packageRoots.get(f) === root;
     const local = exact.filter(samePackage);
     if (local.length) return { matches: local, fallback: false };
     const loose = exact.filter(f => !packageRoots.has(f));
     if (loose.length) return { matches: loose, fallback: false };
-    const basename = reference.replaceAll("\\", "/").split("/").at(-1)!.toLowerCase();
-    return { matches: (byName.get(basename) ?? []).filter(samePackage), fallback: true };
+    const basenameMatches = (path: string) => byName.get(referenceKey(path.split("/").at(-1)!)) ?? [];
+    const literal = basenameMatches(referencePath).filter(samePackage);
+    if (literal.length || !isMmd) return { matches: literal, fallback: true };
+
+    const alias = decodeFilenameAlias(referencePath);
+    const aliasTarget = alias && targetPath(alias);
+    const folder = directory.split("/", 1)[0].normalize("NFC");
+    if (!alias || !aliasTarget || (folder && !aliasTarget.startsWith(`${referenceKey(folder)}/`))) {
+      return { matches: [], fallback: true };
+    }
+    // ZIP membership is explicit; folder imports include their top-level directory.
+    const sameAliasPackage = root ? samePackage : (f: File) => !packageRoots.has(f) &&
+      relativeDir(f).split("/", 1)[0].normalize("NFC") === folder;
+    const aliases = (byPath.get(aliasTarget) ?? []).filter(sameAliasPackage);
+    if (aliases.length) return { matches: aliases, fallback: false };
+    return { matches: basenameMatches(alias).filter(sameAliasPackage), fallback: true };
   };
 }
 

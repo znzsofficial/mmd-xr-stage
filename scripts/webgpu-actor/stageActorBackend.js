@@ -16,6 +16,15 @@ import {createModelTextureUploads} from '../../src/mmdVrShowcase/stage/loading/m
 const empty = () => ({mode:'none', cloth:'none', nodes:0, clothSteps:0, fullBodies:0, keptBodies:0,
   bulletSteps:0, bulletSimulatedSteps:0, updatedBones:0, evaluations:0, poseSeconds:0, physicsDelta:0});
 
+function releaseAll(releases) {
+  const errors = [];
+  for (const release of releases) {
+    try { release(); } catch (error) { errors.push(error); }
+  }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, 'Failed to release WebGPU actor resources');
+}
+
 /** Renderer resources only. StageRoom owns PMX/VMD, the one evaluator, the
  * visual placement scale and the physics rebind. Never request another RAF. */
 export async function createStageActorBackend(renderer, scene, light, origin, grade={balancedModelColor:true}, gpuTiming, firstUse) {
@@ -94,7 +103,7 @@ export async function createStageActorBackend(renderer, scene, light, origin, gr
       // skinned MESH box. Compute both on real positions, not sparse output.
       if (!g.boundingBox) g.computeBoundingBox();
       if (!g.boundingSphere) g.computeBoundingSphere();
-      let rig, cloth, egg;
+      let rig, cloth, egg, style, surface, skirt;
       try {
         const fitted = prepareRoomCloth(model.mesh);
         if (!fitted.handSamples.faces.length) throw Error('No drawn cloth panel supports this rig');
@@ -102,15 +111,28 @@ export async function createStageActorBackend(renderer, scene, light, origin, gr
       }
       catch (error) { log.cloth = 'unsupported'; log.clothError = String(error?.message ?? error); }
       const plan = inspectActorStyle(model);
+      const releaseDisplay = () => releaseAll([
+        () => timing?.cancel(),
+        () => authoredSurface.delete(model.mesh),
+        () => egg?.dispose(),
+        () => skirt?.dispose(),
+        () => cloth?.dispose(),
+        () => adapter.detach(model),
+        () => style?.dispose(),
+      ]);
       try {
-        adapter.attach(model,{reuseSparseMorphOutputs:true},plan.hasBase ? {hybridSlots:plan.hybridSlots,deferStyleGeometry:true,
+        adapter.attach(model,{reuseSparseMorphOutputs:true,shareBoneMatrices:true},plan.hasBase ? {hybridSlots:plan.hybridSlots,deferStyleGeometry:true,
           pmxBytes:source?.pmxBytes,pmxFile:source?.file} : undefined);
         if (rig) cloth = roomCloth(renderer,model,rig,log,gpuTiming);
-      } catch (error) { adapter.detach(model); throw error; }
-
-      const style = createActorStyle(model,source,plan,adapter,notify,undefined,firstUse);
-      const surface=bindAuthoredSurface(model.mesh,basePosition,baseUv,source?.pmxBytes,rig,()=>cloth?.active);
-      const skirt=createFloorPoseSkirt(renderer,model.mesh,surface);
+        style = createActorStyle(model,source,plan,adapter,notify,undefined,firstUse);
+        surface = bindAuthoredSurface(model.mesh,basePosition,baseUv,source?.pmxBytes,rig,()=>cloth?.active);
+        skirt = createFloorPoseSkirt(renderer,model.mesh,surface);
+      } catch (error) {
+        try { releaseDisplay(); } catch (releaseError) {
+          throw new AggregateError([error, releaseError], 'Failed to prepare and release the WebGPU actor', { cause: error });
+        }
+        throw error;
+      }
       const filter = rig && skirtPhysicsFilter(rig);
       let ready = false, cut = false, stepped = false, lastPose = -1, retired = false, interrupted = true;
       const binding = {
@@ -153,11 +175,7 @@ export async function createStageActorBackend(renderer, scene, light, origin, gr
           if (retired) return;
           retired = true; ready = cut = false;
           actors.delete(model);
-          timing?.cancel();
-          authoredSurface.delete(model.mesh);
-          try { egg?.dispose();skirt.dispose();cloth?.dispose(); } finally {
-            try { adapter.detach(model); } finally { style.dispose(); notify(); }
-          }
+          try { releaseDisplay(); } finally { notify(); }
         },
       };
       // Bone and sparse vertex shape edits are sampleable on the displayed
@@ -199,9 +217,13 @@ export async function createStageActorBackend(renderer, scene, light, origin, gr
     dispose() {
       if (disposed) return;
       disposed = true; tracked = false; worldPalms = null; palms.reset();
-      textureUploads.dispose();
-      for(const actor of actors.values())actor.binding.dispose();
-      listeners.clear(); adapter.dispose(); sun.dispose();
+      releaseAll([
+        () => textureUploads.dispose(),
+        ...[...actors.values()].map(actor => () => actor.binding.dispose()),
+        () => listeners.clear(),
+        () => adapter.dispose(),
+        () => sun.dispose(),
+      ]);
     },
   };
 }

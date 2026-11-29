@@ -10,7 +10,7 @@ overrides:
 
 patchedDependencies:
   '@pmndrs/xr@6.6.32': 82446919f4cdeff5e0782ad8008296a7291d6b9c4acc579052899034a767f882
-  '@yohawing/three-mmd-loader@0.9.1': 01ba2ed80cd76879f6e433a763faf5a1a8d5e05576edbfb7e5565d8a5decf3ee
+  '@yohawing/three-mmd-loader@0.9.1': dd4bcb8ac64dd3a3cdcd5f9e0656d4303774efa3b740f4402d5a72634fb231ab
 
 importers:
 
@@ -30,7 +30,7 @@ importers:
         version: 6.6.32(@react-three/fiber@9.8.2(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.187.0))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.187.0)
       '@yohawing/three-mmd-loader':
         specifier: 0.9.1
-        version: 0.9.1(patch_hash=01ba2ed80cd76879f6e433a763faf5a1a8d5e05576edbfb7e5565d8a5decf3ee)(@types/three@0.187.0)(three@0.187.0)
+        version: 0.9.1(patch_hash=dd4bcb8ac64dd3a3cdcd5f9e0656d4303774efa3b740f4402d5a72634fb231ab)(@types/three@0.187.0)(three@0.187.0)
       '@zip.js/zip.js':
         specifier: ^2.25.0
         version: 2.25.0
@@ -1465,7 +1465,7 @@ snapshots:
 
   '@vitest/spy@5.1.2': {}
 
-  '@yohawing/three-mmd-loader@0.9.1(patch_hash=01ba2ed80cd76879f6e433a763faf5a1a8d5e05576edbfb7e5565d8a5decf3ee)(@types/three@0.187.0)(three@0.187.0)':
+  '@yohawing/three-mmd-loader@0.9.1(patch_hash=dd4bcb8ac64dd3a3cdcd5f9e0656d4303774efa3b740f4402d5a72634fb231ab)(@types/three@0.187.0)(three@0.187.0)':
     dependencies:
       three: 0.187.0
     optionalDependencies:

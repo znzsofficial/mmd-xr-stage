@@ -1,0 +1,15 @@
+{
+  "revision": "07742ab4e83b530dd6c7216f6112395613a076d9",
+  "dist": {
+    "files": 553,
+    "sha256": "096c6b852c9d986ec7d08f7d1a3a9dece133451fd7754e086942bf8cd6472c7e"
+  },
+  "assets": {
+    "assets/PlanetPhysics-DTVhQFgY.js": "f90924aa4333eedb6f2e036def614080eb016821cf5012eab52b1be96ebbac8e",
+    "assets/emulate-CjLAJCJo.js": "17d3fd73fa98b8d46598a02ff172dbd986f861f06d6a575e8eac5c5f3dd5c478",
+    "assets/index-zkoX1bnn.js": "4220c0034035035f178ec41f1d2eaa82a3855518bd7371d187db666bac8acd80",
+    "assets/rapier-DwCvWDK6.js": "bd5ebf3cdb850d52b40a4cb7877d8ead307d7a402d5dc9bcc2cef444857d0a42",
+    "assets/stage-host-CrPuDPP8.js": "588d8405cd67d1c374a787917ea2bd677b19be2748344be0960948e13172acd4",
+    "labs/cloth/assets/index-DRWPWhaF.js": "cfb445af759525fba3272e679a6113cdda1a98f8d829c6734fe7640be852b9d1"
+  }
+}

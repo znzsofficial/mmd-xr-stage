@@ -26,6 +26,8 @@
 
 ## 清理与验证预算
 
+**WebGPU 演员挂接。** [渲染后端](../../scripts/webgpu-actor/stageActorBackend.js)等 loader 材质、布料、画风和原衣取样均可用才登记演员。中途失败与收回走同一组释放：先撤销首帧收据和取样，再退布料／裙片、卸载 loader 并释放画风。单项释放报错时其余仍执行；同一 PMX 可以重试。演员仍由 `StageRoom` 管理，渲染后端只持有该加载实例的资源。[异常回归](../../src/mmdVrShowcase/stage/stageActorBackend.test.ts)
+
 **旧标签页：已改用制品生成清单。** 过去漏过 `emulate`、浏览器适配和星球物理的间接依赖。现在由[发布工具](../deployment.md#从上一版制品生成旧标签页清单)从上一版完整收据和制品登记固定部署、原路径和 SHA-256，两个资源目录各自验哈希、拒绝覆盖。历史 309 条保留，`5972872` 自动新增 94 条；[跨发布实景验证](../../scripts/verify-old-tab.mjs)用已选好模型的旧页首次进入 WebGPU，实际放置并在星球上行走。
 
 **WebGPU XR 拖动：已区分失追、失焦和仍可见的慢帧。** [宿主](../../scripts/webgpu-actor/stage-host.jsx)在不再推进房间的那一帧就通知[当前会话的输入订阅者](../../src/mmdVrShowcase/xr/floorInput.ts)。持有按压的袜面或姿势手柄撤销自己的操作；撕扯时若只丢一帧头姿，恢复后无需重新打开模式，但要重新按住才会产生破口。正常可见的长帧仍计入报告。[成品路径与双眼证据](../performance/actor-tools-regression.md#外置丝袜的裂口与覆盖)。[搭档面板](../../src/mmdVrShowcase/pelvic/store.ts)的离页／换演员／显式交接规则暂缓，等增加持有模式时再收口。

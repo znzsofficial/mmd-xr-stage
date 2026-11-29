@@ -1,3 +1,34 @@
+diff --git a/dist/parser/model/PmdModelParser.js b/dist/parser/model/PmdModelParser.js
+index 23c9036..01db865 100644
+--- a/dist/parser/model/PmdModelParser.js
++++ b/dist/parser/model/PmdModelParser.js
+@@ -29,6 +29,7 @@ export function parsePmd(bytes, options = {}) {
+     const uvs = skipGeometry ? new Float32Array(0) : new Float32Array(vertexCount * 2);
+     const skinIndices = skipGeometry ? new Uint16Array(0) : new Uint16Array(vertexCount * 4);
+     const skinWeights = skipGeometry ? new Float32Array(0) : new Float32Array(vertexCount * 4);
++    const edgeScale = new Float32Array(skipGeometry ? 0 : vertexCount);
+     if (skipGeometry) {
+         reader.skip(vertexCount * pmdVertexByteLength);
+     }
+@@ -50,7 +51,8 @@ export function parsePmd(bytes, options = {}) {
+             const weight = reader.u8() / 100;
+             skinWeights[skin] = weight;
+             skinWeights[skin + 1] = 1 - weight;
+-            reader.skip(1);
++            // A nonzero vertex edge flag disables extrusion even on an outlined material.
++            edgeScale[i] = reader.u8() === 0 ? 1 : 0;
+         }
+     }
+     const indexCount = readCount(reader, "vertex index", { remainingBytesPerEntry: 2 });
+@@ -217,7 +219,7 @@ export function parsePmd(bytes, options = {}) {
+             additionalUvCount: 0,
+             diagnostics
+         },
+-        geometry: { positions, normals, uvs, additionalUvs: [], indices, skinIndices, skinWeights },
++        geometry: { positions, normals, uvs, additionalUvs: [], indices, skinIndices, skinWeights, edgeScale },
+         materials,
+         skeleton,
+         morphs,
 diff --git a/dist/physics/customBulletMmd.d.ts b/dist/physics/customBulletMmd.d.ts
 index efd3adf..c8d0de3 100644
 --- a/dist/physics/customBulletMmd.d.ts
@@ -170,8 +201,98 @@ index ca36aed..fde16bb 100644
      ensureModel(context) {
          const bodies = context.rigidBodies;
          if (!bodies)
+diff --git a/dist/runtime/append.d.ts b/dist/runtime/append.d.ts
+index 27208f6..ac7bfd4 100644
+--- a/dist/runtime/append.d.ts
++++ b/dist/runtime/append.d.ts
+@@ -1,5 +1,5 @@
+ import type * as THREE from "three";
+ import type { RuntimeRestTransform } from "./types.js";
+ export declare function appendTransformOrder(bones: readonly THREE.Bone[]): number[];
+-export declare function applyAppendTransforms(mesh: THREE.SkinnedMesh | undefined, appendOrder: readonly number[], scratchAppendTranslations: THREE.Vector3[], scratchAppendRotations: THREE.Quaternion[], scratchVector3A: THREE.Vector3, scratchQuaternionA: THREE.Quaternion): void;
+-export declare function reapplyAppendTransformsForSources(mesh: THREE.SkinnedMesh | undefined, sourceBoneIndices: ReadonlySet<number>, appendOrder: readonly number[], preAppendTransforms: readonly RuntimeRestTransform[], scratchChangedBoneIndices: Set<number>, scratchReappliedBoneIndices: Set<number>, scratchReapplyAppendTranslations: THREE.Vector3[], scratchReapplyAppendRotations: THREE.Quaternion[], scratchVector3A: THREE.Vector3, scratchQuaternionA: THREE.Quaternion): void;
++export declare function applyAppendTransforms(mesh: THREE.SkinnedMesh | undefined, appendOrder: readonly number[], restTransforms: readonly RuntimeRestTransform[], scratchAppendTranslations: THREE.Vector3[], scratchAppendRotations: THREE.Quaternion[], scratchVector3A: THREE.Vector3, scratchQuaternionA: THREE.Quaternion): void;
++export declare function reapplyAppendTransformsForSources(mesh: THREE.SkinnedMesh | undefined, sourceBoneIndices: ReadonlySet<number>, appendOrder: readonly number[], preAppendTransforms: readonly RuntimeRestTransform[], appendTranslations: readonly THREE.Vector3[], scratchChangedBoneIndices: Set<number>, scratchReappliedBoneIndices: Set<number>, scratchReapplyAppendRotations: THREE.Quaternion[], scratchQuaternionA: THREE.Quaternion): void;
+diff --git a/dist/runtime/append.js b/dist/runtime/append.js
+index 4943449..7e7d6f2 100644
+--- a/dist/runtime/append.js
++++ b/dist/runtime/append.js
+@@ -12,7 +12,7 @@ function readBoneLayer(bone) {
+     const layer = bone.userData.mmdLayer;
+     return Number.isFinite(layer) ? Number(layer) : 0;
+ }
+-export function applyAppendTransforms(mesh, appendOrder, scratchAppendTranslations, scratchAppendRotations, scratchVector3A, scratchQuaternionA) {
++export function applyAppendTransforms(mesh, appendOrder, restTransforms, scratchAppendTranslations, scratchAppendRotations, scratchVector3A, scratchQuaternionA) {
+     if (!mesh) {
+         return;
+     }
+@@ -32,7 +32,8 @@ export function applyAppendTransforms(mesh, appendOrder, scratchAppendTranslatio
+         if (!appendTransform || (!flags?.appendRotate && !flags?.appendTranslate)) {
+             continue;
+         }
+-        const sourceBone = bones[appendTransform.parentIndex];
++        const sourceIndex = appendTransform.parentIndex;
++        const sourceBone = bones[sourceIndex];
+         if (!sourceBone) {
+             continue;
+         }
+@@ -45,23 +46,29 @@ export function applyAppendTransforms(mesh, appendOrder, scratchAppendTranslatio
+             bone.quaternion.multiply(slerpQ);
+         }
+         if (flags.appendTranslate) {
+-            const weightedTranslation = scratchVector3A.copy(!flags.appendLocal && parentHasAppend
+-                ? appendTranslations[appendTransform.parentIndex]
+-                : sourceBone.position);
++            const sourceAppend = appendTranslations[sourceIndex];
++            const weightedTranslation = scratchVector3A;
++            if (!flags.appendLocal && parentHasAppend) {
++                weightedTranslation.copy(sourceAppend);
++            }
++            else {
++                // Recover the authored local delta, excluding the bind offset and any
++                // translation already inherited by the source in this pass.
++                weightedTranslation.subVectors(sourceBone.position, restTransforms[sourceIndex]?.position ?? zeroVector3);
++                weightedTranslation.sub(sourceAppend);
++            }
+             weightedTranslation.multiplyScalar(weight);
+             appendTranslations[index].copy(weightedTranslation);
+             bone.position.add(weightedTranslation);
+         }
+     }
+ }
+-export function reapplyAppendTransformsForSources(mesh, sourceBoneIndices, appendOrder, preAppendTransforms, scratchChangedBoneIndices, scratchReappliedBoneIndices, scratchReapplyAppendTranslations, scratchReapplyAppendRotations, scratchVector3A, scratchQuaternionA) {
++export function reapplyAppendTransformsForSources(mesh, sourceBoneIndices, appendOrder, preAppendTransforms, appendTranslations, scratchChangedBoneIndices, scratchReappliedBoneIndices, scratchReapplyAppendRotations, scratchQuaternionA) {
+     if (!mesh || sourceBoneIndices.size === 0 || preAppendTransforms.length === 0) {
+         return;
+     }
+     const bones = mesh.skeleton.bones;
+-    const appendTranslations = scratchReapplyAppendTranslations;
+     const appendRotations = scratchReapplyAppendRotations;
+-    resetVectorScratchArray(appendTranslations, bones.length);
+     resetQuaternionScratchArray(appendRotations, bones.length);
+     const changedBoneIndices = scratchChangedBoneIndices;
+     const reappliedBoneIndices = scratchReappliedBoneIndices;
+@@ -104,15 +111,9 @@ export function reapplyAppendTransformsForSources(mesh, sourceBoneIndices, appen
+                 bone.quaternion.multiply(weightedRotation);
+             }
+             if (flags.appendTranslate) {
+-                const sourceTranslation = scratchVector3A.copy(!flags.appendLocal && parentHasAppend
+-                    ? appendTranslations[appendTransform.parentIndex]
+-                    : sourceBone.position);
+-                if (flags.appendLocal || !parentHasAppend) {
+-                    sourceTranslation.sub(preAppendTransforms[appendTransform.parentIndex]?.position ?? zeroVector3);
+-                }
+-                const weightedTranslation = sourceTranslation.multiplyScalar(appendTransform.weight);
+-                appendTranslations[index].copy(weightedTranslation);
+-                bone.position.add(weightedTranslation);
++                // IK changes rotations only; restoring the authored pose must not
++                // discard translations already evaluated in append order.
++                bone.position.add(appendTranslations[index]);
+             }
+             reappliedBoneIndices.add(index);
+             changedBoneIndices.add(index);
 diff --git a/dist/runtime/core.d.ts b/dist/runtime/core.d.ts
-index bc9e38c..b458191 100644
+index bc9e38c..78e148b 100644
 --- a/dist/runtime/core.d.ts
 +++ b/dist/runtime/core.d.ts
 @@ -2,6 +2,9 @@ import * as THREE from "three";
@@ -184,8 +305,16 @@ index bc9e38c..b458191 100644
      private readonly frameRate;
      private readonly ikSolver;
      private mesh;
+@@ -23,7 +26,6 @@ export declare class DefaultMmdRuntime implements MmdRuntime {
+     private cachedAppendTransformOrder;
+     private readonly scratchReapplyChangedAppendBoneIndices;
+     private readonly scratchReappliedAppendBoneIndices;
+-    private readonly scratchReapplyAppendTranslations;
+     private readonly scratchReapplyAppendRotations;
+     private readonly scratchVector3A;
+     private readonly scratchQuaternionA;
 diff --git a/dist/runtime/core.js b/dist/runtime/core.js
-index 0802695..b1e7d0e 100644
+index 0802695..864207c 100644
 --- a/dist/runtime/core.js
 +++ b/dist/runtime/core.js
 @@ -17,6 +17,9 @@ import { ensureTuple3ScratchLength } from "./defaultPhysics.js";
@@ -198,7 +327,15 @@ index 0802695..b1e7d0e 100644
      frameRate;
      ikSolver = new CcdIkSolver();
      mesh;
-@@ -85,6 +88,9 @@ export class DefaultMmdRuntime {
+@@ -42,7 +45,6 @@ export class DefaultMmdRuntime {
+     cachedAppendTransformOrder = [];
+     scratchReapplyChangedAppendBoneIndices = new Set();
+     scratchReappliedAppendBoneIndices = new Set();
+-    scratchReapplyAppendTranslations = [];
+     scratchReapplyAppendRotations = [];
+     scratchVector3A = new THREE.Vector3();
+     scratchQuaternionA = new THREE.Quaternion();
+@@ -85,6 +87,9 @@ export class DefaultMmdRuntime {
      };
      scratchStatefulSpringTranslations = [];
      constructor(options = {}) {
@@ -208,7 +345,7 @@ index 0802695..b1e7d0e 100644
          this.frameRate = normalizeFrameRate(options.frameRate ?? 30);
          this.physicsMode = options.physics ?? "none";
          this.physicsBackend = options.physicsBackend;
-@@ -92,24 +98,30 @@ export class DefaultMmdRuntime {
+@@ -92,24 +97,30 @@ export class DefaultMmdRuntime {
          this.state = createFrameState(options.initialSeconds ?? 0, this.frameRate);
      }
      evaluate(seconds, options) {
@@ -243,7 +380,7 @@ index 0802695..b1e7d0e 100644
          if (options?.physics === false) {
              if (!this.physicsDisabled) {
                  this.resetPhysicsState();
-@@ -118,7 +130,7 @@ export class DefaultMmdRuntime {
+@@ -118,7 +129,7 @@ export class DefaultMmdRuntime {
          }
          else {
              this.stepStatefulSpringPhysics();
@@ -252,7 +389,15 @@ index 0802695..b1e7d0e 100644
              this.physicsDisabled = false;
          }
          this.mesh?.skeleton.update();
-@@ -281,10 +293,10 @@ export class DefaultMmdRuntime {
+@@ -216,7 +227,6 @@ export class DefaultMmdRuntime {
+         this.cachedAppendTransformOrder = appendTransformOrder(mesh.skeleton.bones);
+         prepareVector3ScratchArray(this.scratchAppendTranslations, boneCount);
+         prepareQuaternionScratchArray(this.scratchAppendRotations, boneCount);
+-        prepareVector3ScratchArray(this.scratchReapplyAppendTranslations, boneCount);
+         prepareQuaternionScratchArray(this.scratchReapplyAppendRotations, boneCount);
+         preparePreAppendTransforms(mesh.skeleton.bones, this.preAppendTransforms);
+         this.restTransforms = mesh.skeleton.bones.map((bone) => ({
+@@ -281,10 +291,10 @@ export class DefaultMmdRuntime {
              transform.quaternion.copy(bone.quaternion);
          }
      }
@@ -265,7 +410,7 @@ index 0802695..b1e7d0e 100644
              this.reapplyCurrentAppendTransformsForSources(sourceBoneIndices);
              return sourceBoneIndices;
          }
-@@ -293,7 +305,7 @@ export class DefaultMmdRuntime {
+@@ -293,7 +303,7 @@ export class DefaultMmdRuntime {
          for (const chain of chains) {
              this.scratchSingleIkChain[0] = chain;
              this.scratchSingleIkChain.length = 1;
@@ -274,7 +419,20 @@ index 0802695..b1e7d0e 100644
              for (const index of chainSourceBoneIndices) {
                  changedBoneIndices.add(index);
              }
-@@ -365,6 +377,10 @@ export class DefaultMmdRuntime {
+@@ -331,10 +341,10 @@ export class DefaultMmdRuntime {
+         this.bonePhysicsToggles = bonePhysicsToggles;
+     }
+     applyCurrentAppendTransforms() {
+-        applyAppendTransforms(this.mesh, this.cachedAppendTransformOrder, this.scratchAppendTranslations, this.scratchAppendRotations, this.scratchVector3A, this.scratchQuaternionA);
++        applyAppendTransforms(this.mesh, this.cachedAppendTransformOrder, this.restTransforms, this.scratchAppendTranslations, this.scratchAppendRotations, this.scratchVector3A, this.scratchQuaternionA);
+     }
+     reapplyCurrentAppendTransformsForSources(sourceBoneIndices) {
+-        reapplyAppendTransformsForSources(this.mesh, sourceBoneIndices, this.cachedAppendTransformOrder, this.preAppendTransforms, this.scratchReapplyChangedAppendBoneIndices, this.scratchReappliedAppendBoneIndices, this.scratchReapplyAppendTranslations, this.scratchReapplyAppendRotations, this.scratchVector3A, this.scratchQuaternionA);
++        reapplyAppendTransformsForSources(this.mesh, sourceBoneIndices, this.cachedAppendTransformOrder, this.preAppendTransforms, this.scratchAppendTranslations, this.scratchReapplyChangedAppendBoneIndices, this.scratchReappliedAppendBoneIndices, this.scratchReapplyAppendRotations, this.scratchQuaternionA);
+     }
+     stepStatefulSpringPhysics() {
+         const mesh = this.mesh;
+@@ -365,6 +375,10 @@ export class DefaultMmdRuntime {
      }
      captureDebugStage(stage) {
          const mesh = this.mesh;
@@ -990,25 +1148,31 @@ index 40c3422..b613423 100644
      switch (sphereMode) {
          case "multiply":
 diff --git a/dist/three/material/material-shadow.d.ts b/dist/three/material/material-shadow.d.ts
-index c1340e2..e406076 100644
+index c1340e2..89ffd71 100644
 --- a/dist/three/material/material-shadow.d.ts
 +++ b/dist/three/material/material-shadow.d.ts
-@@ -1,2 +1,6 @@
+@@ -1,2 +1,11 @@
  import * as THREE from "three";
++type ShadowCaster = THREE.Material & {
++    map?: THREE.Texture | null;
++    alphaMap?: THREE.Texture | null;
++};
  export declare function createMmdShadowDepthMaterial(sourceMaterial: THREE.Material | undefined): THREE.MeshDepthMaterial;
 +export declare function readMmdSubTexture(material: THREE.Material): THREE.Texture | undefined;
 +/** Three copies the current base map and cutoff onto custom overrides before the shadow hook. */
 +export declare function enableMmdSubTextureShadows(mesh: THREE.SkinnedMesh, onlyMaterialIndex?: number): void;
-+export declare function attachMmdSubTextureShadowCoverage(caster: THREE.Material): (source: THREE.Material, uv1: boolean, grouped?: boolean) => void;
++export declare function attachMmdSubTextureShadowCoverage(caster: ShadowCaster): (source: THREE.Material, uv1: boolean, grouped?: boolean) => void;
++export {};
 diff --git a/dist/three/material/material-shadow.js b/dist/three/material/material-shadow.js
-index 25ae2b8..445636a 100644
+index 25ae2b8..f832f69 100644
 --- a/dist/three/material/material-shadow.js
 +++ b/dist/three/material/material-shadow.js
-@@ -1,12 +1,14 @@
+@@ -1,12 +1,15 @@
  import * as THREE from "three";
 +import { mmdMaterialCastsShadow } from "./material-metadata.js";
  import { attachMmdSdefSkinning } from "./material-sdef.js";
 +import { injectMmdSubTextureSample, materialHasTextureMap } from "./material-shader-hooks.js";
++const installed = new WeakSet();
  export function createMmdShadowDepthMaterial(sourceMaterial) {
      const material = new THREE.MeshDepthMaterial({
          depthPacking: THREE.RGBADepthPacking,
@@ -1020,7 +1184,7 @@ index 25ae2b8..445636a 100644
          material.map = sourceMaterial.map;
      }
      attachMmdSdefSkinning(material);
-@@ -16,6 +18,84 @@ export function createMmdShadowDepthMaterial(sourceMaterial) {
+@@ -16,6 +19,99 @@ export function createMmdShadowDepthMaterial(sourceMaterial) {
      };
      return material;
  }
@@ -1030,11 +1194,14 @@ index 25ae2b8..445636a 100644
 +}
 +/** Three copies the current base map and cutoff onto custom overrides before the shadow hook. */
 +export function enableMmdSubTextureShadows(mesh, onlyMaterialIndex) {
++    if (installed.has(mesh))
++        return;
 +    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
 +    const single = onlyMaterialIndex !== undefined ? materials[onlyMaterialIndex]
 +        : materials.length === 1 ? materials[0] : undefined;
 +    if (!(single ? readMmdSubTexture(single) : materials.some(readMmdSubTexture)))
 +        return;
++    installed.add(mesh);
 +    const depth = mesh.customDepthMaterial ??= createMmdShadowDepthMaterial(single);
 +    const distance = mesh.customDistanceMaterial ??= new THREE.MeshDistanceMaterial({
 +        map: single && materialHasTextureMap(single) ? single.map : null
@@ -1046,9 +1213,10 @@ index 25ae2b8..445636a 100644
 +    mesh.onBeforeShadow = function (...args) {
 +        before.apply(this, args);
 +        const group = args[6];
-+        const source = Array.isArray(mesh.material) ? mesh.material[group?.materialIndex ?? onlyMaterialIndex ?? 0] : mesh.material;
++        const materials = mesh.material;
++        const source = Array.isArray(materials) ? materials[group?.materialIndex ?? onlyMaterialIndex ?? 0] : materials;
 +        const bind = args[5] === depth ? bindDepth : args[5] === distance ? bindDistance : undefined;
-+        bind?.(source, args[4].hasAttribute("uv1"), !single);
++        bind?.(source, args[4].hasAttribute("uv1"), onlyMaterialIndex === undefined && Array.isArray(materials) && materials.length > 1);
 +    };
 +}
 +export function attachMmdSubTextureShadowCoverage(caster) {
@@ -1059,6 +1227,9 @@ index 25ae2b8..445636a 100644
 +    let sample = false;
 +    let hasUv1 = false;
 +    let skip = false;
++    let baseMapChannel = caster.map?.channel;
++    let alphaMapChannel = caster.alphaMap?.channel;
++    let side = caster.side;
 +    const compile = caster.onBeforeCompile.bind(caster);
 +    const key = caster.customProgramCacheKey.bind(caster);
 +    caster.customProgramCacheKey = () => `${key()}-yw-mmd-shadow-${variant}`;
@@ -1085,10 +1256,10 @@ index 25ae2b8..445636a 100644
 +        skip = !!texture && !!flags && !mmdMaterialCastsShadow(flags);
 +        sample = !!texture && !skip;
 +        hasUv1 = uv1;
++        map.value = sample ? texture : undefined;
 +        if (texture && sample) {
 +            if (texture.matrixAutoUpdate)
 +                texture.updateMatrix();
-+            map.value = texture;
 +            transform.value = texture.matrix;
 +            // Alpha zero with PMX caster flags still writes depth, but texture holes remain holes.
 +            opacity.value = !source.colorWrite && source.opacity === 0 ? 1 : source.opacity;
@@ -1096,8 +1267,16 @@ index 25ae2b8..445636a 100644
 +        // A grouped WebGL override otherwise reuses the last slot's uniforms
 +        // when two consecutive draws have the same shader and material identity.
 +        const next = `${skip ? "skip" : sample ? (uv1 ? "uv1" : "zeroUv") : "base"}${grouped ? `-${source.uuid}` : ""}`;
-+        if (next !== variant) {
++        const nextBaseMapChannel = caster.map?.channel;
++        const nextAlphaMapChannel = caster.alphaMap?.channel;
++        // Three copies these fields without advancing the caster's version, even
++        // though they select the generated shader's defines and UV attributes.
++        if (next !== variant || baseMapChannel !== nextBaseMapChannel ||
++            alphaMapChannel !== nextAlphaMapChannel || side !== caster.side) {
 +            variant = next;
++            baseMapChannel = nextBaseMapChannel;
++            alphaMapChannel = nextAlphaMapChannel;
++            side = caster.side;
 +            caster.needsUpdate = true;
 +        }
 +    };
@@ -1233,6 +1412,28 @@ index 20234e3..d71adfa 100644
              material.userData.mmdSphereTexture = sphereTexture;
              attachMmdSphereTexture(material, mmdMaterial.sphereMode, sphereTexture);
          }
+diff --git a/dist/three/model-mesh.js b/dist/three/model-mesh.js
+index 82c22e7..a80ff73 100644
+--- a/dist/three/model-mesh.js
++++ b/dist/three/model-mesh.js
+@@ -158,6 +158,8 @@ function shouldCreateMorphSplitMeshes(modelData) {
+     return estimatedDenseBytes >= 64 * 1024 * 1024;
+ }
+ function createRuntimeIkChains(modelData) {
++    // The PMD control weight represents one quarter of the CCD angle in radians.
++    const angleScale = modelData.metadata.format === "pmd" ? 4 : 1;
+     return modelData.skeleton.bones
+         .map((bone, boneIndex) => {
+         if (!bone.ik) {
+@@ -167,7 +169,7 @@ function createRuntimeIkChains(modelData) {
+             goalBoneIndex: boneIndex,
+             effectorBoneIndex: bone.ik.targetIndex,
+             iterationCount: bone.ik.loopCount,
+-            maxAnglePerIteration: bone.ik.limitAngle,
++            maxAnglePerIteration: bone.ik.limitAngle * angleScale,
+             links: bone.ik.links.map((link) => ({
+                 boneIndex: link.boneIndex,
+                 enabled: true,
 diff --git a/dist/three/outline.d.ts b/dist/three/outline.d.ts
 index 32e9984..4bd3c8a 100644
 --- a/dist/three/outline.d.ts
@@ -1445,8 +1646,23 @@ index 21175b4..4816acc 100644
      if (!isLoaderPerformanceEnabled(options)) {
          return undefined;
      }
+diff --git a/dist/three/reference-shadow-pass.d.ts b/dist/three/reference-shadow-pass.d.ts
+index ac605ff..182985d 100644
+--- a/dist/three/reference-shadow-pass.d.ts
++++ b/dist/three/reference-shadow-pass.d.ts
+@@ -13,7 +13,10 @@ export declare class MmdWebGlReferenceShadowPass {
+     get empty(): boolean;
+     constructor(renderer: THREE.WebGLRenderer, light: THREE.DirectionalLight);
+     add(root: THREE.Object3D): void;
++    private syncSources;
++    private createCaster;
+     remove(root: THREE.Object3D): void;
+     dispose(): void;
+     render(scene: THREE.Scene, camera: THREE.Camera, enabled: boolean, mode: number): void;
++    private renderShadowMap;
+ }
 diff --git a/dist/three/reference-shadow-pass.js b/dist/three/reference-shadow-pass.js
-index bc32f73..9103844 100644
+index bc32f73..e5ce833 100644
 --- a/dist/three/reference-shadow-pass.js
 +++ b/dist/three/reference-shadow-pass.js
 @@ -4,6 +4,7 @@ import { attachMmdReferenceShadow } from "./material/material-reference-shadow.j
@@ -1457,21 +1673,74 @@ index bc32f73..9103844 100644
  /** R32F z/w color target, separate from the raster depth buffer, as in MMD. */
  export class MmdWebGlReferenceShadowPass {
      renderer;
-@@ -49,6 +50,7 @@ export class MmdWebGlReferenceShadowPass {
-                 if (material.userData.mmdMaterial)
-                     attachMmdReferenceShadow(material, this.uniforms);
-                 const caster = new THREE.MeshDepthMaterial({ side: material.side, blending: THREE.NoBlending });
-+                const subTexture = readMmdSubTexture(material);
-                 attachMmdSdefSkinning(caster);
-                 const compile = caster.onBeforeCompile.bind(caster);
-                 caster.onBeforeCompile = (shader, renderer) => {
-@@ -58,9 +60,34 @@ export class MmdWebGlReferenceShadowPass {
- uniform mat4 mmdReferenceMatrix; varying vec4 vMmdDepth;`)
-                         .replace("#include <project_vertex>", `#include <project_vertex>
- vMmdDepth = mmdReferenceMatrix * modelMatrix * vec4(transformed, 1.0);`);
+@@ -36,105 +37,183 @@ export class MmdWebGlReferenceShadowPass {
+         };
+     }
+     add(root) {
+-        if (this.roots.has(root))
++        if (this.disposed || this.roots.has(root))
+             return;
+         const entries = [];
+         root.traverse(object => {
+             const mesh = object;
+             if (!mesh.isMesh)
+                 return;
+-            const source = mesh.material;
+-            const materials = Array.isArray(source) ? source : [source];
+-            const depth = materials.map(material => {
+-                if (material.userData.mmdMaterial)
+-                    attachMmdReferenceShadow(material, this.uniforms);
+-                const caster = new THREE.MeshDepthMaterial({ side: material.side, blending: THREE.NoBlending });
+-                attachMmdSdefSkinning(caster);
+-                const compile = caster.onBeforeCompile.bind(caster);
+-                caster.onBeforeCompile = (shader, renderer) => {
+-                    compile(shader, renderer);
+-                    shader.uniforms.mmdReferenceMatrix = this.uniforms.mmdReferenceMatrix;
+-                    shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>
+-uniform mat4 mmdReferenceMatrix; varying vec4 vMmdDepth;`)
+-                        .replace("#include <project_vertex>", `#include <project_vertex>
+-vMmdDepth = mmdReferenceMatrix * modelMatrix * vec4(transformed, 1.0);`);
 -                    shader.fragmentShader = `varying vec4 vMmdDepth; void main() { gl_FragColor = vec4(vMmdDepth.z / vMmdDepth.w, 0.0, 0.0, 1.0); }`;
-+                    const output = "gl_FragColor = vec4(vMmdDepth.z / vMmdDepth.w, 0.0, 0.0, 1.0);";
-+                    shader.fragmentShader = subTexture ? `
+-                };
+-                caster.customProgramCacheKey = () => "mmd-reference-depth-sdef";
+-                return caster;
+-            });
+-            entries.push({ mesh, source, depth: Array.isArray(source) ? depth : depth[0], sourceMaterials: materials, depthMaterials: depth });
++            const entry = { mesh, sourceMaterials: [], depthMaterials: [] };
++            this.syncSources(entry, mesh.material);
++            entries.push(entry);
+         });
+         this.roots.set(root, entries);
+     }
++    syncSources(entry, source) {
++        const materials = Array.isArray(source) ? source : [source];
++        for (let i = 0; i < materials.length; i++) {
++            const material = materials[i];
++            if (material.userData.mmdMaterial && material.userData.mmdReferenceShadow !== this.uniforms) {
++                attachMmdReferenceShadow(material, this.uniforms);
++            }
++            if (entry.sourceMaterials[i] === material)
++                continue;
++            entry.depthMaterials[i]?.dispose();
++            entry.depthMaterials[i] = this.createCaster(material);
++            entry.sourceMaterials[i] = material;
++        }
++        while (entry.depthMaterials.length > materials.length)
++            entry.depthMaterials.pop()?.dispose();
++        entry.sourceMaterials.length = materials.length;
++    }
++    createCaster(source) {
++        const caster = new THREE.MeshDepthMaterial({ side: source.side, blending: THREE.NoBlending });
++        attachMmdSdefSkinning(caster);
++        const compile = caster.onBeforeCompile.bind(caster);
++        caster.onBeforeCompile = (shader, renderer) => {
++            compile(shader, renderer);
++            shader.uniforms.mmdReferenceMatrix = this.uniforms.mmdReferenceMatrix;
++            shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>
++uniform mat4 mmdReferenceMatrix; varying vec4 vMmdDepth;`)
++                .replace("#include <project_vertex>", `#include <project_vertex>
++vMmdDepth = mmdReferenceMatrix * modelMatrix * vec4(transformed, 1.0);`);
++            shader.fragmentShader = `
 +#include <common>
 +#include <uv_pars_fragment>
 +#include <map_pars_fragment>
@@ -1483,24 +1752,172 @@ index bc32f73..9103844 100644
 +  #include <map_fragment>
 +  #include <alphamap_fragment>
 +  #include <alphatest_fragment>
-+  ${output}
-+}`
-+                        : `varying vec4 vMmdDepth; void main() { ${output} }`;
-                 };
-                 caster.customProgramCacheKey = () => "mmd-reference-depth-sdef";
-+                if (subTexture) {
-+                    const source = material;
-+                    const bind = attachMmdSubTextureShadowCoverage(caster);
-+                    caster.onBeforeRender = (_renderer, _scene, _camera, geometry) => {
-+                        caster.map = source.map;
-+                        caster.alphaMap = source.alphaMap;
-+                        caster.alphaTest = source.alphaTest;
-+                        bind(source, geometry.hasAttribute("uv1"));
-+                    };
++  gl_FragColor = vec4(vMmdDepth.z / vMmdDepth.w, 0.0, 0.0, 1.0);
++}`;
++        };
++        caster.customProgramCacheKey = () => "mmd-reference-depth-sdef";
++        const bind = attachMmdSubTextureShadowCoverage(caster);
++        caster.onBeforeRender = (_renderer, _scene, _camera, geometry) => {
++            const hasSubTexture = readMmdSubTexture(source) !== undefined;
++            caster.map = hasSubTexture ? source.map ?? null : null;
++            caster.alphaMap = hasSubTexture ? source.alphaMap ?? null : null;
++            caster.alphaTest = hasSubTexture ? source.alphaTest : 0;
++            caster.side = source.side;
++            bind(source, geometry.hasAttribute("uv1"));
++        };
++        return caster;
++    }
+     remove(root) {
+         const entries = this.roots.get(root);
+         if (!entries)
+             return;
++        this.roots.delete(root);
+         for (const entry of entries) {
+             for (const material of entry.depthMaterials)
+                 material.dispose();
+         }
+-        this.roots.delete(root);
+     }
+     dispose() {
+         if (this.disposed)
+             return;
+         this.disposed = true;
+-        for (const root of this.roots.keys())
+-            this.remove(root);
+         this.uniforms.mmdReferenceEnabled.value = 0;
+-        this.target.dispose();
+-        this.projection.release();
++        try {
++            for (const root of this.roots.keys())
++                this.remove(root);
++        }
++        finally {
++            try {
++                this.target.dispose();
++            }
++            finally {
++                this.projection.release();
++            }
++        }
+     }
+     render(scene, camera, enabled, mode) {
+-        this.uniforms.mmdReferenceEnabled.value = enabled ? 1 : 0;
+-        this.projection.update(mode);
+         const renderer = this.renderer;
++        if (this.disposed) {
++            renderer.render(scene, camera);
++            return;
++        }
++        this.uniforms.mmdReferenceEnabled.value = 0;
++        this.projection.update(mode);
+         const oldShadow = renderer.shadowMap.enabled;
++        renderer.shadowMap.enabled = false;
++        try {
++            if (enabled) {
++                this.renderShadowMap(scene);
++                this.uniforms.mmdReferenceEnabled.value = 1;
++            }
++            renderer.render(scene, camera);
++        }
++        finally {
++            renderer.shadowMap.enabled = oldShadow;
++        }
++    }
++    renderShadowMap(scene) {
++        const renderer = this.renderer;
+         const oldTarget = renderer.getRenderTarget();
++        const cubeFace = renderer.getActiveCubeFace();
++        const mipLevel = renderer.getActiveMipmapLevel();
+         const background = scene.background;
+         const override = scene.overrideMaterial;
++        const shadowCamera = this.light.shadow.camera;
++        const layerMask = shadowCamera.layers.mask;
++        const { autoClear, autoClearColor, autoClearDepth } = renderer;
++        const originalMaterials = new Map();
++        const drawRanges = new Map();
+         renderer.getClearColor(this.clearColor);
+         const alpha = renderer.getClearAlpha();
+-        renderer.shadowMap.enabled = false;
+         try {
+-            if (enabled) {
+-                for (const entries of this.roots.values())
+-                    for (const entry of entries) {
+-                        const source = entry.sourceMaterials;
+-                        const depth = entry.depthMaterials;
+-                        for (let i = 0; i < depth.length; i++) {
+-                            depth[i].visible = entry.mesh.castShadow && castsMmdReferenceShadow(source[i]);
+-                        }
+-                        entry.mesh.material = entry.depth;
++            for (const entries of this.roots.values())
++                for (const entry of entries) {
++                    const { mesh, sourceMaterials, depthMaterials } = entry;
++                    if (originalMaterials.has(mesh))
++                        continue;
++                    const source = mesh.material;
++                    this.syncSources(entry, source);
++                    for (let i = 0; i < depthMaterials.length; i++) {
++                        depthMaterials[i].visible = mesh.castShadow && castsMmdReferenceShadow(sourceMaterials[i]);
+                     }
+-                scene.background = null;
+-                scene.overrideMaterial = null;
+-                renderer.setRenderTarget(this.target);
+-                renderer.setClearColor(0xffffff, 1);
+-                this.light.shadow.camera.layers.set(MMD_SELF_SHADOW_LAYER);
+-                renderer.render(scene, this.light.shadow.camera);
+-            }
+-        }
+-        catch (error) {
+-            renderer.shadowMap.enabled = oldShadow;
+-            throw error;
++                    originalMaterials.set(mesh, source);
++                    if (mesh.userData.mmdMaterialRenderProxy && !drawRanges.has(mesh.geometry)) {
++                        drawRanges.set(mesh.geometry, { ...mesh.geometry.drawRange });
++                    }
++                    mesh.material = Array.isArray(source) ? depthMaterials : depthMaterials[0];
 +                }
-                 return caster;
-             });
-             entries.push({ mesh, source, depth: Array.isArray(source) ? depth : depth[0], sourceMaterials: materials, depthMaterials: depth });
++            scene.background = null;
++            scene.overrideMaterial = null;
++            renderer.setRenderTarget(this.target);
++            renderer.setClearColor(0xffffff, 1);
++            renderer.autoClear = true;
++            renderer.autoClearColor = true;
++            renderer.autoClearDepth = true;
++            shadowCamera.layers.set(MMD_SELF_SHADOW_LAYER);
++            renderer.render(scene, shadowCamera);
+         }
+         finally {
+-            for (const entries of this.roots.values())
+-                for (const entry of entries)
+-                    entry.mesh.material = entry.source;
++            for (const [mesh, material] of originalMaterials)
++                mesh.material = material;
++            // Three omits onAfterRender when a draw throws. Shared proxy geometry
++            // must retain its regular draw range even then.
++            for (const [geometry, { start, count }] of drawRanges)
++                geometry.setDrawRange(start, count);
+             scene.background = background;
+             scene.overrideMaterial = override;
+-            renderer.setRenderTarget(oldTarget);
+-            renderer.setClearColor(this.clearColor, alpha);
+-        }
+-        try {
+-            renderer.render(scene, camera);
+-        }
+-        finally {
+-            renderer.shadowMap.enabled = oldShadow;
++            shadowCamera.layers.mask = layerMask;
++            renderer.autoClear = autoClear;
++            renderer.autoClearColor = autoClearColor;
++            renderer.autoClearDepth = autoClearDepth;
++            try {
++                renderer.setRenderTarget(oldTarget, cubeFace, mipLevel);
++            }
++            finally {
++                renderer.setClearColor(this.clearColor, alpha);
++            }
+         }
+     }
+ }
 diff --git a/dist/three/texture-alpha.d.ts b/dist/three/texture-alpha.d.ts
 index 9ce5b97..5b9bddd 100644
 --- a/dist/three/texture-alpha.d.ts
@@ -1681,6 +2098,83 @@ index 655badb..647d755 100644
                  }
                  if (request.alphaMode) {
                      texture.userData.mmdTextureAlphaMode = request.alphaMode;
+diff --git a/dist/three/texture-source.js b/dist/three/texture-source.js
+index d22a5ac..6814316 100644
+--- a/dist/three/texture-source.js
++++ b/dist/three/texture-source.js
+@@ -46,17 +46,68 @@ export function resolveAdjacentTexture(texturePath, modelUrl) {
+     if (!modelUrl) {
+         return undefined;
+     }
++    const reference = texturePath.trimEnd();
++    if (/^[a-z]:/i.test(reference) || reference.startsWith("\\")) {
++        return undefined;
++    }
++    const absolute = isAbsoluteUrl(reference);
++    const path = absolute || reference.startsWith("//")
++        ? reference
++        : encodeAdjacentTexturePath(normalizeMmdTexturePath(reference));
++    if (!path) {
++        return undefined;
++    }
+     if (typeof location === "undefined" && !isAbsoluteUrl(modelUrl)) {
++        if (absolute || path.startsWith("/")) {
++            return path;
++        }
+         const normalizedModelUrl = normalizeMmdTexturePath(modelUrl);
+         const basePath = normalizedModelUrl.includes("/")
+             ? normalizedModelUrl.slice(0, normalizedModelUrl.lastIndexOf("/") + 1)
+             : "";
+-        return `${basePath}${normalizeMmdTexturePath(texturePath)}`;
++        return `${basePath}${path}`;
++    }
++    try {
++        return new URL(path, new URL(".", new URL(modelUrl, browserBaseHref()))).toString();
++    }
++    catch {
++        return undefined;
+     }
+-    if (typeof location === "undefined" && isAbsoluteUrl(modelUrl)) {
+-        return new URL(normalizeMmdTexturePath(texturePath), new URL(".", modelUrl)).toString();
++}
++function encodeAdjacentTexturePath(path) {
++    const segments = [];
++    for (const segment of path.split("/")) {
++        if (!segment)
++            continue;
++        if (segment === "." || segment === "..") {
++            segments.push(segment);
++            continue;
++        }
++        // Validate nested escapes before passing the URL to a server. Only the first
++        // UTF-8 decoding affects the requested filename.
++        let checked = segment;
++        while (/%[\da-f]{2}/i.test(checked)) {
++            checked = checked.replace(/%([\da-f]{2})/gi, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)));
++        }
++        // eslint-disable-next-line no-control-regex -- C0 controls and DEL are invalid path characters.
++        if (checked === "." || checked === ".." || /[/\\\x00-\x1f\x7f]/.test(checked)) {
++            return undefined;
++        }
++        let filename = segment;
++        try {
++            filename = decodeURIComponent(segment);
++        }
++        catch { /* Preserve literal percent signs. */ }
++        try {
++            segments.push(encodeURIComponent(filename));
++        }
++        catch {
++            return undefined;
++        }
+     }
+-    return new URL(normalizeMmdTexturePath(texturePath), new URL(".", new URL(modelUrl, browserBaseHref()))).toString();
++    if (!segments.length)
++        return undefined;
++    return (path.startsWith("/") ? "/" : "") + segments.join("/");
+ }
+ export function isAbsoluteUrl(url) {
+     return /^[a-z][a-z\d+.-]*:/i.test(url);
 diff --git a/dist/three/textures.d.ts b/dist/three/textures.d.ts
 index 1670f0a..d546821 100644
 --- a/dist/three/textures.d.ts
@@ -1769,6 +2263,66 @@ index 0000000..57292f0
 +                update(weights);
 +    };
 +}
+diff --git a/dist/webgpu/bone-palette.d.ts b/dist/webgpu/bone-palette.d.ts
+new file mode 100644
+index 0000000..4b53af6
+--- /dev/null
++++ b/dist/webgpu/bone-palette.d.ts
+@@ -0,0 +1,3 @@
++import { type NodeBuilder, type SkinnedMesh } from "three/webgpu";
++export declare function canShareMmdTslBonePalette(builder: NodeBuilder, mesh: SkinnedMesh): boolean;
++export declare function sharedMmdTslBonePalette(builder: NodeBuilder, mesh: SkinnedMesh): import("three/webgpu").BufferNode<string, Float32Array<ArrayBufferLike>>;
+diff --git a/dist/webgpu/bone-palette.js b/dist/webgpu/bone-palette.js
+new file mode 100644
+index 0000000..7784636
+--- /dev/null
++++ b/dist/webgpu/bone-palette.js
+@@ -0,0 +1,45 @@
++import { REVISION } from "three/webgpu";
++import * as TSL from "three/tsl";
++const threeRevision = Number.parseInt(REVISION, 10);
++const componentsPerBone = 16;
++const palettes = new WeakMap();
++export function canShareMmdTslBonePalette(builder, mesh) {
++    const native = builder;
++    const count = mesh.skeleton.bones.length;
++    const backend = builder.renderer.backend;
++    return threeRevision === 187 && backend.isWebGPUBackend === true && count > 0 &&
++        typeof native.objectSpecific === "boolean" && !native.needsPreviousData() &&
++        count * componentsPerBone * Float32Array.BYTES_PER_ELEMENT <= native.getUniformBufferLimit();
++}
++export function sharedMmdTslBonePalette(builder, mesh) {
++    builder.objectSpecific = true;
++    const count = mesh.skeleton.bones.length;
++    let current = palettes.get(mesh);
++    if (current?.count !== count) {
++        current = createPalette(mesh, count);
++        palettes.set(mesh, current);
++    }
++    return current.buffer;
++}
++function createPalette(mesh, count) {
++    const length = count * componentsPerBone;
++    const group = TSL.sharedUniformGroup("mmdBones");
++    let source = mesh.skeleton.boneMatrices;
++    if (!source)
++        throw new Error("The MMD skeleton must initialize its matrix array before drawing");
++    let view = source.subarray(0, length);
++    const buffer = TSL.buffer(view, "mat4", count).setGroup(group).setName("mmdBoneMatrices");
++    buffer.onFrameUpdate((frame) => {
++        const skeleton = mesh.skeleton;
++        skeleton.update();
++        const matrices = skeleton.boneMatrices;
++        if (matrices && source !== matrices) {
++            // Three can replace the CPU array when another renderer needs a bone texture.
++            source = matrices;
++            view = source.subarray(0, length);
++        }
++        group.update(frame);
++        return view;
++    });
++    return { count, buffer };
++}
 diff --git a/dist/webgpu/index.d.ts b/dist/webgpu/index.d.ts
 index 48d661f..3b93dd0 100644
 --- a/dist/webgpu/index.d.ts
@@ -1792,15 +2346,27 @@ index 5eac275..d218db7 100644
 -export { computeMmdTslSparsePositionMorphs, disposeMmdTslSparsePositionMorphs, enableMmdTslSparsePositionMorphs } from "./sparse-morph-runtime.js";
 +export { computeMmdTslSparsePositionMorphs, disposeMmdTslSparsePositionMorphs, enableMmdTslSparsePositionMorphs, invalidateMmdTslSparseMorphOutputs } from "./sparse-morph-runtime.js";
  export { createMmdTslModelLoadOptions, createMmdTslPipeline, createModelLoadOptions } from "./pipeline.js";
+diff --git a/dist/webgpu/material-assembly.d.ts b/dist/webgpu/material-assembly.d.ts
+index c822876..4084a08 100644
+--- a/dist/webgpu/material-assembly.d.ts
++++ b/dist/webgpu/material-assembly.d.ts
+@@ -3,6 +3,7 @@ export interface MmdTslMaterialAssemblyOptions {
+     readonly respectMaterialShadowFlags?: boolean;
+     readonly appendOutlineGroups?: boolean;
+     readonly forceOutlineGroups?: boolean;
++    readonly shareBoneMatrices?: boolean;
+     readonly dedicatedShadowVisibilityNode?: THREE.Node<"float">;
+     /**
+      * When true, materials emit gamma-space composite RGB and must be paired with
 diff --git a/dist/webgpu/material-assembly.js b/dist/webgpu/material-assembly.js
-index c7600eb..64e4db0 100644
+index c7600eb..f46cfc1 100644
 --- a/dist/webgpu/material-assembly.js
 +++ b/dist/webgpu/material-assembly.js
 @@ -1,6 +1,8 @@
  import * as THREE from "three/webgpu";
  import * as TSL from "three/tsl";
  import { createMmdTslToonMaterial, syncMmdTslMaterialState } from "./material-core.js";
-+import { enableMmdTslSdefShadows, prepareMmdTslSdefGeometry, setupMmdTslSdefPosition } from "./sdef-skinning.js";
++import { enableMmdTslSdefShadows, prepareMmdTslSdefGeometry, setupMmdTslSdefPosition, setupMmdTslSharedPosition } from "./sdef-skinning.js";
 +import { enableMmdTslSubTextureShadows } from "./subtexture-shadow.js";
  const sourceMaterialDisposalStates = new WeakMap();
  /** @experimental */
@@ -1841,7 +2407,7 @@ index c7600eb..64e4db0 100644
      }
      return material;
  }
-@@ -82,9 +93,12 @@ function disposeSourceMaterialOnce(sourceMaterial) {
+@@ -82,9 +93,14 @@ function disposeSourceMaterialOnce(sourceMaterial) {
  }
  /** @experimental */
  export function replaceMmdModelMaterialsWithTsl(mesh, options = {}) {
@@ -1849,12 +2415,14 @@ index c7600eb..64e4db0 100644
      const sourceMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
      const nodeMaterials = sourceMaterials.map((sourceMaterial) => {
          const nodeMaterial = createMmdTslMaterialFromSource(sourceMaterial, options);
-+        if (sdef)
++        if (options.shareBoneMatrices)
++            nodeMaterial.setupPosition = setupMmdTslSharedPosition;
++        else if (sdef)
 +            nodeMaterial.setupPosition = setupMmdTslSdefPosition;
          // Replacement transfers the source material's lifetime to the node
          // material without disposing textures that remain in the TSL graph.
          nodeMaterial.addEventListener("dispose", disposeSourceMaterialOnce(sourceMaterial));
-@@ -94,10 +108,15 @@ export function replaceMmdModelMaterialsWithTsl(mesh, options = {}) {
+@@ -94,10 +110,15 @@ export function replaceMmdModelMaterialsWithTsl(mesh, options = {}) {
      if (options.appendOutlineGroups === true) {
          appendMmdTslOutlineGroups(mesh, options);
      }
@@ -1870,7 +2438,7 @@ index c7600eb..64e4db0 100644
      const bodyGroups = mesh.geometry.groups.map((group) => ({
          start: group.start,
          count: group.count,
-@@ -110,10 +129,13 @@ export function appendMmdTslOutlineGroups(mesh, options = {}) {
+@@ -110,10 +131,15 @@ export function appendMmdTslOutlineGroups(mesh, options = {}) {
              continue;
          }
          const metadata = readMmdMaterialMetadata(sourceMaterial);
@@ -1880,12 +2448,14 @@ index c7600eb..64e4db0 100644
              continue;
          }
          const outlineMaterial = createMmdTslOutlineMaterial(metadata, options, group.materialIndex);
-+        if (sdef)
++        if (options.shareBoneMatrices)
++            outlineMaterial.setupPosition = setupMmdTslSharedPosition;
++        else if (sdef)
 +            outlineMaterial.setupPosition = setupMmdTslSdefPosition;
          const outlineMaterialIndex = materialList.length;
          materialList.push(outlineMaterial);
          mesh.geometry.addGroup(group.start, group.count, outlineMaterialIndex);
-@@ -137,6 +159,7 @@ function createMmdTslOutlineMaterial(metadata, options, sourceMaterialIndex) {
+@@ -137,6 +163,7 @@ function createMmdTslOutlineMaterial(metadata, options, sourceMaterialIndex) {
      const material = new THREE.MeshBasicNodeMaterial({
          color: new THREE.Color(edgeColor[0], edgeColor[1], edgeColor[2]),
          opacity: edgeColor[3],
@@ -1893,7 +2463,7 @@ index c7600eb..64e4db0 100644
          transparent: true,
          side: THREE.BackSide,
          depthWrite: true,
-@@ -175,7 +198,10 @@ function createMmdTslScreenSpaceOutlineVertexNode(outlineWidth) {
+@@ -175,7 +202,10 @@ function createMmdTslScreenSpaceOutlineVertexNode(outlineWidth) {
      const projectedNormal = pos.xy.sub(pos2.xy);
      const projectedNormalLength = TSL.length(projectedNormal);
      const direction = projectedNormal.div(TSL.max(projectedNormalLength, TSL.float(1e-6)));
@@ -2088,24 +2658,34 @@ index 8a2e4eb..b1c6d77 100644
          dedicatedShadowEnabled: TSL.uniform(0, "float")
      };
 diff --git a/dist/webgpu/pipeline.d.ts b/dist/webgpu/pipeline.d.ts
-index c6ce629..12cd48e 100644
+index c6ce629..d029c69 100644
 --- a/dist/webgpu/pipeline.d.ts
 +++ b/dist/webgpu/pipeline.d.ts
-@@ -18,6 +18,9 @@ export interface MmdTslPipelineAttachOptions {
+@@ -18,6 +18,11 @@ export interface MmdTslPipelineAttachOptions {
      readonly light?: THREE.DirectionalLight;
      /** Backgrounds can opt out of the sparse position-morph compute path. */
      readonly sparseMorphs?: boolean;
 +    /** Skip unchanged sparse compute groups for this mesh only. External GPU
 +     * writers must invalidateMmdTslSparseMorphOutputs(mesh) before writing. */
 +    readonly reuseSparseMorphOutputs?: boolean;
++    /** Let native Three r187 use one bone uniform for surface and outline draws of this mesh. */
++    readonly shareBoneMatrices?: boolean;
      readonly selfShadowEnabled?: boolean;
      /** @deprecated Use selfShadowEnabled. Will be removed in 1.0.0. */
      readonly selfShadow?: boolean;
 diff --git a/dist/webgpu/pipeline.js b/dist/webgpu/pipeline.js
-index ce6ab25..c3a49e4 100644
+index ce6ab25..aaf098a 100644
 --- a/dist/webgpu/pipeline.js
 +++ b/dist/webgpu/pipeline.js
-@@ -150,7 +150,8 @@ function createInitializedPipeline(renderer, options) {
+@@ -112,6 +112,7 @@ function createInitializedPipeline(renderer, options) {
+             model.mesh.userData.mmdTslSparsePositionMorphs = sparseMorphs;
+             const assemblyOptions = {
+                 appendOutlineGroups: options.appendOutlineGroups !== false,
++                shareBoneMatrices: attachOptions.shareBoneMatrices === true,
+                 respectMaterialShadowFlags: options.respectMaterialShadowFlags !== false,
+                 dedicatedShadowVisibilityNode: selfShadowPass?.visibilityNode,
+                 reversedDepth: renderer.reversedDepthBuffer === true
+@@ -150,7 +151,8 @@ function createInitializedPipeline(renderer, options) {
                  materials,
                  uniforms,
                  receiverUniforms,
@@ -2115,7 +2695,7 @@ index ce6ab25..c3a49e4 100644
              };
              attached.push(state);
              attachedByMesh.set(model.mesh, state);
-@@ -186,7 +187,7 @@ function createInitializedPipeline(renderer, options) {
+@@ -186,7 +188,7 @@ function createInitializedPipeline(renderer, options) {
              for (let index = 0; index < attached.length; index += 1) {
                  const state = attached[index];
                  if (state.sparseMorphs) {
@@ -2126,23 +2706,25 @@ index ce6ab25..c3a49e4 100644
                  syncReceiverVisibility(state);
 diff --git a/dist/webgpu/sdef-skinning.d.ts b/dist/webgpu/sdef-skinning.d.ts
 new file mode 100644
-index 0000000..dbbcdf9
+index 0000000..e2f107e
 --- /dev/null
 +++ b/dist/webgpu/sdef-skinning.d.ts
-@@ -0,0 +1,5 @@
+@@ -0,0 +1,6 @@
 +import * as THREE from "three/webgpu";
 +export declare function prepareMmdTslSdefGeometry(mesh: THREE.Mesh): boolean;
 +/** Shared body, edge and shadow vertex setup; safe to call on another NodeMaterial. */
 +export declare function setupMmdTslSdefPosition(this: THREE.NodeMaterial, builder: THREE.NodeBuilder): THREE.Node;
++export declare function setupMmdTslSharedPosition(this: THREE.NodeMaterial, builder: THREE.NodeBuilder): THREE.Node;
 +export declare function enableMmdTslSdefShadows(mesh: THREE.Mesh): void;
 diff --git a/dist/webgpu/sdef-skinning.js b/dist/webgpu/sdef-skinning.js
 new file mode 100644
-index 0000000..496e00c
+index 0000000..faa2708
 --- /dev/null
 +++ b/dist/webgpu/sdef-skinning.js
-@@ -0,0 +1,219 @@
+@@ -0,0 +1,265 @@
 +import * as THREE from "three/webgpu";
 +import * as TSL from "three/tsl";
++import { canShareMmdTslBonePalette, sharedMmdTslBonePalette } from "./bone-palette.js";
 +const sdefCenter = "mmdTslSdefCenter"; // xyz: C, w: per-vertex SDEF enable
 +const sdefOffset0 = "mmdTslSdefRW0";
 +const sdefOffset1 = "mmdTslSdefRW1";
@@ -2235,7 +2817,11 @@ index 0000000..496e00c
 +    const relative = point.sub(column(bind, 3)).toVar();
 +    return TSL.vec3(yz.dot(relative), z.cross(x).dot(relative), x.cross(y).dot(relative)).div(x.dot(yz));
 +}
-+function boneMatrices(builder, mesh) {
++function boneMatrices(builder, mesh, shared) {
++    if (shared) {
++        const palette = sharedMmdTslBonePalette(builder, mesh);
++        return (index) => palette.element(index);
++    }
 +    const count = mesh.skeleton.bones.length;
 +    const native = builder;
 +    if (threeRevision < 186 || count * 64 <= native.getUniformBufferLimit()) {
@@ -2261,9 +2847,9 @@ index 0000000..496e00c
 +        return TSL.mat4(palette.load(TSL.ivec2(x, y)), palette.load(TSL.ivec2(x.add(1), y)), palette.load(TSL.ivec2(x.add(2), y)), palette.load(TSL.ivec2(x.add(3), y)));
 +    };
 +}
-+const applySdef = TSL.Fn(([position, normal, tangent], builder) => {
++function applySdef(builder, position, normal, tangent, shared) {
 +    const { geometry } = builder;
-+    const palette = boneMatrices(builder, builder.object);
++    const palette = boneMatrices(builder, builder.object, shared);
 +    const index = TSL.attribute("skinIndex", "uvec4");
 +    const weight = TSL.attribute("skinWeight", "vec4");
 +    const bind = TSL.reference("bindMatrix", "mat4", undefined);
@@ -2285,12 +2871,44 @@ index 0000000..496e00c
 +        if (geometry.hasAttribute("tangent"))
 +            TSL.tangentLocal.assign(rotate(rotation, tangent));
 +    }
++}
++// Same linear position/normal expressions as Three's Skinning.js; only the
++// backing UBO changes. The two branches share the same TSL buffer node.
++const applySharedLinearSkinning = TSL.Fn((builder) => {
++    const palette = boneMatrices(builder, builder.object, true);
++    const index = TSL.attribute("skinIndex", "uvec4");
++    const weight = TSL.attribute("skinWeight", "vec4");
++    const bind = TSL.reference("bindMatrix", "mat4", undefined);
++    const bindInverse = TSL.reference("bindMatrixInverse", "mat4", undefined);
++    // r184's TypeScript overloads omit matrix-scalar multiplication.
++    const weighted = (bone, factor) => palette(bone).mul(factor).toVar();
++    const a = weighted(index.x, weight.x);
++    const b = weighted(index.y, weight.y);
++    const c = weighted(index.z, weight.z);
++    const d = weighted(index.w, weight.w);
++    const skinVertex = bind.mul(TSL.vec4(TSL.positionLocal, 1)).toVar();
++    const position = a.mul(skinVertex).add(b.mul(skinVertex)).add(c.mul(skinVertex)).add(d.mul(skinVertex));
++    TSL.positionLocal.assign(bindInverse.mul(position).xyz);
++    if (builder.geometry.hasAttribute("normal")) {
++        const transform = bindInverse.mul(a.add(b).add(c).add(d)).mul(bind).toMat3().toVar();
++        TSL.normalLocal.assign(transform.mul(TSL.normalLocal));
++        if (builder.geometry.hasAttribute("tangent"))
++            TSL.tangentLocal.assign(transform.mul(TSL.tangentLocal));
++    }
 +}, "void");
 +/** Shared body, edge and shadow vertex setup; safe to call on another NodeMaterial. */
 +export function setupMmdTslSdefPosition(builder) {
++    return setupSkinningPosition.call(this, builder, false);
++}
++export function setupMmdTslSharedPosition(builder) {
++    return setupSkinningPosition.call(this, builder, true);
++}
++function setupSkinningPosition(builder, shareBoneMatrices) {
 +    const { geometry } = builder;
 +    const mesh = builder.object;
-+    if (!mesh.isSkinnedMesh || !geometry.hasAttribute(sdefCenter)) {
++    const sdef = mesh.isSkinnedMesh && geometry.hasAttribute(sdefCenter);
++    const shared = mesh.isSkinnedMesh && shareBoneMatrices && canShareMmdTslBonePalette(builder, mesh);
++    if (!sdef && !shared) {
 +        return THREE.NodeMaterial.prototype.setupPosition.call(this, builder);
 +    }
 +    const morphs = geometry.morphAttributes;
@@ -2306,18 +2924,27 @@ index 0000000..496e00c
 +    }
 +    // Seed the live varyings outside either branch, after any dense morphs or
 +    // outline normal seed. Sparse morphs arrive through the position attribute.
-+    const position = TSL.positionLocal.toVar();
-+    const normal = geometry.hasAttribute("normal") ? TSL.normalLocal.toVar() : TSL.vec3(0);
-+    const tangent = geometry.hasAttribute("tangent") ? TSL.tangentLocal.toVar() : TSL.vec3(0);
-+    TSL.If(TSL.attribute(sdefCenter, "vec4").w.greaterThanEqual(0.5), () => {
-+        applySdef(position, normal, tangent);
-+    }).Else(() => {
-+        // Keep Three's existing BDEF (also used for QDEF in TSL) and its
-+        // frame-scoped skeleton update, registered when this shader is built.
-+        const skin = TSL.skinning(mesh);
-+        if (threeRevision < 185)
-+            skin.toStack();
-+    });
++    const applyLinear = () => {
++        if (shared) {
++            applySharedLinearSkinning();
++        }
++        else {
++            const skin = TSL.skinning(mesh);
++            if (threeRevision < 185)
++                skin.toStack();
++        }
++    };
++    if (sdef) {
++        const position = TSL.positionLocal.toVar();
++        const normal = geometry.hasAttribute("normal") ? TSL.normalLocal.toVar() : TSL.vec3(0);
++        const tangent = geometry.hasAttribute("tangent") ? TSL.tangentLocal.toVar() : TSL.vec3(0);
++        TSL.If(TSL.attribute(sdefCenter, "vec4").w.greaterThanEqual(0.5), () => {
++            applySdef(builder, position, normal, tangent, shared);
++        }).Else(applyLinear);
++    }
++    else {
++        applyLinear();
++    }
 +    if (this.displacementMap) {
 +        const map = TSL.materialReference("displacementMap", "texture");
 +        const scale = TSL.materialReference("displacementScale", "float");
@@ -2361,7 +2988,7 @@ index 0000000..496e00c
 +    };
 +}
 diff --git a/dist/webgpu/self-shadow-pass.js b/dist/webgpu/self-shadow-pass.js
-index 98dcc0d..7c10c25 100644
+index 98dcc0d..88dcb29 100644
 --- a/dist/webgpu/self-shadow-pass.js
 +++ b/dist/webgpu/self-shadow-pass.js
 @@ -4,6 +4,7 @@ import { MMD_SELF_SHADOW_LAYER } from "../three/shadow.js";
@@ -2380,18 +3007,27 @@ index 98dcc0d..7c10c25 100644
          shadowMaterial.colorNode = vec4(0, 0, 0, 1);
          shadowMaterial.blending = THREE.NoBlending;
          shadowMaterial.fog = false;
-@@ -67,11 +69,18 @@ export function createMmdTslSelfShadowPass(renderer, light) {
+@@ -60,21 +62,27 @@ export function createMmdTslSelfShadowPass(renderer, light) {
+         throw error;
+     }
+     const shadowModeUniform = visibilityNode.mmdTslShadowMode;
+-    const includeReceivers = renderer.shadowMap.type === THREE.VSMShadowMap;
+     const referenceRenderObject = (object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
+         const source = material.userData.mmdReferenceShadowSource ?? material;
+         if (!castsMmdReferenceShadow(source))
              return;
-         if (!object.castShadow && !(includeReceivers && object.receiveShadow))
+-        if (!object.castShadow && !(includeReceivers && object.receiveShadow))
++        if (!object.castShadow && !(renderer.shadowMap.type === THREE.VSMShadowMap && object.receiveShadow))
              return;
-+        const override = scene.overrideMaterial;
-         // @ts-expect-error Common Renderer passes renderer/object to the WebGL-typed shadow hooks.
+-        // @ts-expect-error Common Renderer passes renderer/object to the WebGL-typed shadow hooks.
 -        object.onBeforeShadow(renderer, object, camera, light.shadow.camera, geometry, scene.overrideMaterial, group);
 -        renderer.renderObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
 -        // @ts-expect-error Same Common Renderer hook signature as onBeforeShadow.
 -        object.onAfterShadow(renderer, object, camera, light.shadow.camera, geometry, scene.overrideMaterial, group);
-+        object.onBeforeShadow(renderer, object, camera, light.shadow.camera, geometry, override, group);
++        const override = scene.overrideMaterial;
 +        try {
++            // @ts-expect-error Common Renderer passes renderer/object to the WebGL-typed shadow hooks.
++            object.onBeforeShadow(renderer, object, camera, light.shadow.camera, geometry, override, group);
 +            renderer.renderObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
 +        }
 +        finally {
@@ -2402,7 +3038,68 @@ index 98dcc0d..7c10c25 100644
 +        }
      };
      const rendererState = { clearColor: new THREE.Color() };
-     const resetRendererAndSceneState = THREE.RendererUtils.resetRendererAndSceneState;
+-    const resetRendererAndSceneState = THREE.RendererUtils.resetRendererAndSceneState;
++    const saveRendererAndSceneState = THREE.RendererUtils.saveRendererAndSceneState;
+     const restoreRendererAndSceneState = THREE.RendererUtils.restoreRendererAndSceneState;
+     let disposed = false;
+     let prepared = false;
+@@ -84,10 +92,16 @@ export function createMmdTslSelfShadowPass(renderer, light) {
+     function restoreShadowRender() {
+         if (!prepared)
+             return;
+-        prepared = false;
+-        light.shadow.camera.layers.mask = originalLayerMask;
+-        renderer.shadowMap.enabled = originalShadowMapEnabled;
+-        restoreRendererAndSceneState(renderer, preparedScene, rendererState);
++        try {
++            light.shadow.camera.layers.mask = originalLayerMask;
++            renderer.shadowMap.enabled = originalShadowMapEnabled;
++            restoreRendererAndSceneState(renderer, preparedScene, rendererState);
++        }
++        finally {
++            prepared = false;
++            if (disposed)
++                disposeResources();
++        }
+     }
+     function prepareShadowRender(currentRenderer, scene, currentLight) {
+         if (disposed || prepared ||
+@@ -114,12 +128,23 @@ export function createMmdTslSelfShadowPass(renderer, light) {
+             shadowCamera.updateProjectionMatrix();
+         }
+         currentLight.shadow.updateMatrices(currentLight);
+-        resetRendererAndSceneState(currentRenderer, scene, rendererState);
++        saveRendererAndSceneState(currentRenderer, scene, rendererState);
+         preparedScene = scene;
+         prepared = true;
+         try {
+             currentRenderer.shadowMap.enabled = false;
+             shadowCamera.layers.mask = 1 << MMD_SELF_SHADOW_LAYER;
++            currentRenderer.setMRT(null);
++            currentRenderer.autoClear = true;
++            // r187 exposes pass filters and per-attachment clears; a host render
++            // can turn them off, but the shadow texture still needs all caster draws.
++            const controls = currentRenderer;
++            for (const flag of ["autoClearColor", "autoClearDepth", "autoClearStencil", "opaque", "transparent"]) {
++                if (typeof controls[flag] === "boolean")
++                    controls[flag] = true;
++            }
++            scene.background = null;
++            scene.backgroundNode = null;
+             scene.overrideMaterial = shadowMaterial;
+             currentRenderer.setRenderTarget(renderTarget);
+             currentRenderer.setClearColor(0xffffff, 1);
+@@ -215,7 +240,9 @@ export function createMmdTslSelfShadowPass(renderer, light) {
+                 return;
+             }
+             disposed = true;
+-            disposeResources();
++            // compileAsync may still need its target while it builds the queued draws.
++            if (!prepared)
++                disposeResources();
+         }
+     };
+ }
 diff --git a/dist/webgpu/shadow-caster.d.ts b/dist/webgpu/shadow-caster.d.ts
 index 6e92731..f46c392 100644
 --- a/dist/webgpu/shadow-caster.d.ts
@@ -2417,7 +3114,7 @@ index 6e92731..f46c392 100644
      /** Preserve per-material state for MMD's dynamic self-shadow caster rules. */
      readonly referenceShadow?: boolean;
 diff --git a/dist/webgpu/shadow-caster.js b/dist/webgpu/shadow-caster.js
-index da5f7c1..5197231 100644
+index da5f7c1..b7c2709 100644
 --- a/dist/webgpu/shadow-caster.js
 +++ b/dist/webgpu/shadow-caster.js
 @@ -1,5 +1,7 @@
@@ -2428,7 +3125,7 @@ index da5f7c1..5197231 100644
  const shadowCasterStates = new WeakMap();
  /**
   * Creates a shadow-only child representation with compatible opaque-side and
-@@ -22,6 +24,25 @@ export function createMmdTslShadowCaster(mesh, options = {}) {
+@@ -22,6 +24,24 @@ export function createMmdTslShadowCaster(mesh, options = {}) {
              (options.referenceShadow ? material.userData.mmdMaterial?.flags?.selfShadowMap !== true : !materialCastsShadow(material))) {
              continue;
          }
@@ -2440,7 +3137,6 @@ index da5f7c1..5197231 100644
 +            if (!bucket) {
 +                const caster = new THREE.MeshBasicNodeMaterial({ side: material.side });
 +                caster.shadowSide = material.shadowSide ?? material.side;
-+                caster.maskShadowNode = subTextureMask;
 +                caster.userData.mmdTslSubTextureShadowSource = material;
 +                caster.userData.mmdTslShadowCasterMaterial = { alphaTest: true, sourceMaterialUuid: material.uuid };
 +                if (options.referenceShadow)
@@ -2454,7 +3150,26 @@ index da5f7c1..5197231 100644
          const diffuseMap = readDiffuseMap(material);
          if (options.alphaTest === false || !(material.alphaTest > 0) || !diffuseMap) {
              const key = options.referenceShadow ? material.uuid : shadowSideKey(material);
-@@ -52,6 +73,7 @@ export function createMmdTslShadowCaster(mesh, options = {}) {
+@@ -35,13 +55,13 @@ export function createMmdTslShadowCaster(mesh, options = {}) {
+             bucket.groups.push(group);
+             continue;
+         }
+-        const key = `${diffuseMap.uuid}:${material.alphaTest}:${shadowSideKey(material)}`;
++        const key = options.referenceShadow ? material.uuid : `${diffuseMap.uuid}:${material.alphaTest}:${shadowSideKey(material)}`;
+         let bucket = alphaBuckets.get(key);
+         if (!bucket) {
+-            bucket = {
+-                material: createAlphaTestShadowMaterial(material, diffuseMap),
+-                groups: []
+-            };
++            const caster = createAlphaTestShadowMaterial(material, diffuseMap);
++            if (options.referenceShadow)
++                caster.userData.mmdReferenceShadowSource = material;
++            bucket = { material: caster, groups: [] };
+             alphaBuckets.set(key, bucket);
+         }
+         bucket.groups.push(group);
+@@ -52,6 +72,7 @@ export function createMmdTslShadowCaster(mesh, options = {}) {
      if (buckets.length === 0) {
          return null;
      }
@@ -2462,7 +3177,7 @@ index da5f7c1..5197231 100644
      const geometry = createShadowCasterGeometry(mesh.geometry, buckets);
      const materials = buckets.map((bucket) => bucket.material);
      const proxy = new THREE.SkinnedMesh(geometry, materials.length === 1 ? materials[0] : materials);
-@@ -64,6 +86,12 @@ export function createMmdTslShadowCaster(mesh, options = {}) {
+@@ -64,6 +85,12 @@ export function createMmdTslShadowCaster(mesh, options = {}) {
      proxy.receiveShadow = false;
      proxy.frustumCulled = mesh.frustumCulled;
      proxy.layers.set(normalizeShadowLayer(options.shadowLayer));
@@ -2475,6 +3190,40 @@ index da5f7c1..5197231 100644
      proxy.userData.mmdTslShadowCaster = {
          opaqueDraws: opaqueBuckets.size,
          alphaTestDraws: alphaBuckets.size,
+@@ -71,20 +98,22 @@ export function createMmdTslShadowCaster(mesh, options = {}) {
+     };
+     const originalCastShadow = mesh.castShadow;
+     const originalLayersMask = mesh.layers.mask;
++    const sourceGeometry = mesh.geometry;
+     mesh.castShadow = false;
+     mesh.layers.disable(normalizeShadowLayer(options.shadowLayer));
+     mesh.add(proxy);
+     const onSourceGeometryDispose = () => {
+-        releaseMmdTslShadowCaster(mesh, false);
++        releaseMmdTslShadowCaster(mesh, mesh.geometry !== sourceGeometry);
+     };
+     const state = {
+         proxy,
++        sourceGeometry,
+         originalCastShadow,
+         originalLayersMask,
+         onSourceGeometryDispose
+     };
+     shadowCasterStates.set(mesh, state);
+-    mesh.geometry.addEventListener("dispose", onSourceGeometryDispose);
++    sourceGeometry.addEventListener("dispose", onSourceGeometryDispose);
+     return proxy;
+ }
+ /** @experimental */
+@@ -97,7 +126,7 @@ function releaseMmdTslShadowCaster(mesh, restoreSource) {
+         return false;
+     }
+     shadowCasterStates.delete(mesh);
+-    mesh.geometry.removeEventListener("dispose", state.onSourceGeometryDispose);
++    state.sourceGeometry.removeEventListener("dispose", state.onSourceGeometryDispose);
+     state.proxy.parent?.remove(state.proxy);
+     state.proxy.geometry.dispose();
+     for (const material of normalizeMaterials(state.proxy.material)) {
 diff --git a/dist/webgpu/skinning-capacity.d.ts b/dist/webgpu/skinning-capacity.d.ts
 index c78b156..cdfc448 100644
 --- a/dist/webgpu/skinning-capacity.d.ts
@@ -2660,11 +3409,12 @@ index 0000000..867a1ab
 +export declare function enableMmdTslSubTextureShadows(mesh: THREE.Mesh): void;
 diff --git a/dist/webgpu/subtexture-shadow.js b/dist/webgpu/subtexture-shadow.js
 new file mode 100644
-index 0000000..39f26af
+index 0000000..0a45b72
 --- /dev/null
 +++ b/dist/webgpu/subtexture-shadow.js
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,140 @@
 +import * as TSL from "three/tsl";
++const installed = new WeakSet();
 +function readSubTextureSurface(material) {
 +    const source = material.userData.mmdTslSubTextureShadowSource ?? material;
 +    return source.userData.mmdTslHasSubTexture === true ? source : undefined;
@@ -2674,15 +3424,21 @@ index 0000000..39f26af
 +}
 +/** Use the surface's binary mask in both Three's depth pass and the R32F reference pass. */
 +export function enableMmdTslSubTextureShadows(mesh) {
++    if (installed.has(mesh))
++        return;
 +    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
 +    if (!materials.some(readMmdTslSubTextureShadowMask))
 +        return;
++    installed.add(mesh);
 +    const variants = new WeakMap();
 +    const releases = new Set();
-+    mesh.geometry.addEventListener("dispose", () => {
++    let geometry;
++    function releaseGeometry() {
++        geometry?.removeEventListener("dispose", releaseGeometry);
++        geometry = undefined;
 +        for (const release of releases)
 +            release();
-+    });
++    }
 +    const before = mesh.onBeforeRender;
 +    const after = mesh.onAfterRender;
 +    let active;
@@ -2701,28 +3457,41 @@ index 0000000..39f26af
 +        const surface = readSubTextureSurface(source);
 +        if (!surface?.maskShadowNode)
 +            return;
++        if (geometry !== args[3]) {
++            releaseGeometry();
++            geometry = args[3];
++            geometry.addEventListener("dispose", releaseGeometry);
++        }
 +        let bySource = variants.get(override);
 +        if (!bySource)
 +            variants.set(override, bySource = new WeakMap());
 +        let variant = bySource.get(source);
-+        if (!variant) {
++        if (variant?.surface !== surface) {
++            variant?.release();
 +            // r184 caches overrides by object and override identity, not source slot.
 +            // Keep one identity per slot and light. A fragment override also bypasses
 +            // Three's separate map/alphaTest path and preserves the reference z/w output.
 +            const created = createShadowVariant(override, surface);
 +            const record = bySource;
 +            const release = () => {
++                if (!releases.delete(release))
++                    return;
 +                override.removeEventListener("dispose", release);
 +                source.removeEventListener("dispose", release);
++                if (source !== surface)
++                    surface.removeEventListener("dispose", release);
 +                record.delete(source);
-+                releases.delete(release);
++                if (active?.current === created.material)
++                    restore();
 +                created.material.dispose();
 +            };
 +            override.addEventListener("dispose", release);
 +            source.addEventListener("dispose", release);
++            if (source !== surface)
++                surface.addEventListener("dispose", release);
 +            releases.add(release);
-+            bySource.set(source, created);
-+            variant = created;
++            variant = { ...created, surface, release };
++            bySource.set(source, variant);
 +        }
 +        variant.sync();
 +        active = { scene, previous: override, current: variant.material };
@@ -2746,6 +3515,8 @@ index 0000000..39f26af
 +    })();
 +    let position = surface.castShadowPositionNode ?? surface.positionNode;
 +    let setupPosition = surface.setupPosition;
++    let sourceVersion = surface.version;
++    let alphaMapChannel = surface.alphaMap?.channel;
 +    let revision = 0;
 +    const key = material.customProgramCacheKey.bind(material);
 +    material.customProgramCacheKey = () => `${key()}-mmd-subtexture-${revision}`;
@@ -2766,21 +3537,107 @@ index 0000000..39f26af
 +        sync() {
 +            const nextMask = surface.maskShadowNode;
 +            const nextPosition = surface.castShadowPositionNode ?? surface.positionNode;
-+            if (mask !== nextMask || position !== nextPosition || setupPosition !== surface.setupPosition) {
++            const nextAlphaMapChannel = surface.alphaMap?.channel;
++            // alphaMap presence and its UV set are baked into the mask at compile
++            // time, even when a caller edits the texture without bumping the source version.
++            if (mask !== nextMask || position !== nextPosition || setupPosition !== surface.setupPosition ||
++                sourceVersion !== surface.version || alphaMapChannel !== nextAlphaMapChannel) {
 +                mask = nextMask;
 +                position = nextPosition;
 +                setupPosition = surface.setupPosition;
++                sourceVersion = surface.version;
++                alphaMapChannel = nextAlphaMapChannel;
 +                revision++;
 +                material.needsUpdate = true;
 +            }
 +        }
 +    };
 +}
+diff --git a/dist/worker/pool.js b/dist/worker/pool.js
+index 4e34459..b17c5de 100644
+--- a/dist/worker/pool.js
++++ b/dist/worker/pool.js
+@@ -116,7 +116,11 @@ export class MmdRuntimeWorkerPool {
+         slot.worker = worker;
+         slot.dead = false;
+         slot.generation += 1;
++        const generation = slot.generation;
+         slot.onMessage = (event) => {
++            if (slot.dead || slot.generation !== generation) {
++                return;
++            }
+             const candidate = event && typeof event === "object" && "data" in event
+                 ? event.data
+                 : event;
+@@ -143,10 +147,14 @@ export class MmdRuntimeWorkerPool {
+             }
+         };
+         slot.onError = (error) => {
+-            this.failSlot(slot, error);
++            if (slot.generation === generation) {
++                this.failSlot(slot, error);
++            }
+         };
+         slot.onExit = (code) => {
+-            this.failSlot(slot, new Error(`MMD runtime worker exited with code ${String(code)}`));
++            if (slot.generation === generation) {
++                this.failSlot(slot, new Error(`MMD runtime worker exited with code ${String(code)}`));
++            }
+         };
+         attachPhysicalWorker(worker, slot);
+     }
+@@ -154,14 +162,16 @@ export class MmdRuntimeWorkerPool {
+         if (slot.dead) {
+             return;
+         }
++        // A failure callback can synchronously acquire a replacement in this slot.
+         slot.dead = true;
++        const worker = slot.worker;
++        slot.worker = undefined;
+         const leases = Array.from(slot.leases);
++        slot.leases.clear();
++        terminateWorker(worker);
+         for (const lease of leases) {
+             lease.crash(error);
+         }
+-        slot.leases.clear();
+-        terminateWorker(slot.worker);
+-        slot.worker = undefined;
+     }
+ }
+ class LeaseWorker {
+@@ -360,7 +370,7 @@ class Lease {
+         if (this.disposed) {
+             return;
+         }
+-        if (!this.workerReleased() && !this.slot.dead) {
++        if (!this.slot.dead && this.slot.generation === this.generation) {
+             this.worker.postMessage({ type: "dispose" });
+         }
+         this.release();
+@@ -376,9 +386,6 @@ class Lease {
+         this.worker.crash(error);
+         this.disposed = true;
+     }
+-    workerReleased() {
+-        return this.disposed;
+-    }
+ }
+ function normalizePoolSize(size) {
+     if (size === undefined) {
 diff --git a/dist/worker/runtime.d.ts b/dist/worker/runtime.d.ts
-index 9af4920..d6a9f71 100644
+index 9af4920..973dddc 100644
 --- a/dist/worker/runtime.d.ts
 +++ b/dist/worker/runtime.d.ts
-@@ -58,6 +58,7 @@ export declare class WorkerMmdRuntime implements MmdRuntime {
+@@ -35,6 +35,7 @@ export declare class WorkerMmdRuntime implements MmdRuntime {
+     private readonly settledRequests;
+     private readonly readyWaiters;
+     private fallbackRuntime;
++    private fallbackBindPose;
+     private readonly inlineFallbackAllowed;
+     private failed;
+     private animation;
+@@ -58,6 +59,7 @@ export declare class WorkerMmdRuntime implements MmdRuntime {
      tick(seconds: number, options?: MmdRuntimeTickOptions): MmdFrameState;
      /** @deprecated Use tick(seconds, { mesh, ...options }) instead. */
      tick(seconds: number, mesh: THREE.Object3D | null | undefined, options?: MmdRuntimeEvaluateOptions): MmdFrameState;
@@ -2788,15 +3645,18 @@ index 9af4920..d6a9f71 100644
      tickAsync(seconds: number, options?: MmdRuntimeAsyncTickOptions): Promise<MmdFrameState>;
      seek(seconds: number): MmdFrameState;
      resetPose(): void;
-@@ -72,6 +73,7 @@ export declare class WorkerMmdRuntime implements MmdRuntime {
+@@ -72,7 +74,10 @@ export declare class WorkerMmdRuntime implements MmdRuntime {
      private handleEvent;
      private applyPose;
      private applySharedPose;
 +    private applyCurrentPose;
      private activateFallback;
++    private bindFallbackAnimation;
++    private bindFallbackPreservingPose;
      private onFallback;
      private fallbackCallback;
-@@ -80,7 +82,6 @@ export declare class WorkerMmdRuntime implements MmdRuntime {
+     private attachWorker;
+@@ -80,7 +85,6 @@ export declare class WorkerMmdRuntime implements MmdRuntime {
      private post;
      private bumpEpoch;
      private allocateRequestId;
@@ -2805,10 +3665,100 @@ index 9af4920..d6a9f71 100644
      private rejectSettledRequests;
      private detachAbortListener;
 diff --git a/dist/worker/runtime.js b/dist/worker/runtime.js
-index 526b52b..ba07cff 100644
+index 526b52b..f6fea8a 100644
 --- a/dist/worker/runtime.js
 +++ b/dist/worker/runtime.js
-@@ -201,6 +201,7 @@ export class WorkerMmdRuntime {
+@@ -1,4 +1,5 @@
+ import { DefaultMmdRuntime } from "../runtime/core.js";
++import { syncMorphSplitTargetInfluences } from "../runtime/morphSplitSync.js";
+ import { sampleMmdCameraTrackInto, sampleMmdLightTrackInto } from "../runtime/sceneTrackSampling.js";
+ import { applyMmdRuntimePoseToMesh, createMmdRuntimePoseApplyScratch } from "./applyPose.js";
+ import { serializeMmdRuntimeModelDescriptor } from "./modelDescriptor.js";
+@@ -84,6 +85,7 @@ export class WorkerMmdRuntime {
+     settledRequests = new Map();
+     readyWaiters = [];
+     fallbackRuntime;
++    fallbackBindPose;
+     inlineFallbackAllowed;
+     failed = false;
+     animation;
+@@ -104,31 +106,51 @@ export class WorkerMmdRuntime {
+                 (this.runtimeOptions.physics !== "external" || this.runtimeOptions.physicsBackend !== undefined);
+         this.fallbackCallback = options.onFallback;
+         this.applyScratch = createMmdRuntimePoseApplyScratch(this.mesh);
+-        this.poolLease = options.pool?.acquire(context, options.workerFactory);
+-        this.worker = this.poolLease?.worker ??
+-            (options.workerFactory ? options.workerFactory(context) : createDefaultWorker(options));
+-        if (!this.worker) {
+-            throw new Error("MMD runtime worker is unavailable");
+-        }
+-        this.attachWorker(this.worker);
+-        const descriptor = serializeMmdRuntimeModelDescriptor(this.mesh);
+         const sharedMemory = resolveSharedMemoryMode(options.sharedMemory ?? "auto");
++        const descriptor = serializeMmdRuntimeModelDescriptor(this.mesh);
++        if (this.inlineFallbackAllowed) {
++            this.fallbackBindPose = descriptor.bones.map(({ position, quaternion }) => ({ position, quaternion }));
++        }
+         this.sharedPoseSlots = sharedMemory
+             ? createMmdRuntimeSharedPoseSlots(descriptor.bones.length, descriptor.morphCount)
+             : undefined;
+         this.sharedPoseReadBuffer = sharedMemory
+             ? createMmdRuntimeSharedPoseReadBuffer(descriptor.bones.length, descriptor.morphCount)
+             : undefined;
+-        this.worker.postMessage({
+-            type: "init",
+-            descriptor,
+-            runtimeOptions: workerRuntimeOptions(this.runtimeOptions),
+-            sharedPoseSlots: this.sharedPoseSlots,
+-            externalPhysics: options.externalPhysics
+-        });
+         this.frameStateScratch.frameRate = this.runtimeOptions.frameRate ?? 30;
+         this.frameStateScratch.seconds = this.runtimeOptions.initialSeconds ?? 0;
+         this.frameStateScratch.frame = this.frameStateScratch.seconds * this.frameStateScratch.frameRate;
++        this.poolLease = options.pool?.acquire(context, options.workerFactory);
++        this.worker = this.poolLease?.worker ??
++            (options.workerFactory ? options.workerFactory(context) : createDefaultWorker(options));
++        if (!this.worker) {
++            throw new Error("MMD runtime worker is unavailable");
++        }
++        try {
++            this.attachWorker(this.worker);
++            this.worker.postMessage({
++                type: "init",
++                descriptor,
++                runtimeOptions: workerRuntimeOptions(this.runtimeOptions),
++                sharedPoseSlots: this.sharedPoseSlots,
++                externalPhysics: options.externalPhysics
++            });
++        }
++        catch (error) {
++            // A synchronous postMessage failure did not submit init to the worker.
++            try {
++                this.detachWorker();
++            }
++            finally {
++                if (this.poolLease) {
++                    this.poolLease.release();
++                }
++                else {
++                    void this.worker.terminate?.();
++                }
++            }
++            throw error;
++        }
+     }
+     poseAgeSeconds() {
+         return this.lastPoseAgeSeconds;
+@@ -162,7 +184,7 @@ export class WorkerMmdRuntime {
+         this.cameraFrameHint.index = 0;
+         this.bumpEpoch();
+         if (this.fallbackRuntime) {
+-            this.fallbackRuntime.setAnimation(animation, this.mesh);
++            this.bindFallbackAnimation(this.fallbackRuntime, animation);
+             return;
+         }
+         this.setAnimationCommand.epoch = this.currentEpoch;
+@@ -201,6 +223,7 @@ export class WorkerMmdRuntime {
          this.post(this.tickCommand);
          return this.frameStateScratch;
      }
@@ -2816,7 +3766,33 @@ index 526b52b..ba07cff 100644
      tickAsync(seconds, options) {
          this.assertActive();
          if (options?.signal?.aborted) {
-@@ -352,14 +353,7 @@ export class WorkerMmdRuntime {
+@@ -318,10 +341,15 @@ export class WorkerMmdRuntime {
+         const disposeError = new Error("MMD runtime worker is disposed");
+         this.rejectSettledRequests(disposeError);
+         this.rejectReadyWaiters(disposeError);
++        this.fallbackBindPose = undefined;
+         if (this.fallbackRuntime) {
+             this.fallbackRuntime.clearAnimation();
++            return;
+         }
+-        else if (!this.poolLease) {
++        if (this.failed) {
++            return;
++        }
++        if (!this.poolLease) {
+             this.worker.postMessage({ type: "dispose" });
+         }
+         this.poolLease?.dispose();
+@@ -331,7 +359,7 @@ export class WorkerMmdRuntime {
+         }
+     }
+     handleEvent(event) {
+-        if (this.disposed) {
++        if (this.disposed || this.failureError) {
+             return;
+         }
+         if (event.type === "ready") {
+@@ -352,14 +380,7 @@ export class WorkerMmdRuntime {
          }
      }
      applyPose(pose, requestId) {
@@ -2832,7 +3808,7 @@ index 526b52b..ba07cff 100644
          this.recycleCommand.pose = pose;
          this.worker.postMessage(this.recycleCommand, [pose.worldMatricesColumnMajor.buffer, pose.morphWeights.buffer]);
      }
-@@ -375,14 +369,7 @@ export class WorkerMmdRuntime {
+@@ -375,14 +396,7 @@ export class WorkerMmdRuntime {
              if (!pose) {
                  throw new Error(`MMD runtime shared pose slot is not ready: ${slotIndex}`);
              }
@@ -2848,7 +3824,7 @@ index 526b52b..ba07cff 100644
              releaseMmdRuntimeSharedPoseReadSlot(slot);
              this.post(this.sharedReleaseCommand);
          }
-@@ -390,6 +377,37 @@ export class WorkerMmdRuntime {
+@@ -390,31 +404,99 @@ export class WorkerMmdRuntime {
              this.activateFallback(error);
          }
      }
@@ -2884,9 +3860,85 @@ index 526b52b..ba07cff 100644
 +        }
 +    }
      activateFallback(error) {
-         if (this.disposed || this.fallbackRuntime || this.failed) {
+-        if (this.disposed || this.fallbackRuntime || this.failed) {
++        if (this.disposed || this.failureError) {
              return;
-@@ -476,18 +494,6 @@ export class WorkerMmdRuntime {
+         }
+         const failureError = normalizeError(error, "MMD runtime worker failed");
+         this.failureError = failureError;
+         this.rejectSettledRequests(failureError);
+         this.rejectReadyWaiters(failureError);
+-        if (this.inlineFallbackAllowed) {
+-            this.fallbackRuntime = new DefaultMmdRuntime(this.runtimeOptions);
+-            if (this.animation) {
+-                this.fallbackRuntime.setAnimation(this.animation, this.mesh);
++        this.ready = false;
++        try {
++            if (this.inlineFallbackAllowed) {
++                const runtime = new DefaultMmdRuntime(this.runtimeOptions);
++                this.fallbackRuntime = runtime;
++                runtime.seek(this.frameStateScratch.seconds);
++                if (this.animation) {
++                    this.bindFallbackPreservingPose(runtime, this.animation);
++                }
++            }
++            else {
++                this.failed = true;
+             }
+         }
+-        else {
+-            this.failed = true;
++        finally {
++            this.detachWorker();
++            if (this.poolLease) {
++                this.poolLease.dispose();
++            }
++            else {
++                void this.worker.terminate?.();
++            }
+         }
+-        this.ready = false;
+         this.onFallback(error);
+-        this.detachWorker();
+-        if (this.poolLease) {
+-            this.poolLease.dispose();
+-        }
+-        else {
+-            void this.worker.terminate?.();
++    }
++    bindFallbackAnimation(runtime, animation) {
++        if (this.fallbackBindPose) {
++            // setAnimation captures the mesh's current bone locals as the rest pose on its first bind.
++            restoreBoneLocalPose(this.mesh.skeleton.bones, this.fallbackBindPose);
++        }
++        runtime.setAnimation(animation, this.mesh);
++        this.fallbackBindPose = undefined;
++    }
++    bindFallbackPreservingPose(runtime, animation) {
++        const { skeleton, morphTargetInfluences } = this.mesh;
++        const displayedBones = skeleton.bones.map(({ position, quaternion }) => ({
++            position: [position.x, position.y, position.z],
++            quaternion: [quaternion.x, quaternion.y, quaternion.z, quaternion.w]
++        }));
++        const displayedMorphs = morphTargetInfluences?.slice();
++        try {
++            this.bindFallbackAnimation(runtime, animation);
++        }
++        finally {
++            // Keep the last complete frame visible until the first explicit inline evaluation.
++            restoreBoneLocalPose(skeleton.bones, displayedBones);
++            if (morphTargetInfluences && displayedMorphs) {
++                for (let index = 0; index < displayedMorphs.length; index += 1) {
++                    morphTargetInfluences[index] = displayedMorphs[index];
++                }
++                syncMorphSplitTargetInfluences(this.mesh);
++            }
++            this.mesh.updateWorldMatrix(false, true);
++            skeleton.update();
+         }
+     }
+     onFallback(error) {
+@@ -476,18 +558,6 @@ export class WorkerMmdRuntime {
          this.nextRequestId += 1;
          return requestId;
      }
@@ -2905,3 +3957,19 @@ index 526b52b..ba07cff 100644
      rejectSettledRequest(requestId, error) {
          const request = this.settledRequests.get(requestId);
          if (!request) {
+@@ -558,6 +628,15 @@ export class WorkerMmdRuntime {
+         }
+     }
+ }
++function restoreBoneLocalPose(bones, pose) {
++    for (let index = 0; index < pose.length; index += 1) {
++        const bone = bones[index];
++        if (bone) {
++            bone.position.fromArray(pose[index].position);
++            bone.quaternion.fromArray(pose[index].quaternion);
++        }
++    }
++}
+ function isObject3D(value) {
+     return Boolean(value && typeof value === "object" && "isObject3D" in value);
+ }

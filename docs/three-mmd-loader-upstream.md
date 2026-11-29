@@ -50,6 +50,14 @@
 | 物理中心读取、求值器热切换、诊断计时 | 保留 fork。前两项涉及公开 API 与生命周期；宜先讨论通用需求，不把舞台交互或观测接口一并提交。 |
 | 旧修复 | [#38](https://github.com/yohawing/three-mmd-loader/pull/38)、[#40](https://github.com/yohawing/three-mmd-loader/pull/40) 已合入。官方 0.9.0 还提供范围接触查询、共享代理几何、r186/r187 自阴影兼容，不重复投稿。 |
 
+### takahirox 对照与兼容收口
+
+核对 `takahirox/three-mmd-loader@d0bd6bc`、`yohawing/three-mmd-loader@6d53bd1` 和正式 mmd-anim 0.5.7。SDEF、SubTexture（含阴影）、动态描边及顶点倍率保留在现用 loader；PMX 骨／组合／材质／UV 求值、Type 2 刚体回写和固定物理步已有现行路径。
+
+- **新增可独立投稿：**PMX 位移赋予与随包 WASM 对齐；PMD 原始禁边和四分之一角步幅；模型相对贴图 URL 编码。各自有生成数据和针对两端的回归，不带舞台背包的包内别名规则。
+- **归属：**阴影的源材质和覆写释放、Worker 逻辑与物理实例代次修复属于 loader。共享骨缓冲是原生 Three r187 的显式选项；舞台启用它，保留普通阴影缓冲和老版本默认路径。[Actor 生命周期](./architecture/maintenance.md#清理与验证预算) · [GPU 工作量](./performance/quest-harbour-2026-11-28.md#表面与描边共享骨矩阵缓冲)
+- **另立原生兼容验证：**受限 IK 跨 `±π` 可能走反向长弧；带 `0x1000` 的 Type 0 刚体可能不随后相位骨更新。两项在夹具复现，涉及同步和原生求值次序；要同时比较关／开物理、实际步幅或接触后再改。takahirox 的额外阻尼、相连刚体互撞、关节角约定和预热有独立取舍，现有作者轨迹继续沿用正式 Bullet。
+
 ## Fork 的工作流与 0.9.1 分支清理（2026-11-29）
 
 loader fork 随上游带入 `Docs` 工作流；fork 未启用 GitHub Pages，第一次运行在上传文档制品后部署报 404。[Node 22／24 的代码 CI](https://github.com/znzsofficial/three-mmd-loader/actions/runs/46227787410)正常。已在 fork 的 Actions 设置禁用 `Docs`，状态由 `gh workflow list --all --repo znzsofficial/three-mmd-loader` 核对。文档仍由上游发布。
