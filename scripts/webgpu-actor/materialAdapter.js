@@ -1,6 +1,6 @@
-import { createMmdTslBaseColorNode, createMmdTslPipeline, disposeMmdTslShadowCaster } from '@yohawing/three-mmd-loader/webgpu';
+import { createMmdTslPipeline, disposeMmdTslShadowCaster } from '@yohawing/three-mmd-loader/webgpu';
 import { BufferAttribute, Color } from 'three';
-import { materialEmissive, materialOpacity, max, sRGBTransferEOTF, sRGBTransferOETF, uniform, uniformTexture, uv } from 'three/tsl';
+import { materialEmissive, max, sRGBTransferEOTF, sRGBTransferOETF, uniform } from 'three/tsl';
 import { invalidateDraws } from '../../src/mmdVrShowcase/wardrobe/draws';
 import { actorKeyLight, hybridToonColor, parseHybridSlots } from './hybridToon.js';
 import { endfieldColor } from './endfieldToon.js';
@@ -25,21 +25,13 @@ function balancedToonColor(linear, gain) {
   return sRGBTransferEOTF(rgb.mul(shoulder.div(peak)));
 }
 
-// The room's ordinary TSL pass has dedicated self-shadow off. Reuse the
-// fork's composite and live PMX uniforms. All consumers of THIS slot (MMD
-// RGB, alpha, styled pigment and the face caster) borrow one replaceable
-// sampler; other slots can safely start with the very same atlas Texture.
+// The loader's color, opacity and styled pigment read one sampler per slot.
+// Swap that binding to keep all authored PMX factors, including sphere alpha.
 function editableStageColor(mesh, material, balanced, ambientIntensity) {
   const refs = material.userData.mmdTslTextureReferences;
-  const diffuse = refs.diffuseMap && uniformTexture(refs.diffuseMap);
-  let original = material.colorNode;
-  if (diffuse) {
-    material.map = refs.diffuseMap;
-    original = createMmdTslBaseColorNode({ ...refs, diffuseMap: diffuse,
-      uniforms: material.userData.mmdTslMaterialUniforms,
-      sphereMode: material.userData.mmdMaterial.sphereMode, gammaSpaceComposite: true });
-    material.opacityNode = materialOpacity.mul(diffuse.sample(uv()).a);
-  }
+  const diffuse = material.userData.mmdTslDiffuse?.sampler;
+  const original = material.colorNode;
+  if (diffuse) material.map = refs.diffuseMap;
   const enabled = uniform(!!balanced, 'bool');
   const ambient = uniform(Math.min(3, Math.max(0, ambientIntensity)));
   const balancedColor = balancedToonColor(original, ambient.mul(.34).add(.76));

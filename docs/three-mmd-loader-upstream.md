@@ -2,9 +2,9 @@
 
 [舞台使用的版本](./three-mmd-loader-maintenance.md) · [历史排障](./three-mmd-loader-history.md)
 
-**2026-11-29 核对：**[#48](https://github.com/yohawing/three-mmd-loader/pull/48) 已合入官方 `develop`（`708cc69`）；材质形态改跟 [#51](https://github.com/yohawing/three-mmd-loader/pull/51)，上游明确用它接替 [#49](https://github.com/yohawing/three-mmd-loader/pull/49)。[#73](https://github.com/yohawing/mmd-anim/pull/73) 已合入 `mmd-anim/develop`，loader 的 `develop` 仍锁在 `3bbd5b0`。官方 npm 稳定版仍是 `0.9.0`。
+**2026-11-29 核对：**[loader 0.9.1](https://github.com/yohawing/three-mmd-loader/releases/tag/v0.9.1) 同时包含 [#48](https://github.com/yohawing/three-mmd-loader/pull/48)、[#51](https://github.com/yohawing/three-mmd-loader/pull/51) 和随 mmd-anim 0.5.7 发布的 [#73](https://github.com/yohawing/mmd-anim/pull/73)。舞台 fork 合入正式 tag，直接使用上游的材质求值、共享骨架同步和 Bullet 制品。[舞台依赖与保留扩展](./three-mmd-loader-maintenance.md)
 
-## 已合并到 develop：共享骨架 CPU 去重
+## 共享骨架 CPU 去重
 
 2026-11-27 已提交 [yohawing/three-mmd-loader#48](https://github.com/yohawing/three-mmd-loader/pull/48)。目标为官方 `develop`；来源为 `znzsofficial:perf/dedupe-render-palettes-v0.9`。基线 `35e86bc` 已含正式 0.9.0，两个提交分别是可独立运行的基准 `3ca0713`、实现和回归 `4f1c1c0`。PR 只改 CPU 渲染同步；公开接口、原生二进制和依赖锁不变。
 
@@ -19,9 +19,9 @@
 
 ## 材质形态：上游 #51 接替 #49
 
-[#51](https://github.com/yohawing/three-mmd-loader/pull/51) 对 WebGL 和 WebGPU TSL 统一求值 PMX 材质形态，覆盖颜色、透明度、高光、描边宽度及底图／球图／toon 系数。#49 的贡献和复现保留在下方。#51 暂未合并，[Node 22／24 CI](https://github.com/yohawing/three-mmd-loader/actions/runs/46203619855) 都停在 `Check rendered material shading`：加算球图的探针按旧 GLSL 整行替换故意制造错误，#51 给该行增加了加算系数，旧替换没有命中。此轮红灯来自探针未能注入错误；PR 仍缺真实 PMX 的材质形态实绘。
+[#51](https://github.com/yohawing/three-mmd-loader/pull/51) 通过发布 [#52](https://github.com/yohawing/three-mmd-loader/pull/52) 进入 0.9.1。WebGL 和 WebGPU TSL 共用材质求值，覆盖颜色、透明度、高光、描边宽度及底图／球图／toon 系数。发布分支修正了旧 GLSL 探针，[Node 22／24 的渲染 CI](https://github.com/yohawing/three-mmd-loader/actions/runs/46225129053) 已通过。
 
-正式包采用 #51 后，用同一原衣 PMX 在两后端检查本体、描边与贴图变化及归零还原，再清理与新包等价的补丁。舞台现有修复继续由 fork 提供。
+舞台删除了原 diffuse／edge alpha 求值，保留独立的 UV 形态支持。描边仍受上游分配限制：初始线宽为 0，或 TSL 初始边线 alpha 为 0 时，后续形态不会新增轮廓网格。
 
 [PR #49](https://github.com/yohawing/three-mmd-loader/pull/49) 从官方 `develop@35e86bc` 单独提交，head 为 fork 的 `fix/evaluated-material-alpha-v0.9@0d8dc43`。针对 loader 默认 Three.js 材质，在 `model.update` / `updateAsync` 后将已求值的 PMX diffuse／edge alpha 应用到实际材质。未合入 UV 或 #48 的优化。
 
@@ -29,7 +29,7 @@
 
 ## 已合并：Bullet 空接触流形
 
-[mmd-anim #73](https://github.com/yohawing/mmd-anim/pull/73) 于 11 月 29 日合入 `mmd-anim/develop`（`c24bea9`）。同一修复另回移到舞台当前锁定的 `0.5.5`，以同工具链复编，只改变 Bullet WASM。336 帧实模的接触序列和两种 Bullet 入口均通过回归；[源码构建与双眼对照](./performance/bullet-step-profile.md#第二轮看舞时两只手柄都离开演员)已存档。loader 须锁到含修复的源码并发布重编的 Bullet 才能接入舞台；它可独立于材质 #51 晋级。线上继续使用 `0.9.0` 原配制品。
+[mmd-anim #73](https://github.com/yohawing/mmd-anim/pull/73) 于 11 月 29 日合入 `develop`（`c24bea9`），随后进入 mmd-anim `v0.5.7`（`ea8153c`）和 loader `0.9.1`。此前基于 `0.5.5` 复编的候选只改了 Bullet WASM；两种官方入口的 WASM 都与它逐字节一致。取正式包重跑 336 帧实模，双侧接触计数、13 个有序接触与蒙皮取样均一致。[源码构建与双眼对照](./performance/bullet-step-profile.md#第二轮看舞时两只手柄都离开演员)
 
 ## 其他候选如何处理
 

@@ -1,7 +1,7 @@
 // Opt-in browser fixture. Run from Vite, without private PMX assets or XR.
 import { DataTexture, Mesh, MeshToonMaterial, OrthographicCamera, PlaneGeometry, Scene, SRGBColorSpace, WebGPURenderer } from 'three/webgpu';
 import { vec3 } from 'three/tsl';
-import { createMmdTslMaterialFromSource } from '@yohawing/three-mmd-loader/webgpu';
+import { createMmdTslMaterialFromSource, syncMmdTslMaterialState } from '@yohawing/three-mmd-loader/webgpu';
 import { mmdStylePigment } from './mmdStylePigment.js';
 
 export async function verifyMmdStylePigment() {
@@ -31,16 +31,22 @@ export async function verifyMmdStylePigment() {
         // Same authored neutral under unit white, different ability to relight.
         // The coloured case has an ambient-only channel, a direct-only one and
         // one with no pigment. Vary the live factor without rebuilding inputs.
-        for (const [d,a,f,expectedShare] of [
-          [[1,1,1],[0,0,0],[1,1,1,1],[255,255,255]],
-          [[.5,.5,.5],[.5,.5,.5],[1,1,1,1],[188,188,188]],
-          [[0,.3,0],[.8,0,0],[.3,1.3,0,.5],[0,255,0]],
+        for (const [d,a,f,add,expectedShare] of [
+          [[1,1,1],[0,0,0],[1,1,1,1],[0,0,0,0],[255,255,255]],
+          [[.5,.5,.5],[.5,.5,.5],[1,1,1,1],[0,0,0,0],[188,188,188]],
+          [[0,.3,0],[.8,0,0],[.3,1.3,0,.5],[.05,0,.08,.2],[0,255,0]],
         ]) {
-          u.diffuse.fromArray(d); u.ambient.fromArray(a); u.textureFactor.fromArray(f);
+          syncMmdTslMaterialState(mat, {diffuse:[...d,1], ambient:a, specular:[0,0,0], specularPower:0,
+            edgeColor:[0,0,0,0], edgeSize:0, textureFactor:f, textureAddFactor:add,
+            sphereTextureFactor:[1,1,1,1], toonTextureFactor:[1,1,1,1]});
           const original = pixel(mat,fork), neutral = pixel(mat,pigment.paint);
           check(neutral,original,'unit-white fork'); check(pixel(mat,share),expectedShare,'relight share');
-          const texel = textured ? [194,131,87] : [255,255,255];
-          check(neutral,texel.map((c,i)=>Math.min(255,c*Math.min(1,d[i]+a[i])*(1+(f[i]-1)*f[3]))),'authored RGB');
+          const clamp = x => Math.min(1,Math.max(0,x));
+          check(neutral,[194,131,87].map((c,i)=>{
+            const mul = 1 + (c / 255 * f[i] - 1) * f[3];
+            const factor = textured ? clamp(mul + (mul - 1) * add[3]) + add[i] : 1;
+            return 255 * clamp(clamp(d[i]+a[i]) * factor);
+          }),'authored RGB');
           u.lightColor.setScalar(0); check(pixel(mat,pigment.paint),neutral,'room light entered pigment'); u.lightColor.setScalar(1);
           rows.push({textured,d,a,f,neutral,original});
         }

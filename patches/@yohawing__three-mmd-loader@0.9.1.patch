@@ -638,149 +638,6 @@ index abbe055..73829c0 100644
  export function composeWorldMatrices(bones, translations, rotations, matrices, local, states) {
      if (isParentBeforeChildOrdered(bones)) {
          for (let index = 0; index < bones.length; index += 1) {
-diff --git a/dist/runtime/mmdAnimMesh.d.ts b/dist/runtime/mmdAnimMesh.d.ts
-index 69054d4..34e01c9 100644
---- a/dist/runtime/mmdAnimMesh.d.ts
-+++ b/dist/runtime/mmdAnimMesh.d.ts
-@@ -2,7 +2,4 @@ import * as THREE from "three";
- export declare function syncWorldMatricesToSkeleton(mesh: THREE.SkinnedMesh, matrices: Float32Array, worldMatrices: THREE.Matrix4[], parentBoneIndices: readonly number[], threeWorldMatrix: THREE.Matrix4, localMatrix: THREE.Matrix4, parentInverseMatrix: THREE.Matrix4): void;
- export declare function writeParentBoneIndices(bones: readonly THREE.Bone[], target: number[]): void;
- export declare function syncMorphWeights(mesh: THREE.SkinnedMesh, weights: Float32Array): void;
--export declare function syncRuntimeObjectForRender(object: THREE.Object3D | undefined): void;
- export declare function ensureScratchMatrixArrayLength(matrices: THREE.Matrix4[], length: number): THREE.Matrix4[];
--export declare function isObject3D(value: unknown): value is THREE.Object3D;
--export declare function isSkinnedMesh(value: THREE.Object3D): value is THREE.SkinnedMesh;
-diff --git a/dist/runtime/mmdAnimMesh.js b/dist/runtime/mmdAnimMesh.js
-index 2313bd0..7a88638 100644
---- a/dist/runtime/mmdAnimMesh.js
-+++ b/dist/runtime/mmdAnimMesh.js
-@@ -53,25 +53,6 @@ export function syncMorphWeights(mesh, weights) {
-         influences[index] = weights[index] ?? 0;
-     }
- }
--export function syncRuntimeObjectForRender(object) {
--    if (!object) {
--        return;
--    }
--    object.updateMatrixWorld(true);
--    updateSkinnedMeshSkeletons(object);
--}
--function updateSkinnedMeshSkeletons(object) {
--    if (isSkinnedMesh(object)) {
--        object.skeleton.update();
--    }
--    const children = object.children;
--    for (let index = 0; index < children.length; index += 1) {
--        const child = children[index];
--        if (child) {
--            updateSkinnedMeshSkeletons(child);
--        }
--    }
--}
- export function ensureScratchMatrixArrayLength(matrices, length) {
-     for (let index = matrices.length; index < length; index += 1) {
-         matrices.push(new THREE.Matrix4());
-@@ -79,14 +60,3 @@ export function ensureScratchMatrixArrayLength(matrices, length) {
-     matrices.length = length;
-     return matrices;
- }
--export function isObject3D(value) {
--    return value instanceof THREE.Object3D || hasBooleanFlag(value, "isObject3D");
--}
--export function isSkinnedMesh(value) {
--    return value instanceof THREE.SkinnedMesh || hasBooleanFlag(value, "isSkinnedMesh");
--}
--function hasBooleanFlag(value, key) {
--    return (typeof value === "object" &&
--        value !== null &&
--        value[key] === true);
--}
-diff --git a/dist/runtime/mmdAnimRuntime.js b/dist/runtime/mmdAnimRuntime.js
-index 4eb047c..a8b808c 100644
---- a/dist/runtime/mmdAnimRuntime.js
-+++ b/dist/runtime/mmdAnimRuntime.js
-@@ -3,6 +3,7 @@ import { applyMorphOverrides, validateMorphOverrides } from "./morphOverrides.js
- import { sampleMmdCameraTrackInto, sampleMmdLightTrackInto } from "./sceneTrackSampling.js";
- import { DefaultMmdRuntime } from "./core.js";
- import { ExternalPhysicsStepper } from "./externalPhysicsStepper.js";
-+import { isObject3D, isSkinnedMesh, syncRuntimeMeshForRender } from "./renderSync.js";
- import { normalizeFrameRate } from "./math.js";
- import { syncMorphSplitTargetInfluences } from "./morphSplitSync.js";
- import { HostRigPhysics } from "./hostRigPhysics.js";
-@@ -11,7 +12,7 @@ import { captureRuntimeDebugStageInto, copyArrayLikeToNumberArray } from "./debu
- import { createPhysicsResetContext } from "./physicsPose.js";
- import { createWasmModelFromPmxBytes, createWasmRuntime } from "./mmdAnimWasm.js";
- import { createMmdAnimWasmCameraTrack, createMmdAnimWasmLightTrack, sampleMmdAnimWasmCameraTrackInto, sampleMmdAnimWasmLightTrackInto } from "./mmdAnimTracks.js";
--import { syncWorldMatricesToSkeleton, writeParentBoneIndices, syncMorphWeights, syncRuntimeObjectForRender, ensureScratchMatrixArrayLength, isObject3D, isSkinnedMesh } from "./mmdAnimMesh.js";
-+import { syncWorldMatricesToSkeleton, writeParentBoneIndices, syncMorphWeights, ensureScratchMatrixArrayLength } from "./mmdAnimMesh.js";
- const defaultMmdAnimIkTolerance = 1.0e-2;
- const emptyBonePhysicsToggles = Object.freeze({});
- /**
-@@ -276,7 +277,7 @@ export class MmdAnimRuntime {
-             evaluateOptions = meshOrOptions;
-         }
-         const state = this.evaluate(seconds, evaluateOptions);
--        syncRuntimeObjectForRender(renderObject ?? this.mesh);
-+        syncRuntimeMeshForRender(renderObject ?? this.mesh);
-         return state;
-     }
-     seek(seconds) {
-diff --git a/dist/runtime/renderSync.d.ts b/dist/runtime/renderSync.d.ts
-index 4dcc021..86ef5ff 100644
---- a/dist/runtime/renderSync.d.ts
-+++ b/dist/runtime/renderSync.d.ts
-@@ -1,3 +1,4 @@
- import * as THREE from "three";
- export declare function syncRuntimeMeshForRender(mesh: THREE.Object3D | undefined): void;
- export declare function isObject3D(value: unknown): value is THREE.Object3D;
-+export declare function isSkinnedMesh(value: THREE.Object3D): value is THREE.SkinnedMesh;
-diff --git a/dist/runtime/renderSync.js b/dist/runtime/renderSync.js
-index 7eb9e93..3be4d54 100644
---- a/dist/runtime/renderSync.js
-+++ b/dist/runtime/renderSync.js
-@@ -7,22 +7,38 @@ export function syncRuntimeMeshForRender(mesh) {
-     mesh.updateMatrixWorld(true);
-     updateSkinnedMeshSkeletons(mesh);
- }
--function updateSkinnedMeshSkeletons(object) {
-+// Body, material-order and outline meshes can share their CPU palette. Keep
-+// identity local to this walk: proxies can be rebound between ticks. The
-+// usual single-skeleton hierarchy doesn't need to allocate a Set.
-+function updateSkinnedMeshSkeletons(object, seen) {
-     if (isSkinnedMesh(object)) {
--        object.skeleton.update();
-+        const skeleton = object.skeleton;
-+        if (seen === undefined) {
-+            skeleton.update();
-+            seen = skeleton;
-+        }
-+        else if (seen !== skeleton) {
-+            if (!(seen instanceof Set))
-+                seen = new Set([seen]);
-+            if (!seen.has(skeleton)) {
-+                skeleton.update();
-+                seen.add(skeleton);
-+            }
-+        }
-     }
-     const children = object.children;
-     for (let index = 0; index < children.length; index += 1) {
-         const child = children[index];
-         if (child) {
--            updateSkinnedMeshSkeletons(child);
-+            seen = updateSkinnedMeshSkeletons(child, seen);
-         }
-     }
-+    return seen;
- }
- export function isObject3D(value) {
-     return value instanceof THREE.Object3D || hasBooleanFlag(value, "isObject3D");
- }
--function isSkinnedMesh(value) {
-+export function isSkinnedMesh(value) {
-     return value instanceof THREE.SkinnedMesh || hasBooleanFlag(value, "isSkinnedMesh");
- }
- function hasBooleanFlag(value, key) {
 diff --git a/dist/runtime/types.d.ts b/dist/runtime/types.d.ts
 index bd916af..3071dd4 100644
 --- a/dist/runtime/types.d.ts
@@ -799,7 +656,7 @@ index bd916af..3071dd4 100644
      readonly frameRate?: number;
      /** Initial runtime time in seconds. Defaults to 0. */
 diff --git a/dist/three/loaded-model.d.ts b/dist/three/loaded-model.d.ts
-index 97b2ddc..e0ff8cb 100644
+index 2c76966..616db80 100644
 --- a/dist/three/loaded-model.d.ts
 +++ b/dist/three/loaded-model.d.ts
 @@ -38,6 +38,8 @@ export interface ThreeMmdModel {
@@ -820,40 +677,39 @@ index 97b2ddc..e0ff8cb 100644
      readonly mesh: THREE.SkinnedMesh;
      readonly runtime: MmdRuntime;
      readonly source: ThreeMmdModelSourceDescriptor;
-@@ -74,6 +76,7 @@ export declare function createThreeMmdModel(options: {
-     readonly materialDiagnostics: readonly MaterialTransparencyDiagnostic[];
-     readonly performanceDiagnostics: readonly LoaderPerformanceMeasure[];
-     readonly materials: readonly LoaderMmdModelData["materials"][number][];
-+    readonly morphs: LoaderMmdModelData["morphs"];
-     readonly outlines: boolean;
-     readonly renderOrderProxies: boolean;
- } & Pick<ThreeMmdModel, "metadata" | "bones" | "rigidBodies" | "joints">): ThreeMmdModel;
 diff --git a/dist/three/loaded-model.js b/dist/three/loaded-model.js
-index e062c1e..54fe799 100644
+index ec6db7f..815827a 100644
 --- a/dist/three/loaded-model.js
 +++ b/dist/three/loaded-model.js
-@@ -1,10 +1,11 @@
+@@ -1,11 +1,12 @@
  import * as THREE from "three";
  import { MMD_SELF_SHADOW_LAYER } from "./shadow.js";
-+import { createSurfaceMorphSync } from "./surface-morphs.js";
+ import { createMmdMaterialMorphSync } from "./material/material-morph.js";
++import { createUvMorphSync } from "./uv-morphs.js";
  import { mmdMaterialCastsSelfShadow, syncMmdModelShadowFlags, mmdMaterialCastsShadow as mmdMaterialCastsShadowInternal } from "./material/material-metadata.js";
  import { createMmdMaterialRenderOrderMeshes as createMmdMaterialRenderOrderMeshesInternal, createMmdOutlineMeshes as createMmdOutlineMeshesInternal } from "./outline.js";
  import { warnDeprecatedApi } from "./loader-options.js";
  import { unwrapThreeMmdAnimation } from "./loader-animation.js";
 -export function createThreeMmdModel(options) {
-+export function createThreeMmdModel({ runtime, morphs, ...options }) {
++export function createThreeMmdModel({ runtime, morphs = [], ...options }) {
      const bodyMeshes = readMorphSplitBodyMeshes(options.mesh);
      const outlineSources = bodyMeshes.length > 0 ? bodyMeshes : [options.mesh];
      const outlineMeshes = options.outlines
-@@ -40,6 +41,7 @@ export function createThreeMmdModel(options) {
+@@ -41,9 +42,11 @@ export function createThreeMmdModel(options) {
      object.name = options.mesh.name;
      object.add(options.mesh, ...bodyMeshes, ...renderOrderMeshes, ...outlineMeshes);
      const runtimeTickOptions = { mesh: object };
-+    const syncSurface = createSurfaceMorphSync(options.mesh, bodyMeshes, renderOrderMeshes, outlineMeshes, options.materials, morphs);
+-    const syncMaterialMorphs = createMmdMaterialMorphSync(options.mesh, options.materials, options.morphs ?? [], renderOrderMeshes, outlineMeshes);
+-    const syncMaterialMorphsAfter = (state) => {
++    const syncMaterialMorphs = createMmdMaterialMorphSync(options.mesh, options.materials, morphs, renderOrderMeshes, outlineMeshes);
++    const syncUvMorphs = createUvMorphSync(options.mesh, bodyMeshes, morphs);
++    const syncMorphsAfter = (state) => {
+         syncMaterialMorphs?.();
++        syncUvMorphs?.();
+         return state;
+     };
      return {
-         root: object,
-         get object() {
-@@ -53,7 +55,14 @@ export function createThreeMmdModel(options) {
+@@ -59,7 +62,14 @@ export function createThreeMmdModel(options) {
          joints: options.joints,
          outlineMeshes,
          renderOrderMeshes,
@@ -869,7 +725,7 @@ index e062c1e..54fe799 100644
          source: options.source,
          diagnostics: {
              core: options.coreDiagnostic,
-@@ -67,26 +76,32 @@ export function createThreeMmdModel(options) {
+@@ -73,30 +83,27 @@ export function createThreeMmdModel(options) {
              return options.textureDiagnostics;
          },
          setAnimation(animation) {
@@ -880,31 +736,29 @@ index e062c1e..54fe799 100644
              runtimeTickOptions.physics = updateOptions?.physics;
              runtimeTickOptions.ik = updateOptions?.ik;
              runtimeTickOptions.morphOverrides = updateOptions?.morphOverrides;
--            return options.runtime.tick(seconds, runtimeTickOptions);
-+            const state = runtime.tick(seconds, runtimeTickOptions);
-+            syncSurface?.();
-+            return state;
+-            const state = options.runtime.tick(seconds, runtimeTickOptions);
+-            syncMaterialMorphs?.();
+-            return state;
++            return syncMorphsAfter(runtime.tick(seconds, runtimeTickOptions));
          },
          updateAsync(seconds, updateOptions) {
              runtimeTickOptions.physics = updateOptions?.physics;
              runtimeTickOptions.ik = updateOptions?.ik;
              runtimeTickOptions.morphOverrides = updateOptions?.morphOverrides;
 -            const tickAsync = options.runtime.tickAsync;
--            if (tickAsync) {
--                return tickAsync.call(options.runtime, seconds, {
-+            if (runtime.tickAsync) {
-+                const pending = runtime.tickAsync(seconds, {
++            const tickAsync = runtime.tickAsync;
+             if (tickAsync) {
+-                const pending = tickAsync.call(options.runtime, seconds, {
++                const pending = tickAsync.call(runtime, seconds, {
                      ...runtimeTickOptions,
                      signal: updateOptions?.signal
                  });
-+                return syncSurface ? pending.then((state) => {
-+                    syncSurface();
-+                    return state;
-+                }) : pending;
+-                return syncMaterialMorphs ? pending.then(syncMaterialMorphsAfter) : pending;
++                return syncMaterialMorphs || syncUvMorphs ? pending.then(syncMorphsAfter) : pending;
              }
 -            const state = options.runtime.tick(seconds, runtimeTickOptions);
-+            const state = runtime.tick(seconds, runtimeTickOptions);
-+            syncSurface?.();
+-            syncMaterialMorphs?.();
++            const state = syncMorphsAfter(runtime.tick(seconds, runtimeTickOptions));
              return Promise.resolve({
                  seconds: state.seconds,
                  frame: state.frame,
@@ -955,7 +809,7 @@ index 560d6ff..eaf2afc 100644
      private canCreateImplicitMmdAnimRuntime;
      private getCore;
 diff --git a/dist/three/loader.js b/dist/three/loader.js
-index 71f735a..ebfbfc0 100644
+index 1109472..ebfbfc0 100644
 --- a/dist/three/loader.js
 +++ b/dist/three/loader.js
 @@ -74,8 +74,10 @@ export class ThreeMmdLoader {
@@ -970,15 +824,7 @@ index 71f735a..ebfbfc0 100644
                  });
                  const textureDiagnostics = await texturePromise;
                  profile?.mark("textures");
-@@ -110,6 +112,7 @@ export class ThreeMmdLoader {
-                     materialDiagnostics,
-                     performanceDiagnostics: profile?.measures ?? [],
-                     materials: modelData.materials,
-+                    morphs: modelData.morphs,
-                     outlines: effectiveOutlines,
-                     renderOrderProxies: options.materialRenderOrder ?? options.renderOrderProxies ?? true
-                 });
-@@ -137,6 +140,11 @@ export class ThreeMmdLoader {
+@@ -138,6 +140,11 @@ export class ThreeMmdLoader {
              profile?.clear();
          }
      }
@@ -1110,158 +956,6 @@ index 21175b4..4816acc 100644
      if (!isLoaderPerformanceEnabled(options)) {
          return undefined;
      }
-diff --git a/dist/three/surface-morphs.d.ts b/dist/three/surface-morphs.d.ts
-new file mode 100644
-index 0000000..14073b0
---- /dev/null
-+++ b/dist/three/surface-morphs.d.ts
-@@ -0,0 +1,3 @@
-+import type { SkinnedMesh } from "three";
-+import type { MaterialInfo, MorphData } from "../parser/model/modelTypes.js";
-+export declare function createSurfaceMorphSync(mesh: SkinnedMesh, bodies: readonly SkinnedMesh[], proxies: readonly SkinnedMesh[], outlines: readonly SkinnedMesh[], materials: readonly MaterialInfo[], morphs: readonly MorphData[]): (() => void) | undefined;
-diff --git a/dist/three/surface-morphs.js b/dist/three/surface-morphs.js
-new file mode 100644
-index 0000000..ebd422d
---- /dev/null
-+++ b/dist/three/surface-morphs.js
-@@ -0,0 +1,137 @@
-+import { mmdMaterialSuppressesColorAtAlpha, mmdTransparencyModeAlphaTest } from "./material/material-metadata.js";
-+import { clampColor } from "./utils.js";
-+// Material and UV targets are not native Three morph channels. Consume the
-+// evaluator's *expanded* weights; never expand groups again in the renderer.
-+export function createSurfaceMorphSync(mesh, bodies, proxies, outlines, materials, morphs) {
-+    const apply = [];
-+    const source = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-+    const offsets = new Map();
-+    for (const [index, morph] of morphs.entries()) {
-+        for (const offset of morph.materialOffsets) {
-+            const multiply = offset.operation === "multiply", neutral = multiply ? 1 : 0;
-+            const diffuse = offset.diffuse[3], edge = offset.edgeColor[3];
-+            if (diffuse === neutral && edge === neutral)
-+                continue;
-+            const op = { index, multiply, diffuse, edge };
-+            const first = offset.materialIndex === -1 ? 0 : offset.materialIndex;
-+            const end = offset.materialIndex === -1 ? materials.length : first + 1;
-+            for (let slot = first; slot < end; slot++) {
-+                if (!materials[slot])
-+                    continue;
-+                let list = offsets.get(slot);
-+                if (!list)
-+                    offsets.set(slot, list = []);
-+                list.push(op);
-+            }
-+        }
-+    }
-+    for (const [slot, ops] of offsets) {
-+        const info = materials[slot], body = source[slot];
-+        const shadow = proxies.find(p => p.userData.mmdMaterialRenderProxy.materialIndex === slot)?.material;
-+        const edgeMaterial = outlines.find(p => p.userData.mmdOutlineProxy.sourceMaterialIndex === slot)?.material;
-+        const outline = Array.isArray(edgeMaterial) ? undefined : edgeMaterial;
-+        const restEdgeVisible = outline?.visible ?? false, restEdgeOpacity = outline?.opacity ?? 0;
-+        let lastDiffuse = info.diffuse[3], lastEdge = info.edgeColor[3];
-+        apply.push(weights => {
-+            let diffuseMul = 1, edgeMul = 1, diffuseAdd = 0, edgeAdd = 0;
-+            for (const op of ops) {
-+                const w = weights[op.index] ?? 0;
-+                if (op.multiply) {
-+                    diffuseMul *= 1 + w * (op.diffuse - 1);
-+                    edgeMul *= 1 + w * (op.edge - 1);
-+                }
-+                else {
-+                    diffuseAdd += w * op.diffuse;
-+                    edgeAdd += w * op.edge;
-+                }
-+            }
-+            const diffuse = clampColor(info.diffuse[3] * diffuseMul + diffuseAdd);
-+            const edge = clampColor(info.edgeColor[3] * edgeMul + edgeAdd);
-+            if (diffuse === lastDiffuse && edge === lastEdge)
-+                return;
-+            lastDiffuse = diffuse;
-+            lastEdge = edge;
-+            const suppress = mmdMaterialSuppressesColorAtAlpha(diffuse, info.flags);
-+            setBodyAlpha(body, diffuse, suppress);
-+            body.userData.mmdReferenceEdgeAlpha = edge;
-+            if (shadow && !Array.isArray(shadow) && shadow !== body) {
-+                setBodyAlpha(shadow, diffuse, suppress);
-+                shadow.userData.mmdReferenceEdgeAlpha = edge;
-+            }
-+            if (outline) {
-+                const atRest = diffuse === info.diffuse[3] && edge === info.edgeColor[3];
-+                outline.opacity = atRest ? restEdgeOpacity : edge;
-+                outline.visible = atRest ? restEdgeVisible : !suppress && edge > 0;
-+            }
-+        });
-+    }
-+    for (const body of bodies.length ? bodies : [mesh]) {
-+        const remap = body.userData.mmdMorphSplitBody?.morphTargetIndices;
-+        // Outline and render-order draws share these exact geometry objects.
-+        const targets = body.geometry.morphAttributes;
-+        for (const [name, attributes] of Object.entries(targets)) {
-+            if (!/^uv[1-4]?$/.test(name))
-+                continue;
-+            const output = body.geometry.getAttribute(name);
-+            const components = new Set();
-+            const terms = [];
-+            for (const [local, attr] of attributes.entries()) {
-+                const index = remap?.[local] ?? local;
-+                if (morphs[index]?.type !== (name === "uv" ? "uv" : "additionalUv"))
-+                    continue;
-+                let affectsChannel = false;
-+                for (let i = 0; i < attr.array.length; i++) {
-+                    if (attr.array[i] !== 0) {
-+                        components.add(i);
-+                        affectsChannel = true;
-+                    }
-+                }
-+                if (affectsChannel)
-+                    terms.push({ index, delta: attr.array, previous: 0 });
-+            }
-+            if (!components.size)
-+                continue;
-+            const indices = Uint32Array.from(components);
-+            const rest = Float32Array.from(indices, i => output.array[i]);
-+            apply.push(weights => {
-+                let changed = false;
-+                for (const term of terms) {
-+                    const w = weights[term.index] ?? 0;
-+                    if (term.previous !== w) {
-+                        changed = true;
-+                        term.previous = w;
-+                    }
-+                }
-+                if (!changed)
-+                    return;
-+                for (let j = 0; j < indices.length; j++) {
-+                    const i = indices[j];
-+                    let value = rest[j];
-+                    for (const term of terms)
-+                        value += term.delta[i] * term.previous;
-+                    output.array[i] = value;
-+                }
-+                output.needsUpdate = true;
-+            });
-+        }
-+    }
-+    if (!apply.length)
-+        return undefined;
-+    return () => {
-+        const weights = mesh.morphTargetInfluences;
-+        if (weights)
-+            for (const update of apply)
-+                update(weights);
-+    };
-+}
-+function setBodyAlpha(material, alpha, suppress) {
-+    const mode = material.userData.mmdMaterial.transparencyMode;
-+    const blend = mode === "alphaBlend" || alpha < 1;
-+    if (material.transparent !== blend)
-+        material.needsUpdate = true;
-+    material.opacity = alpha;
-+    material.transparent = blend;
-+    material.visible = alpha > 0 || suppress;
-+    material.colorWrite = !suppress && !material.userData.mmdShadowOnlyRenderProxy;
-+    material.alphaTest = suppress ? 0 : mmdTransparencyModeAlphaTest(mode === "opaque" && blend ? "alphaBlend" : mode);
-+}
 diff --git a/dist/three/texture-alpha.d.ts b/dist/three/texture-alpha.d.ts
 index 9ce5b97..5b9bddd 100644
 --- a/dist/three/texture-alpha.d.ts
@@ -1453,6 +1147,83 @@ index 1670f0a..d546821 100644
  export { evaluateMmdBmpTextureAlpha, injectMmdBmp32BitAlphaHeader } from "./texture-bmp.js";
  export { decodeMmdTgaTexture } from "./texture-tga.js";
  export { isMmdBmpLikeTexturePath, isMmdTgaLikeTexturePath, isMmdDdsTexturePath, createTextureResolver, resolveMappedTexture, normalizeMmdTexturePath } from "./texture-source.js";
+diff --git a/dist/three/uv-morphs.d.ts b/dist/three/uv-morphs.d.ts
+new file mode 100644
+index 0000000..eeba5b2
+--- /dev/null
++++ b/dist/three/uv-morphs.d.ts
+@@ -0,0 +1,3 @@
++import type { SkinnedMesh } from "three";
++import type { MorphData } from "../parser/model/modelTypes.js";
++export declare function createUvMorphSync(mesh: SkinnedMesh, bodies: readonly SkinnedMesh[], morphs: readonly MorphData[]): (() => void) | undefined;
+diff --git a/dist/three/uv-morphs.js b/dist/three/uv-morphs.js
+new file mode 100644
+index 0000000..57292f0
+--- /dev/null
++++ b/dist/three/uv-morphs.js
+@@ -0,0 +1,62 @@
++// UV targets are not native Three morph channels. Use the evaluator's already
++// expanded weights on the geometry shared by the body and its draw proxies.
++export function createUvMorphSync(mesh, bodies, morphs) {
++    const apply = [];
++    for (const body of bodies.length ? bodies : [mesh]) {
++        const remap = body.userData.mmdMorphSplitBody?.morphTargetIndices;
++        const targets = body.geometry.morphAttributes;
++        for (const [name, attributes] of Object.entries(targets)) {
++            if (!/^uv[1-4]?$/.test(name))
++                continue;
++            const output = body.geometry.getAttribute(name);
++            const components = new Set();
++            const terms = [];
++            for (const [local, attr] of attributes.entries()) {
++                const index = remap?.[local] ?? local;
++                if (morphs[index]?.type !== (name === "uv" ? "uv" : "additionalUv"))
++                    continue;
++                let affectsChannel = false;
++                for (let i = 0; i < attr.array.length; i++) {
++                    if (attr.array[i] !== 0) {
++                        components.add(i);
++                        affectsChannel = true;
++                    }
++                }
++                if (affectsChannel)
++                    terms.push({ index, delta: attr.array, previous: 0 });
++            }
++            if (!components.size)
++                continue;
++            const indices = Uint32Array.from(components);
++            const rest = Float32Array.from(indices, i => output.array[i]);
++            apply.push(weights => {
++                let changed = false;
++                for (const term of terms) {
++                    const w = weights[term.index] ?? 0;
++                    if (term.previous !== w) {
++                        changed = true;
++                        term.previous = w;
++                    }
++                }
++                if (!changed)
++                    return;
++                for (let j = 0; j < indices.length; j++) {
++                    const i = indices[j];
++                    let value = rest[j];
++                    for (const term of terms)
++                        value += term.delta[i] * term.previous;
++                    output.array[i] = value;
++                }
++                output.needsUpdate = true;
++            });
++        }
++    }
++    if (!apply.length)
++        return undefined;
++    return () => {
++        const weights = mesh.morphTargetInfluences;
++        if (weights)
++            for (const update of apply)
++                update(weights);
++    };
++}
 diff --git a/dist/webgpu/index.d.ts b/dist/webgpu/index.d.ts
 index 48d661f..3b93dd0 100644
 --- a/dist/webgpu/index.d.ts
@@ -1476,11 +1247,75 @@ index 5eac275..d218db7 100644
 -export { computeMmdTslSparsePositionMorphs, disposeMmdTslSparsePositionMorphs, enableMmdTslSparsePositionMorphs } from "./sparse-morph-runtime.js";
 +export { computeMmdTslSparsePositionMorphs, disposeMmdTslSparsePositionMorphs, enableMmdTslSparsePositionMorphs, invalidateMmdTslSparseMorphOutputs } from "./sparse-morph-runtime.js";
  export { createMmdTslModelLoadOptions, createMmdTslPipeline, createModelLoadOptions } from "./pipeline.js";
+diff --git a/dist/webgpu/material-core.js b/dist/webgpu/material-core.js
+index 8a2e4eb..a4fc491 100644
+--- a/dist/webgpu/material-core.js
++++ b/dist/webgpu/material-core.js
+@@ -59,11 +59,17 @@ export function createMmdTslToonMaterial(options = {}) {
+     const material = new MmdTslToonNodeMaterial({ color: 0xffffff });
+     const uniforms = createMmdTslMaterialUniforms(options);
+     material.userData.mmdTslMaterialUniforms = uniforms;
+-    const nodes = createMmdTslColorNodes({ ...options, uniforms });
++    const diffuseSampler = options.diffuseMap ? TSL.uniformTexture(options.diffuseMap) : undefined;
++    const diffuseTexel = diffuseSampler?.sample(TSL.uv());
++    const nodes = createMmdTslColorNodes({ ...options, uniforms }, diffuseTexel);
+     material.colorNode = nodes.color;
++    if (diffuseSampler) {
++        // Keep one editable binding for all samples of this slot, including opacity.
++        material.userData.mmdTslDiffuse = { sampler: diffuseSampler, factor: nodes.texturedDiffuse };
++    }
+     let opacity;
+-    if (options.diffuseMap) {
+-        opacity = TSL.materialOpacity.mul(TSL.texture(options.diffuseMap).sample(TSL.uv()).a);
++    if (diffuseTexel) {
++        opacity = TSL.materialOpacity.mul(diffuseTexel.a);
+     }
+     if (nodes.sphereAlpha) {
+         opacity = (opacity ?? TSL.materialOpacity).mul(nodes.sphereAlpha);
+@@ -99,7 +105,7 @@ function applySphereComposite(base, sphereMode, compositeSphere, sphereTextureFa
+ export function createMmdTslBaseColorNode(options = {}) {
+     return createMmdTslColorNodes(options).color;
+ }
+-function createMmdTslColorNodes(options) {
++function createMmdTslColorNodes(options, diffuseTexel = options.diffuseMap ? TSL.texture(options.diffuseMap).sample(TSL.uv()) : undefined) {
+     const uniforms = options.uniforms ?? createMmdTslMaterialUniforms(options);
+     const diffuse = TSL.uniform(uniforms.diffuse);
+     const ambient = TSL.uniform(uniforms.ambient);
+@@ -137,9 +143,7 @@ function createMmdTslColorNodes(options) {
+     const sphereUv = mmdNormal.xy.mul(TSL.vec2(0.5, -0.5)).add(TSL.vec2(0.5, 0.5));
+     const sphereTexel = options.sphereMap ? TSL.texture(options.sphereMap).sample(sphereUv) : undefined;
+     const sampledSphere = sphereTexel ? sphereTexel.rgb : TSL.vec3(1, 1, 1);
+-    const diffuseTexture = options.diffuseMap
+-        ? TSL.texture(options.diffuseMap).sample(TSL.uv()).rgb
+-        : TSL.vec3(1, 1, 1);
++    const diffuseTexture = diffuseTexel?.rgb ?? TSL.vec3(1, 1, 1);
+     // GLSL MMD path re-encodes only SRGBColorSpace samples (diffuse/sphere) before the
+     // gamma-space composite. Toon ramps are NoColorSpace: sampled RGB is already the
+     // authored ramp and must not be OETF-encoded again when gammaSpaceComposite is on
+@@ -184,7 +188,7 @@ function createMmdTslColorNodes(options) {
+         ? gammaComposite
+         : TSL.sRGBTransferEOTF(gammaComposite);
+     if (!options.dedicatedShadowVisibilityNode) {
+-        return { color: legacyColor, sphereAlpha };
++        return { color: legacyColor, sphereAlpha, texturedDiffuse };
+     }
+     // Native WebGPU's dedicated pass reproduces the real MMD 9.32 shader contract
+     // (mmd-shading-notes.md §10.2): self-shadow ON never uses the continuous toon
+@@ -239,7 +243,8 @@ function createMmdTslColorNodes(options) {
+         : TSL.sRGBTransferEOTF(dedicatedGammaComposite);
+     return {
+         color: TSL.mix(legacyColor, dedicatedColor, uniforms.dedicatedShadowEnabled),
+-        sphereAlpha
++        sphereAlpha,
++        texturedDiffuse
+     };
+ }
+ /** @experimental */
 diff --git a/dist/webgpu/pipeline.d.ts b/dist/webgpu/pipeline.d.ts
-index 68316a9..9014527 100644
+index c6ce629..12cd48e 100644
 --- a/dist/webgpu/pipeline.d.ts
 +++ b/dist/webgpu/pipeline.d.ts
-@@ -17,6 +17,9 @@ export interface MmdTslPipelineAttachOptions {
+@@ -18,6 +18,9 @@ export interface MmdTslPipelineAttachOptions {
      readonly light?: THREE.DirectionalLight;
      /** Backgrounds can opt out of the sparse position-morph compute path. */
      readonly sparseMorphs?: boolean;
@@ -1491,10 +1326,10 @@ index 68316a9..9014527 100644
      /** @deprecated Use selfShadowEnabled. Will be removed in 1.0.0. */
      readonly selfShadow?: boolean;
 diff --git a/dist/webgpu/pipeline.js b/dist/webgpu/pipeline.js
-index d1e6730..c837e55 100644
+index ce6ab25..c3a49e4 100644
 --- a/dist/webgpu/pipeline.js
 +++ b/dist/webgpu/pipeline.js
-@@ -149,7 +149,8 @@ function createInitializedPipeline(renderer, options) {
+@@ -150,7 +150,8 @@ function createInitializedPipeline(renderer, options) {
                  materials,
                  uniforms,
                  receiverUniforms,
@@ -1504,7 +1339,7 @@ index d1e6730..c837e55 100644
              };
              attached.push(state);
              attachedByMesh.set(model.mesh, state);
-@@ -185,7 +186,7 @@ function createInitializedPipeline(renderer, options) {
+@@ -186,7 +187,7 @@ function createInitializedPipeline(renderer, options) {
              for (let index = 0; index < attached.length; index += 1) {
                  const state = attached[index];
                  if (state.sparseMorphs) {

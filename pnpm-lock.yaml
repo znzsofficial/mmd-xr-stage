@@ -10,7 +10,7 @@ overrides:
 
 patchedDependencies:
   '@pmndrs/xr@6.6.32': 82446919f4cdeff5e0782ad8008296a7291d6b9c4acc579052899034a767f882
-  '@yohawing/three-mmd-loader@0.9.0': 0934d0bd05d53a6395242852a73db5e1ba7436633770d5ba6bccf764502b3c8e
+  '@yohawing/three-mmd-loader@0.9.1': bd6c664b142e4716f631fa17f3ca300768ad3e933460f224e14d168981a85ff2
 
 importers:
 
@@ -29,8 +29,8 @@ importers:
         specifier: ^6.6.32
         version: 6.6.32(@react-three/fiber@9.8.2(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.187.0))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.187.0)
       '@yohawing/three-mmd-loader':
-        specifier: 0.9.0
-        version: 0.9.0(patch_hash=0934d0bd05d53a6395242852a73db5e1ba7436633770d5ba6bccf764502b3c8e)(@types/three@0.187.0)(three@0.187.0)
+        specifier: 0.9.1
+        version: 0.9.1(patch_hash=bd6c664b142e4716f631fa17f3ca300768ad3e933460f224e14d168981a85ff2)(@types/three@0.187.0)(three@0.187.0)
       '@zip.js/zip.js':
         specifier: ^2.25.0
         version: 2.25.0
@@ -531,8 +531,8 @@ packages:
   '@vitest/spy@5.1.2':
     resolution: {integrity: sha512-PQl0/3+p9GaY71+MHywN6oyHfLhVDD5kcbm7oNRldA2F0ExMU3S8RQdnpteJ9gFAdK5P6KCgE6LqCpUgy57KzA==}
 
-  '@yohawing/three-mmd-loader@0.9.0':
-    resolution: {integrity: sha512-e4coAkSRvwC6/wsAoHch28uiUPjr8Cu4r5MRJsdk1wRE8kVu3JpSGUcu56me+b2d8OtVCac6cHNhBAiLG6T9HQ==}
+  '@yohawing/three-mmd-loader@0.9.1':
+    resolution: {integrity: sha512-tET35y2eWuUDhEmWr1EPIEUtfyd4jyxEXbPnBEj4QJp0Rj2rtnklgFBK3YqqIEuJAd26Htj6BB6i+xU85wwXCw==}
     peerDependencies:
       '@types/three': '>=0.176.0 <1.0.0'
       three: '>=0.176.0 <1.0.0'
@@ -1465,7 +1465,7 @@ snapshots:
 
   '@vitest/spy@5.1.2': {}
 
-  '@yohawing/three-mmd-loader@0.9.0(patch_hash=0934d0bd05d53a6395242852a73db5e1ba7436633770d5ba6bccf764502b3c8e)(@types/three@0.187.0)(three@0.187.0)':
+  '@yohawing/three-mmd-loader@0.9.1(patch_hash=bd6c664b142e4716f631fa17f3ca300768ad3e933460f224e14d168981a85ff2)(@types/three@0.187.0)(three@0.187.0)':
     dependencies:
       three: 0.187.0
     optionalDependencies:
