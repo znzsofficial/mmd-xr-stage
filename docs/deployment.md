@@ -39,7 +39,7 @@ pnpm run release:retain fc3e5420
 
 [清单目录](../scripts/legacy-scene/)中 `history.mjs` 保留了原有的 309 条路径、来源部署和摘要。每个 `<部署 ID>.json` 记录上版提交、收据摘要及新增的「原相对路径 → SHA-256」。已知路径内容相同则沿用原部署；内容不同、中途改过制品或试图用不同的制品改写已生成的清单都会报错。`5972872` 的 454 个文件中有 403 个构建资源，[本轮增量](../scripts/legacy-scene/fc3e5420.json)为 94 个；重复登记输出 `0 new`。登记异常退出若留下 `.record.lock`，确认没有登记命令在运行后再移除这个锁并重试。
 
-`release:quick` 和 `release:prepare` 在**新制品**上补齐清单：已有文件先验哈希，禁止覆盖；缺项最多六路并行从原固定部署取回并验哈希。可设置 `STAGE_LEGACY_DIST` 为留存的完整旧 `dist/` 以按原路径读缓存，仅缓存缺项才联网。旧的 `STAGE_LEGACY_ASSETS` 仍可指向顶层 `assets/` 缓存，只匹配这一棵树。源文件即使 HTTP 200，正文与清单摘要不符也会拒绝写入。全量上线核对仍检查历史 `organ.worker-dQG0D6Ad.js` 以及新旧解析／Bullet WASM。
+`release:quick` 和 `release:prepare` 在**新制品**上补齐清单：已有文件先验哈希，禁止覆盖；缺项最多六路并行从原固定部署取回并验哈希。已有本机归档时，先把 `STAGE_LEGACY_DIST` 指向留存的完整旧 `dist/`，仅缓存缺项才联网。旧的 `STAGE_LEGACY_ASSETS` 仍可指向顶层 `assets/` 缓存，只匹配这一棵树。源文件即使 HTTP 200，正文与清单摘要不符也会拒绝写入。全量上线核对仍检查历史 `organ.worker-dQG0D6Ad.js` 以及新旧解析／Bullet WASM。
 
 跨版本行为验收：`node scripts/verify-old-tab.mjs <上版已封存的dist目录> dist`。同一个浏览器标签页在旧准备页先选 PMX，服务器切到补齐清单的新 `dist/` 后首次选 WebGPU、进星球、用扳机放下角色，并用摇杆实际走动。脚本检查两个眼图中演员的像素、已加载的旧分块、Rapier 步进和视点行程；不依赖 HTTP 200 或新开一页。
 

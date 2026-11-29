@@ -1,8 +1,8 @@
 # 会话交接｜2026-11-29
 
-**现在可以直接玩。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [`81f38fd` 固定部署](https://764fbb28.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md#发布记录)。
+**现在可以直接玩。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [`c511901` 固定部署](https://54ac68e5.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md#发布记录)。
 
-本轮修复了开物理时的一种关节突转，以及碰撞体跟不上动作的问题。已用原衣测试屏幕播舞、暂停与模拟 VR 双眼；本版未测 Quest 实戴或帧时收益。[模型兼容对照](./performance/model-feature-coverage.md#受限-ik-与后相位跟骨碰撞)。
+本版 WebGPU XR 在[开启抗锯齿](./xr-rendering-stack.md#webgpu-xr-材质抗锯齿)时改善镂空边缘，两个仿画风的窄明暗边也按像素宽度过滤。[外置附件](./gameplay/actor-tools.md)首次安装可贴肤并跟随换姿，两端按实际衣物局部遮挡。已验屏幕及模拟双眼；Quest 实戴和帧时待测。
 
 ## 下次从哪里接
 
