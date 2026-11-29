@@ -1,8 +1,8 @@
 # 会话交接｜2026-11-29
 
-**当前正式版：WebGPU XR 可放置超出 uniform 容量的大骨架。** [正式站](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [`7ddb3c4` 固定部署](https://d8dab283.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md)。
+**当前正式版：WebGPU XR 支持作者的 SDEF 蒙皮。** [正式站](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [`960d8f5` 固定部署](https://278792b0.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md)。
 
-**本轮已验：**原先被拒的 1,182 骨原衣从背包放下，使用 72×72 骨骼纹理。桌面模拟 XR 验过开物理播舞、双眼描边、托衣与撤手、收回再放；正式制品另验双眼放置。1,201 项舞台测试、56 项工具测试及主域核对通过。[大骨架实绘对照](./performance/model-feature-coverage.md#webgpu-xr-大骨架纹理)。本版暂无 Quest 实戴数据。
+**本轮已验：**同一原衣屈膝 90°，两种比例的双眼本体、描边和归位通过；合成夹具核对普通投影和大骨架纹理。r184 的密集形态顺序已修，loader CI 通过；同步版验过 1,201 项舞台测试、57 项工具测试和成品双眼放置。[SDEF 实绘](./performance/model-feature-coverage.md#webgpu-xr-的-sdef) · [大骨架实绘](./performance/model-feature-coverage.md#webgpu-xr-大骨架纹理)。静音档只做功能验证，暂无帧时和 Quest 实戴数据。
 
 ## 正式站能做什么
 
@@ -41,7 +41,7 @@
 
 ## Loader 和上游 PR
 
-正式站使用官方 `three-mmd-loader 0.9.1`＋自有 fork `main@1db47b2` 的生成补丁，匹配 mmd-anim 0.5.7 和 Three r187；官方开发依赖仍锁 r184。[三方版本与特性归属](./three-mmd-loader-maintenance.md) · [精确来源与制品摘要](../loader-source.json) · [旧版排障归档](./three-mmd-loader-history.md)
+正式站使用官方 `three-mmd-loader 0.9.1`＋自有 fork `main@544610d` 的生成补丁，匹配 mmd-anim 0.5.7 和 Three r187；loader 开发依赖仍锁 r184。[三方版本与特性归属](./three-mmd-loader-maintenance.md) · [精确来源与制品摘要](../loader-source.json) · [旧版排障归档](./three-mmd-loader-history.md)
 
 上游 [#48、#51 和 #73](./three-mmd-loader-upstream.md) 已随 0.9.1 接入并替换重叠的 fork 实现。保留独立 UV、求值器热切换、刚体中心读取和 GPU 形态缓存。WebGPU 换图复用上游的颜色与透明度节点。
 
