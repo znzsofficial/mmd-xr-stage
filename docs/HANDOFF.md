@@ -1,8 +1,8 @@
-# 会话交接｜2026-11-29
+# 会话交接｜2026-11-30
 
-**现在可以直接玩。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [`c511901` 固定部署](https://54ac68e5.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md#发布记录)。
+**现在可以直接玩。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [`21fb927` 固定部署](https://c5bd33e6.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md#发布记录)。
 
-本版 WebGPU XR 在[开启抗锯齿](./xr-rendering-stack.md#webgpu-xr-材质抗锯齿)时改善镂空边缘，两个仿画风的窄明暗边也按像素宽度过滤。[外置附件](./gameplay/actor-tools.md)首次安装可贴肤并跟随换姿，两端按实际衣物局部遮挡。已验屏幕及模拟双眼；Quest 实戴和帧时待测。
+本版[共享同房间的静态 PMX 底图](./performance/model-memory.md#同房间共享静态-pmx-底图)、[复用定格阴影](./xr-rendering-stack.md#简易地台的实时阴影复用)，并过滤[仿终末地配图衣料的远景高光](./xr-rendering-stack.md#webgpu-xr-材质抗锯齿)。已验屏幕及模拟双眼；Quest 实戴和帧时待测。海站叶簇裁切及 WebGPU 直写投影层未采用。
 
 ## 下次从哪里接
 
