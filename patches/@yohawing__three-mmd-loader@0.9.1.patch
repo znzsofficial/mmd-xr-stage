@@ -1,3 +1,23 @@
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index 4f9b7b9..5f748e7 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -2,4 +2,4 @@ export * from "./parser/index.js";
+ export * from "./runtime/index.js";
+ export * from "./three/index.js";
+ export * from "./physics/index.js";
+-export { type AccessoryDiagnostic, type AccessoryMaterial, type AccessoryMeshSummary, type AccessoryParsedManifest, type AccessoryVacSettings, type AccessoryVertexColor, createPmmScenePlan, createPmmStaticPreviewPlan, detectModelFormat, detectStandardBones, FallbackCore, getStandardBoneDefinitions, initCore, type InitCoreOptions, initCoreWithFallback, type MaterialRuntimeState, type MmdModelFormat, parseAccessory, parsePmdMetadata, parsePmdSectionInventory, parsePmmDocument, parsePmmManifest, parsePmxMetadata, parsePmxSectionInventory, parseVmd, parseVmdMetadata, parseVmdSectionInventory, parseVpd, parseVpdMetadata, parseVpdPose, parseVpdPoseInventory, type PmdHeader, type PmdMetadata, type PmdSectionCounts, type PmdSectionInventory, type PmdSectionName, type PmdSectionRange, type PmmAssetReference, type PmmAssetResolution, type PmmAssetResolutionOptions, type PmmAssetSummary, type PmmCameraKeyframeSummary, type PmmDisplayState, type PmmDocumentAccessoryBlockSummary, type PmmDocumentAccessoryKeyframeSummary, type PmmDocumentAccessorySummary, type PmmDocumentBoneKeyframeSummary, type PmmDocumentBoneStateSummary, type PmmDocumentConstraintStateSummary, type PmmDocumentCounts, type PmmDocumentExpandFlags, type PmmDocumentGlobalSummary, type PmmDocumentKeyframeSummary, type PmmDocumentModelKeyframeSummary, type PmmDocumentModelSections, type PmmDocumentModelSummary, type PmmDocumentMorphKeyframeSummary, type PmmDocumentMorphStateSummary, type PmmDocumentOutsideParentIndexSummary, type PmmDocumentOutsideParentStateSummary, type PmmDocumentSettingsSummary, type PmmDocumentSummary, type PmmDocumentTrackSummary, type PmmGravityKeyframeSummary, type PmmHeaderTextEntry, type PmmLightKeyframeSummary, type PmmManifest, type PmmModelSlot, type PmmModelSlotFlagEntry, type PmmParsedAssetReference, type PmmParsedManifest, type PmmParserDiagnostic, type PmmProjectAssetBinding, type PmmProjectByteCoverage, type PmmProjectByteRange, type PmmProjectExportBlocker, type PmmProjectExportReadiness, type PmmProjectGraph, type PmmProjectKeyframeReference, type PmmProjectSceneSettings, type PmmProjectSettings, type PmmProjectTrackReference, type PmmSceneAsset, type PmmScenePlan, type PmmSelfShadowKeyframeSummary, type PmmStaticPreviewPlan, type PmmTimeline, type PmxHeader, type PmxIndexSizes, type PmxMetadata, type PmxSectionCounts, type PmxSectionInventory, type PmxSectionName, type PmxSectionRange, type PmxTextEncoding, resolvePmmAssetPath, resolvePmmAssetReference, type StandardBoneDetectionResult, type StandardBoneEntry, type StandardBoneMatch, type StandardBoneMatchResult, type VmdMetadata, type VmdSectionCounts, type VmdSectionInventory, type VmdSectionName, type VmdSectionRecord, type VpdBoneBlockInventory, type VpdBoneCountMismatch, type VpdBonePose, type VpdMetadata, type VpdPose, type VpdPoseInventory, vpdPoseToAnimation, DefaultMmdRuntime, exportMmdAnimWasmFormatBytes, exportMmdAnimWasmVmdAnimationJsonBytes, exportMmdAnimWasmVpdPoseJsonBytes, loadMmdAnimWasmVmd, loadMmdAnimWasmVpd, MmdAnimRuntime, type MmdAnimRuntimeOptions, type MmdAnimRuntimeWasmClip, type MmdAnimRuntimeWasmHostRig, type MmdAnimRuntimeWasmHostRigConstructor, type MmdAnimRuntimeWasmModel, type MmdAnimRuntimeWasmModule, type MmdAnimRuntimeWasmRuntimeInstance, type MmdHostRigDefinition, type MmdHostRigPose, parseMmdAnimWasmFormatJson, applyThreeMmdMaterialTextures, createThreeBufferGeometry, createThreeMmdMaterials, createThreeMorphSplitGeometries, createThreeSkeleton, type MmdWorldMatrixBuffer, type MmdWorldMatrixColumnMajorTuple, mmdWorldMatrixToThree, resolveMappedTexture, syncMmdMaterialStates, syncMmdModelShadowFlags, type ThreeMmdAdditionalUvMorphOffset, type ThreeMmdGeometryBuffers, type ThreeMmdGeometryMaterial, type ThreeMmdGeometryMorph, type ThreeMmdGeometryOptions, type ThreeMmdMaterialGroup, type ThreeMmdMaterialTextureOptions, type ThreeMmdMorphSplitGeometry, type ThreeMmdQdefBuffers, type ThreeMmdSdefBuffers, type ThreeMmdSkeletonBone, type ThreeMmdSkeletonData, type ThreeMmdUvMorphOffset, type ThreeMmdVertexMorphOffset, createCustomBulletMmdPhysicsBackend, createDisabledMmdPhysicsBackend, type CustomBulletMmdLoaderOptions, type CustomBulletMmdModule, type CustomBulletMmdPhysicsBackend, type CustomBulletMmdPhysicsBackendOptions, customBulletMmdScriptPath, DisabledMmdPhysicsBackend, type DisabledMmdPhysicsBackendOptions, loadCustomBulletMmdModule, type MmdAnimBulletContactPoint, type MmdAnimBulletModule, type MmdDirectBufferPhysicsBackend, type MmdPhysicsDebugSnapshotNonFiniteMode, type MmdPhysicsDebugSnapshotNormalizationOptions, type MmdPhysicsDebugSnapshotNormalizationResult, type MmdPhysicsStepBufferLayout, type MmdPhysicsStepBuffers, type MmdPhysicsStepContextSummary, type MmdPhysicsStepContextValidationOptions, type MmdPhysicsStepContextValidationResult, normalizeMmdPhysicsDebugSnapshot, resolveCustomBulletMmdScriptUrl, summarizeMmdPhysicsStepContext, validateConcreteMmdPhysicsStepContext, validateMmdPhysicsStepContext } from "./root-deprecated.js";
++export { type AccessoryDiagnostic, type AccessoryMaterial, type AccessoryMeshSummary, type AccessoryParsedManifest, type AccessoryVacSettings, type AccessoryVertexColor, createPmmScenePlan, createPmmStaticPreviewPlan, detectModelFormat, detectStandardBones, FallbackCore, getStandardBoneDefinitions, initCore, type InitCoreOptions, initCoreWithFallback, type MaterialRuntimeState, type MmdModelFormat, parseAccessory, parsePmdMetadata, parsePmdSectionInventory, parsePmmDocument, parsePmmManifest, parsePmxMetadata, parsePmxSectionInventory, parseVmd, parseVmdMetadata, parseVmdSectionInventory, parseVpd, parseVpdMetadata, parseVpdPose, parseVpdPoseInventory, type PmdHeader, type PmdMetadata, type PmdSectionCounts, type PmdSectionInventory, type PmdSectionName, type PmdSectionRange, type PmmAssetReference, type PmmAssetResolution, type PmmAssetResolutionOptions, type PmmAssetSummary, type PmmCameraKeyframeSummary, type PmmDisplayState, type PmmDocumentAccessoryBlockSummary, type PmmDocumentAccessoryKeyframeSummary, type PmmDocumentAccessorySummary, type PmmDocumentBoneKeyframeSummary, type PmmDocumentBoneStateSummary, type PmmDocumentConstraintStateSummary, type PmmDocumentCounts, type PmmDocumentExpandFlags, type PmmDocumentGlobalSummary, type PmmDocumentKeyframeSummary, type PmmDocumentModelKeyframeSummary, type PmmDocumentModelSections, type PmmDocumentModelSummary, type PmmDocumentMorphKeyframeSummary, type PmmDocumentMorphStateSummary, type PmmDocumentOutsideParentIndexSummary, type PmmDocumentOutsideParentStateSummary, type PmmDocumentSettingsSummary, type PmmDocumentSummary, type PmmDocumentTrackSummary, type PmmGravityKeyframeSummary, type PmmHeaderTextEntry, type PmmLightKeyframeSummary, type PmmManifest, type PmmModelSlot, type PmmModelSlotFlagEntry, type PmmParsedAssetReference, type PmmParsedManifest, type PmmParserDiagnostic, type PmmProjectAssetBinding, type PmmProjectByteCoverage, type PmmProjectByteRange, type PmmProjectExportBlocker, type PmmProjectExportReadiness, type PmmProjectGraph, type PmmProjectKeyframeReference, type PmmProjectSceneSettings, type PmmProjectSettings, type PmmProjectTrackReference, type PmmSceneAsset, type PmmScenePlan, type PmmSelfShadowKeyframeSummary, type PmmStaticPreviewPlan, type PmmTimeline, type PmxHeader, type PmxIndexSizes, type PmxMetadata, type PmxSectionCounts, type PmxSectionInventory, type PmxSectionName, type PmxSectionRange, type PmxTextEncoding, resolvePmmAssetPath, resolvePmmAssetReference, type StandardBoneDetectionResult, type StandardBoneEntry, type StandardBoneMatch, type StandardBoneMatchResult, type VmdMetadata, type VmdSectionCounts, type VmdSectionInventory, type VmdSectionName, type VmdSectionRecord, type VpdBoneBlockInventory, type VpdBoneCountMismatch, type VpdBonePose, type VpdMetadata, type VpdPose, type VpdPoseInventory, vpdPoseToAnimation, DefaultMmdRuntime, exportMmdAnimWasmFormatBytes, exportMmdAnimWasmVmdAnimationJsonBytes, exportMmdAnimWasmVpdPoseJsonBytes, loadMmdAnimWasmVmd, loadMmdAnimWasmVpd, MmdAnimRuntime, type MmdAnimRuntimeOptions, type MmdAnimRuntimeWasmClip, type MmdAnimRuntimeWasmHostRig, type MmdAnimRuntimeWasmHostRigConstructor, type MmdAnimRuntimeWasmModel, type MmdAnimRuntimeWasmModule, type MmdAnimRuntimeWasmRuntimeInstance, type MmdHostRigDefinition, type MmdHostRigPose, parseMmdAnimWasmFormatJson, applyThreeMmdMaterialTextures, createThreeBufferGeometry, createThreeMmdMaterials, createThreeMorphSplitGeometries, createThreeSkeleton, type MmdWorldMatrixBuffer, type MmdWorldMatrixColumnMajorTuple, mmdWorldMatrixToThree, resolveMappedTexture, sampleMmdTextureAlphaTile, syncMmdMaterialStates, syncMmdModelShadowFlags, type ThreeMmdAdditionalUvMorphOffset, type ThreeMmdGeometryBuffers, type ThreeMmdGeometryMaterial, type ThreeMmdGeometryMorph, type ThreeMmdGeometryOptions, type ThreeMmdMaterialGroup, type ThreeMmdMaterialTextureOptions, type ThreeMmdMorphSplitGeometry, type ThreeMmdQdefBuffers, type ThreeMmdSdefBuffers, type ThreeMmdSkeletonBone, type ThreeMmdSkeletonData, type ThreeMmdUvMorphOffset, type ThreeMmdVertexMorphOffset, createCustomBulletMmdPhysicsBackend, createDisabledMmdPhysicsBackend, type CustomBulletMmdLoaderOptions, type CustomBulletMmdModule, type CustomBulletMmdPhysicsBackend, type CustomBulletMmdPhysicsBackendOptions, customBulletMmdScriptPath, DisabledMmdPhysicsBackend, type DisabledMmdPhysicsBackendOptions, loadCustomBulletMmdModule, type MmdAnimBulletContactPoint, type MmdAnimBulletModule, type MmdDirectBufferPhysicsBackend, type MmdPhysicsDebugSnapshotNonFiniteMode, type MmdPhysicsDebugSnapshotNormalizationOptions, type MmdPhysicsDebugSnapshotNormalizationResult, type MmdPhysicsStepBufferLayout, type MmdPhysicsStepBuffers, type MmdPhysicsStepContextSummary, type MmdPhysicsStepContextValidationOptions, type MmdPhysicsStepContextValidationResult, normalizeMmdPhysicsDebugSnapshot, resolveCustomBulletMmdScriptUrl, summarizeMmdPhysicsStepContext, validateConcreteMmdPhysicsStepContext, validateMmdPhysicsStepContext } from "./root-deprecated.js";
+diff --git a/dist/index.js b/dist/index.js
+index 0e4c458..c9a3819 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -3,4 +3,4 @@ export * from "./parser/index.js";
+ export * from "./runtime/index.js";
+ export * from "./three/index.js";
+ export * from "./physics/index.js";
+-export { createPmmScenePlan, createPmmStaticPreviewPlan, detectModelFormat, detectStandardBones, FallbackCore, getStandardBoneDefinitions, initCore, initCoreWithFallback, parseAccessory, parsePmdMetadata, parsePmdSectionInventory, parsePmmDocument, parsePmmManifest, parsePmxMetadata, parsePmxSectionInventory, parseVmd, parseVmdMetadata, parseVmdSectionInventory, parseVpd, parseVpdMetadata, parseVpdPose, parseVpdPoseInventory, resolvePmmAssetPath, resolvePmmAssetReference, vpdPoseToAnimation, DefaultMmdRuntime, exportMmdAnimWasmFormatBytes, exportMmdAnimWasmVmdAnimationJsonBytes, exportMmdAnimWasmVpdPoseJsonBytes, loadMmdAnimWasmVmd, loadMmdAnimWasmVpd, MmdAnimRuntime, parseMmdAnimWasmFormatJson, applyThreeMmdMaterialTextures, createThreeBufferGeometry, createThreeMmdMaterials, createThreeMorphSplitGeometries, createThreeSkeleton, mmdWorldMatrixToThree, resolveMappedTexture, syncMmdMaterialStates, syncMmdModelShadowFlags, createCustomBulletMmdPhysicsBackend, createDisabledMmdPhysicsBackend, customBulletMmdScriptPath, DisabledMmdPhysicsBackend, loadCustomBulletMmdModule, normalizeMmdPhysicsDebugSnapshot, resolveCustomBulletMmdScriptUrl, summarizeMmdPhysicsStepContext, validateConcreteMmdPhysicsStepContext, validateMmdPhysicsStepContext } from "./root-deprecated.js";
++export { createPmmScenePlan, createPmmStaticPreviewPlan, detectModelFormat, detectStandardBones, FallbackCore, getStandardBoneDefinitions, initCore, initCoreWithFallback, parseAccessory, parsePmdMetadata, parsePmdSectionInventory, parsePmmDocument, parsePmmManifest, parsePmxMetadata, parsePmxSectionInventory, parseVmd, parseVmdMetadata, parseVmdSectionInventory, parseVpd, parseVpdMetadata, parseVpdPose, parseVpdPoseInventory, resolvePmmAssetPath, resolvePmmAssetReference, vpdPoseToAnimation, DefaultMmdRuntime, exportMmdAnimWasmFormatBytes, exportMmdAnimWasmVmdAnimationJsonBytes, exportMmdAnimWasmVpdPoseJsonBytes, loadMmdAnimWasmVmd, loadMmdAnimWasmVpd, MmdAnimRuntime, parseMmdAnimWasmFormatJson, applyThreeMmdMaterialTextures, createThreeBufferGeometry, createThreeMmdMaterials, createThreeMorphSplitGeometries, createThreeSkeleton, mmdWorldMatrixToThree, resolveMappedTexture, sampleMmdTextureAlphaTile, syncMmdMaterialStates, syncMmdModelShadowFlags, createCustomBulletMmdPhysicsBackend, createDisabledMmdPhysicsBackend, customBulletMmdScriptPath, DisabledMmdPhysicsBackend, loadCustomBulletMmdModule, normalizeMmdPhysicsDebugSnapshot, resolveCustomBulletMmdScriptUrl, summarizeMmdPhysicsStepContext, validateConcreteMmdPhysicsStepContext, validateMmdPhysicsStepContext } from "./root-deprecated.js";
 diff --git a/dist/parser/model/PmdModelParser.js b/dist/parser/model/PmdModelParser.js
 index 23c9036..01db865 100644
 --- a/dist/parser/model/PmdModelParser.js
@@ -277,6 +297,49 @@ index efcfc72..521e914 100644
      validateStepContextBuffer(context.output?.translations, boneCount * 3, diagnostics, "output.translations", requireConcreteBackendFields);
      validateStepContextBuffer(context.output?.rotations, boneCount * 4, diagnostics, "output.rotations", requireConcreteBackendFields);
      validateStepContextBuffer(context.output?.worldMatricesColumnMajor, boneCount * 16, diagnostics, "output.worldMatricesColumnMajor", requireConcreteBackendFields);
+diff --git a/dist/root-deprecated.d.ts b/dist/root-deprecated.d.ts
+index ade83d9..3464cae 100644
+--- a/dist/root-deprecated.d.ts
++++ b/dist/root-deprecated.d.ts
+@@ -1,6 +1,6 @@
+ import { type AccessoryDiagnostic as AccessoryDiagnostic_, type AccessoryMaterial as AccessoryMaterial_, type AccessoryMeshSummary as AccessoryMeshSummary_, type AccessoryParsedManifest as AccessoryParsedManifest_, type AccessoryVacSettings as AccessoryVacSettings_, type AccessoryVertexColor as AccessoryVertexColor_, createPmmScenePlan as createPmmScenePlan_, createPmmStaticPreviewPlan as createPmmStaticPreviewPlan_, detectModelFormat as detectModelFormat_, detectStandardBones as detectStandardBones_, FallbackCore as FallbackCore_, getStandardBoneDefinitions as getStandardBoneDefinitions_, initCore as initCore_, type InitCoreOptions as InitCoreOptions_, initCoreWithFallback as initCoreWithFallback_, type MaterialRuntimeState as MaterialRuntimeState_, type MmdModelFormat as MmdModelFormat_, parseAccessory as parseAccessory_, parsePmdMetadata as parsePmdMetadata_, parsePmdSectionInventory as parsePmdSectionInventory_, parsePmmDocument as parsePmmDocument_, parsePmmManifest as parsePmmManifest_, parsePmxMetadata as parsePmxMetadata_, parsePmxSectionInventory as parsePmxSectionInventory_, parseVmd as parseVmd_, parseVmdMetadata as parseVmdMetadata_, parseVmdSectionInventory as parseVmdSectionInventory_, parseVpd as parseVpd_, parseVpdMetadata as parseVpdMetadata_, parseVpdPose as parseVpdPose_, parseVpdPoseInventory as parseVpdPoseInventory_, type PmdHeader as PmdHeader_, type PmdMetadata as PmdMetadata_, type PmdSectionCounts as PmdSectionCounts_, type PmdSectionInventory as PmdSectionInventory_, type PmdSectionName as PmdSectionName_, type PmdSectionRange as PmdSectionRange_, type PmmAssetReference as PmmAssetReference_, type PmmAssetResolution as PmmAssetResolution_, type PmmAssetResolutionOptions as PmmAssetResolutionOptions_, type PmmAssetSummary as PmmAssetSummary_, type PmmCameraKeyframeSummary as PmmCameraKeyframeSummary_, type PmmDisplayState as PmmDisplayState_, type PmmDocumentAccessoryBlockSummary as PmmDocumentAccessoryBlockSummary_, type PmmDocumentAccessoryKeyframeSummary as PmmDocumentAccessoryKeyframeSummary_, type PmmDocumentAccessorySummary as PmmDocumentAccessorySummary_, type PmmDocumentBoneKeyframeSummary as PmmDocumentBoneKeyframeSummary_, type PmmDocumentBoneStateSummary as PmmDocumentBoneStateSummary_, type PmmDocumentConstraintStateSummary as PmmDocumentConstraintStateSummary_, type PmmDocumentCounts as PmmDocumentCounts_, type PmmDocumentExpandFlags as PmmDocumentExpandFlags_, type PmmDocumentGlobalSummary as PmmDocumentGlobalSummary_, type PmmDocumentKeyframeSummary as PmmDocumentKeyframeSummary_, type PmmDocumentModelKeyframeSummary as PmmDocumentModelKeyframeSummary_, type PmmDocumentModelSections as PmmDocumentModelSections_, type PmmDocumentModelSummary as PmmDocumentModelSummary_, type PmmDocumentMorphKeyframeSummary as PmmDocumentMorphKeyframeSummary_, type PmmDocumentMorphStateSummary as PmmDocumentMorphStateSummary_, type PmmDocumentOutsideParentIndexSummary as PmmDocumentOutsideParentIndexSummary_, type PmmDocumentOutsideParentStateSummary as PmmDocumentOutsideParentStateSummary_, type PmmDocumentSettingsSummary as PmmDocumentSettingsSummary_, type PmmDocumentSummary as PmmDocumentSummary_, type PmmDocumentTrackSummary as PmmDocumentTrackSummary_, type PmmGravityKeyframeSummary as PmmGravityKeyframeSummary_, type PmmHeaderTextEntry as PmmHeaderTextEntry_, type PmmLightKeyframeSummary as PmmLightKeyframeSummary_, type PmmManifest as PmmManifest_, type PmmModelSlot as PmmModelSlot_, type PmmModelSlotFlagEntry as PmmModelSlotFlagEntry_, type PmmParsedAssetReference as PmmParsedAssetReference_, type PmmParsedManifest as PmmParsedManifest_, type PmmParserDiagnostic as PmmParserDiagnostic_, type PmmProjectAssetBinding as PmmProjectAssetBinding_, type PmmProjectByteCoverage as PmmProjectByteCoverage_, type PmmProjectByteRange as PmmProjectByteRange_, type PmmProjectExportBlocker as PmmProjectExportBlocker_, type PmmProjectExportReadiness as PmmProjectExportReadiness_, type PmmProjectGraph as PmmProjectGraph_, type PmmProjectKeyframeReference as PmmProjectKeyframeReference_, type PmmProjectSceneSettings as PmmProjectSceneSettings_, type PmmProjectSettings as PmmProjectSettings_, type PmmProjectTrackReference as PmmProjectTrackReference_, type PmmSceneAsset as PmmSceneAsset_, type PmmScenePlan as PmmScenePlan_, type PmmSelfShadowKeyframeSummary as PmmSelfShadowKeyframeSummary_, type PmmStaticPreviewPlan as PmmStaticPreviewPlan_, type PmmTimeline as PmmTimeline_, type PmxHeader as PmxHeader_, type PmxIndexSizes as PmxIndexSizes_, type PmxMetadata as PmxMetadata_, type PmxSectionCounts as PmxSectionCounts_, type PmxSectionInventory as PmxSectionInventory_, type PmxSectionName as PmxSectionName_, type PmxSectionRange as PmxSectionRange_, type PmxTextEncoding as PmxTextEncoding_, resolvePmmAssetPath as resolvePmmAssetPath_, resolvePmmAssetReference as resolvePmmAssetReference_, type StandardBoneDetectionResult as StandardBoneDetectionResult_, type StandardBoneEntry as StandardBoneEntry_, type StandardBoneMatch as StandardBoneMatch_, type StandardBoneMatchResult as StandardBoneMatchResult_, type VmdMetadata as VmdMetadata_, type VmdSectionCounts as VmdSectionCounts_, type VmdSectionInventory as VmdSectionInventory_, type VmdSectionName as VmdSectionName_, type VmdSectionRecord as VmdSectionRecord_, type VpdBoneBlockInventory as VpdBoneBlockInventory_, type VpdBoneCountMismatch as VpdBoneCountMismatch_, type VpdBonePose as VpdBonePose_, type VpdMetadata as VpdMetadata_, type VpdPose as VpdPose_, type VpdPoseInventory as VpdPoseInventory_, vpdPoseToAnimation as vpdPoseToAnimation_ } from "./parser/index.js";
+ import { DefaultMmdRuntime as DefaultMmdRuntime_, exportMmdAnimWasmFormatBytes as exportMmdAnimWasmFormatBytes_, exportMmdAnimWasmVmdAnimationJsonBytes as exportMmdAnimWasmVmdAnimationJsonBytes_, exportMmdAnimWasmVpdPoseJsonBytes as exportMmdAnimWasmVpdPoseJsonBytes_, loadMmdAnimWasmVmd as loadMmdAnimWasmVmd_, loadMmdAnimWasmVpd as loadMmdAnimWasmVpd_, MmdAnimRuntime as MmdAnimRuntime_, type MmdAnimRuntimeOptions as MmdAnimRuntimeOptions_, type MmdAnimRuntimeWasmClip as MmdAnimRuntimeWasmClip_, type MmdAnimRuntimeWasmHostRig as MmdAnimRuntimeWasmHostRig_, type MmdAnimRuntimeWasmHostRigConstructor as MmdAnimRuntimeWasmHostRigConstructor_, type MmdAnimRuntimeWasmModel as MmdAnimRuntimeWasmModel_, type MmdAnimRuntimeWasmModule as MmdAnimRuntimeWasmModule_, type MmdAnimRuntimeWasmRuntimeInstance as MmdAnimRuntimeWasmRuntimeInstance_, type MmdHostRigDefinition as MmdHostRigDefinition_, type MmdHostRigPose as MmdHostRigPose_, parseMmdAnimWasmFormatJson as parseMmdAnimWasmFormatJson_ } from "./runtime/index.js";
+-import { applyThreeMmdMaterialTextures as applyThreeMmdMaterialTextures_, createThreeBufferGeometry as createThreeBufferGeometry_, createThreeMmdMaterials as createThreeMmdMaterials_, createThreeMorphSplitGeometries as createThreeMorphSplitGeometries_, createThreeSkeleton as createThreeSkeleton_, type MmdWorldMatrixBuffer as MmdWorldMatrixBuffer_, type MmdWorldMatrixColumnMajorTuple as MmdWorldMatrixColumnMajorTuple_, mmdWorldMatrixToThree as mmdWorldMatrixToThree_, resolveMappedTexture as resolveMappedTexture_, syncMmdMaterialStates as syncMmdMaterialStates_, syncMmdModelShadowFlags as syncMmdModelShadowFlags_, type ThreeMmdAdditionalUvMorphOffset as ThreeMmdAdditionalUvMorphOffset_, type ThreeMmdGeometryBuffers as ThreeMmdGeometryBuffers_, type ThreeMmdGeometryMaterial as ThreeMmdGeometryMaterial_, type ThreeMmdGeometryMorph as ThreeMmdGeometryMorph_, type ThreeMmdGeometryOptions as ThreeMmdGeometryOptions_, type ThreeMmdMaterialGroup as ThreeMmdMaterialGroup_, type ThreeMmdMaterialTextureOptions as ThreeMmdMaterialTextureOptions_, type ThreeMmdMorphSplitGeometry as ThreeMmdMorphSplitGeometry_, type ThreeMmdQdefBuffers as ThreeMmdQdefBuffers_, type ThreeMmdSdefBuffers as ThreeMmdSdefBuffers_, type ThreeMmdSkeletonBone as ThreeMmdSkeletonBone_, type ThreeMmdSkeletonData as ThreeMmdSkeletonData_, type ThreeMmdUvMorphOffset as ThreeMmdUvMorphOffset_, type ThreeMmdVertexMorphOffset as ThreeMmdVertexMorphOffset_ } from "./three/index.js";
++import { applyThreeMmdMaterialTextures as applyThreeMmdMaterialTextures_, createThreeBufferGeometry as createThreeBufferGeometry_, createThreeMmdMaterials as createThreeMmdMaterials_, createThreeMorphSplitGeometries as createThreeMorphSplitGeometries_, createThreeSkeleton as createThreeSkeleton_, type MmdWorldMatrixBuffer as MmdWorldMatrixBuffer_, type MmdWorldMatrixColumnMajorTuple as MmdWorldMatrixColumnMajorTuple_, mmdWorldMatrixToThree as mmdWorldMatrixToThree_, resolveMappedTexture as resolveMappedTexture_, sampleMmdTextureAlphaTile as sampleMmdTextureAlphaTile_, syncMmdMaterialStates as syncMmdMaterialStates_, syncMmdModelShadowFlags as syncMmdModelShadowFlags_, type ThreeMmdAdditionalUvMorphOffset as ThreeMmdAdditionalUvMorphOffset_, type ThreeMmdGeometryBuffers as ThreeMmdGeometryBuffers_, type ThreeMmdGeometryMaterial as ThreeMmdGeometryMaterial_, type ThreeMmdGeometryMorph as ThreeMmdGeometryMorph_, type ThreeMmdGeometryOptions as ThreeMmdGeometryOptions_, type ThreeMmdMaterialGroup as ThreeMmdMaterialGroup_, type ThreeMmdMaterialTextureOptions as ThreeMmdMaterialTextureOptions_, type ThreeMmdMorphSplitGeometry as ThreeMmdMorphSplitGeometry_, type ThreeMmdQdefBuffers as ThreeMmdQdefBuffers_, type ThreeMmdSdefBuffers as ThreeMmdSdefBuffers_, type ThreeMmdSkeletonBone as ThreeMmdSkeletonBone_, type ThreeMmdSkeletonData as ThreeMmdSkeletonData_, type ThreeMmdUvMorphOffset as ThreeMmdUvMorphOffset_, type ThreeMmdVertexMorphOffset as ThreeMmdVertexMorphOffset_ } from "./three/index.js";
+ import { createCustomBulletMmdPhysicsBackend as createCustomBulletMmdPhysicsBackend_, createDisabledMmdPhysicsBackend as createDisabledMmdPhysicsBackend_, type CustomBulletMmdLoaderOptions as CustomBulletMmdLoaderOptions_, type CustomBulletMmdModule as CustomBulletMmdModule_, type CustomBulletMmdPhysicsBackend as CustomBulletMmdPhysicsBackend_, type CustomBulletMmdPhysicsBackendOptions as CustomBulletMmdPhysicsBackendOptions_, DisabledMmdPhysicsBackend as DisabledMmdPhysicsBackend_, type DisabledMmdPhysicsBackendOptions as DisabledMmdPhysicsBackendOptions_, loadCustomBulletMmdModule as loadCustomBulletMmdModule_, type MmdAnimBulletContactPoint as MmdAnimBulletContactPoint_, type MmdAnimBulletModule as MmdAnimBulletModule_, type MmdDirectBufferPhysicsBackend as MmdDirectBufferPhysicsBackend_, type MmdPhysicsDebugSnapshotNonFiniteMode as MmdPhysicsDebugSnapshotNonFiniteMode_, type MmdPhysicsDebugSnapshotNormalizationOptions as MmdPhysicsDebugSnapshotNormalizationOptions_, type MmdPhysicsDebugSnapshotNormalizationResult as MmdPhysicsDebugSnapshotNormalizationResult_, type MmdPhysicsStepBufferLayout as MmdPhysicsStepBufferLayout_, type MmdPhysicsStepBuffers as MmdPhysicsStepBuffers_, type MmdPhysicsStepContextSummary as MmdPhysicsStepContextSummary_, type MmdPhysicsStepContextValidationOptions as MmdPhysicsStepContextValidationOptions_, type MmdPhysicsStepContextValidationResult as MmdPhysicsStepContextValidationResult_, normalizeMmdPhysicsDebugSnapshot as normalizeMmdPhysicsDebugSnapshot_, resolveCustomBulletMmdScriptUrl as resolveCustomBulletMmdScriptUrl_, summarizeMmdPhysicsStepContext as summarizeMmdPhysicsStepContext_, validateConcreteMmdPhysicsStepContext as validateConcreteMmdPhysicsStepContext_, validateMmdPhysicsStepContext as validateMmdPhysicsStepContext_ } from "./physics/index.js";
+ /** @deprecated Import from "@yohawing/three-mmd-loader/parser". Removed from the root entry in 1.0.0. */
+ export type AccessoryDiagnostic = AccessoryDiagnostic_;
+@@ -287,6 +287,8 @@ export declare const mmdWorldMatrixToThree: typeof mmdWorldMatrixToThree_;
+ /** @deprecated Import from "@yohawing/three-mmd-loader/three". Removed from the root entry in 1.0.0. */
+ export declare const resolveMappedTexture: typeof resolveMappedTexture_;
+ /** @deprecated Import from "@yohawing/three-mmd-loader/three". Removed from the root entry in 1.0.0. */
++export declare const sampleMmdTextureAlphaTile: typeof sampleMmdTextureAlphaTile_;
++/** @deprecated Import from "@yohawing/three-mmd-loader/three". Removed from the root entry in 1.0.0. */
+ export declare const syncMmdMaterialStates: typeof syncMmdMaterialStates_;
+ /** @deprecated Import from "@yohawing/three-mmd-loader/three". Removed from the root entry in 1.0.0. */
+ export declare const syncMmdModelShadowFlags: typeof syncMmdModelShadowFlags_;
+diff --git a/dist/root-deprecated.js b/dist/root-deprecated.js
+index a3f1872..4e94cc8 100644
+--- a/dist/root-deprecated.js
++++ b/dist/root-deprecated.js
+@@ -1,7 +1,7 @@
+ // generated — do not edit. Run node scripts/generate-root-deprecations.mjs.
+ import { createPmmScenePlan as createPmmScenePlan_, createPmmStaticPreviewPlan as createPmmStaticPreviewPlan_, detectModelFormat as detectModelFormat_, detectStandardBones as detectStandardBones_, FallbackCore as FallbackCore_, getStandardBoneDefinitions as getStandardBoneDefinitions_, initCore as initCore_, initCoreWithFallback as initCoreWithFallback_, parseAccessory as parseAccessory_, parsePmdMetadata as parsePmdMetadata_, parsePmdSectionInventory as parsePmdSectionInventory_, parsePmmDocument as parsePmmDocument_, parsePmmManifest as parsePmmManifest_, parsePmxMetadata as parsePmxMetadata_, parsePmxSectionInventory as parsePmxSectionInventory_, parseVmd as parseVmd_, parseVmdMetadata as parseVmdMetadata_, parseVmdSectionInventory as parseVmdSectionInventory_, parseVpd as parseVpd_, parseVpdMetadata as parseVpdMetadata_, parseVpdPose as parseVpdPose_, parseVpdPoseInventory as parseVpdPoseInventory_, resolvePmmAssetPath as resolvePmmAssetPath_, resolvePmmAssetReference as resolvePmmAssetReference_, vpdPoseToAnimation as vpdPoseToAnimation_ } from "./parser/index.js";
+ import { DefaultMmdRuntime as DefaultMmdRuntime_, exportMmdAnimWasmFormatBytes as exportMmdAnimWasmFormatBytes_, exportMmdAnimWasmVmdAnimationJsonBytes as exportMmdAnimWasmVmdAnimationJsonBytes_, exportMmdAnimWasmVpdPoseJsonBytes as exportMmdAnimWasmVpdPoseJsonBytes_, loadMmdAnimWasmVmd as loadMmdAnimWasmVmd_, loadMmdAnimWasmVpd as loadMmdAnimWasmVpd_, MmdAnimRuntime as MmdAnimRuntime_, parseMmdAnimWasmFormatJson as parseMmdAnimWasmFormatJson_ } from "./runtime/index.js";
+-import { applyThreeMmdMaterialTextures as applyThreeMmdMaterialTextures_, createThreeBufferGeometry as createThreeBufferGeometry_, createThreeMmdMaterials as createThreeMmdMaterials_, createThreeMorphSplitGeometries as createThreeMorphSplitGeometries_, createThreeSkeleton as createThreeSkeleton_, mmdWorldMatrixToThree as mmdWorldMatrixToThree_, resolveMappedTexture as resolveMappedTexture_, syncMmdMaterialStates as syncMmdMaterialStates_, syncMmdModelShadowFlags as syncMmdModelShadowFlags_ } from "./three/index.js";
++import { applyThreeMmdMaterialTextures as applyThreeMmdMaterialTextures_, createThreeBufferGeometry as createThreeBufferGeometry_, createThreeMmdMaterials as createThreeMmdMaterials_, createThreeMorphSplitGeometries as createThreeMorphSplitGeometries_, createThreeSkeleton as createThreeSkeleton_, mmdWorldMatrixToThree as mmdWorldMatrixToThree_, resolveMappedTexture as resolveMappedTexture_, sampleMmdTextureAlphaTile as sampleMmdTextureAlphaTile_, syncMmdMaterialStates as syncMmdMaterialStates_, syncMmdModelShadowFlags as syncMmdModelShadowFlags_ } from "./three/index.js";
+ import { createCustomBulletMmdPhysicsBackend as createCustomBulletMmdPhysicsBackend_, createDisabledMmdPhysicsBackend as createDisabledMmdPhysicsBackend_, customBulletMmdScriptPath as customBulletMmdScriptPath_, DisabledMmdPhysicsBackend as DisabledMmdPhysicsBackend_, loadCustomBulletMmdModule as loadCustomBulletMmdModule_, normalizeMmdPhysicsDebugSnapshot as normalizeMmdPhysicsDebugSnapshot_, resolveCustomBulletMmdScriptUrl as resolveCustomBulletMmdScriptUrl_, summarizeMmdPhysicsStepContext as summarizeMmdPhysicsStepContext_, validateConcreteMmdPhysicsStepContext as validateConcreteMmdPhysicsStepContext_, validateMmdPhysicsStepContext as validateMmdPhysicsStepContext_ } from "./physics/index.js";
+ /** @deprecated Import from "@yohawing/three-mmd-loader/parser". Removed from the root entry in 1.0.0. */
+ export const createPmmScenePlan = createPmmScenePlan_;
+@@ -84,6 +84,8 @@ export const mmdWorldMatrixToThree = mmdWorldMatrixToThree_;
+ /** @deprecated Import from "@yohawing/three-mmd-loader/three". Removed from the root entry in 1.0.0. */
+ export const resolveMappedTexture = resolveMappedTexture_;
+ /** @deprecated Import from "@yohawing/three-mmd-loader/three". Removed from the root entry in 1.0.0. */
++export const sampleMmdTextureAlphaTile = sampleMmdTextureAlphaTile_;
++/** @deprecated Import from "@yohawing/three-mmd-loader/three". Removed from the root entry in 1.0.0. */
+ export const syncMmdMaterialStates = syncMmdMaterialStates_;
+ /** @deprecated Import from "@yohawing/three-mmd-loader/three". Removed from the root entry in 1.0.0. */
+ export const syncMmdModelShadowFlags = syncMmdModelShadowFlags_;
 diff --git a/dist/runtime/append.d.ts b/dist/runtime/append.d.ts
 index 27208f6..ac7bfd4 100644
 --- a/dist/runtime/append.d.ts
@@ -1259,6 +1322,29 @@ index bd916af..3071dd4 100644
      /** MMD timeline frame rate. Defaults to 30. */
      readonly frameRate?: number;
      /** Initial runtime time in seconds. Defaults to 0. */
+diff --git a/dist/three/index.d.ts b/dist/three/index.d.ts
+index 73fad56..c87b7d7 100644
+--- a/dist/three/index.d.ts
++++ b/dist/three/index.d.ts
+@@ -23,6 +23,7 @@ export type { ApplyMmdSelfShadowStateOptions, ConfigureMmdSelfShadowDirectionalL
+ export type { ThreeMmdGeometryBuffers, ThreeMmdGeometryMaterial, ThreeMmdMaterialGroup, ThreeMmdQdefBuffers, ThreeMmdSdefBuffers } from "./geometry.js";
+ export type { ThreeMmdAdditionalUvMorphOffset, ThreeMmdGeometryMorph, ThreeMmdUvMorphOffset, ThreeMmdVertexMorphOffset } from "./geometry-morph.js";
+ export type { ThreeMmdMorphSplitGeometry } from "./geometry-split.js";
++export { sampleMmdTextureAlphaTile } from "./texture-alpha.js";
+ export type { ModelSource, ModelSourceDiagnostic, ModelSourceFetch } from "./modelSource.js";
+ export type { MaterialTransparencyDiagnostic, TextureLoadDiagnostic, ThreeMmdMaterialTextureOptions, ThreeMmdTextureLoader } from "./materials.js";
+ export type { LoaderPerformanceMeasure, LoaderPerformanceOptions } from "./performance.js";
+diff --git a/dist/three/index.js b/dist/three/index.js
+index 254ae2d..b50dc2f 100644
+--- a/dist/three/index.js
++++ b/dist/three/index.js
+@@ -13,5 +13,6 @@ export { createThreeSkeleton } from "./skeleton.js";
+ export { syncMmdModelShadowFlags } from "./material/material-metadata.js";
+ export { syncMmdMaterialStates, syncMmdSpecularDirection } from "./material/material-sync.js";
+ export { createMmdBuiltInToonTextureMap, createTextureResolver, resolveMappedTexture } from "./textures.js";
++export { sampleMmdTextureAlphaTile } from "./texture-alpha.js";
+ export { syncThreeMmdRuntimeToMesh, syncThreeMmdRuntimeToModel, attachMmdMaterialMetadata, computeMmdMaterialRenderOrder, materialTransparencyMode, mmdMaterialAlphaTest, mmdMaterialCastsShadow, mmdMaterialDepthWrite, mmdMaterialMorphCanAffectAlpha, mmdMaterialSuppressesColorAtAlpha, mmdMaterialTransparencyMode, attachMmdMaterialFactors, attachMmdSphereTexture, materialHasTextureMap, mmdSphereModeToUniform, attachMmdOutlineExpansion, createMmdMaterialRenderOrderMeshes, createMmdOutlineMeshes, syncMmdOutlineMaterialStates, attachMmdSdefSkinning, computeMmdSdefSkinnedNormal, computeMmdSdefSkinnedPosition, computeQdefSkinnedNormal, computeQdefSkinnedPosition, defaultSharedToonTexturePath, getDefaultToonGradientMap, isMmdDdsTexturePath, normalizeMmdTexturePath, resolveMmdToonTextureReference } from "./deprecated.js";
+ export { ThreeMmdLoader } from "./loader.js";
 diff --git a/dist/three/loaded-model.d.ts b/dist/three/loaded-model.d.ts
 index 2c76966..616db80 100644
 --- a/dist/three/loaded-model.d.ts
@@ -1803,20 +1889,29 @@ index 410a7ad..5da68b0 100644
  }
  export type ThreeMmdSphereMappedToonMaterial = THREE.MeshToonMaterial & {
 diff --git a/dist/three/materials.js b/dist/three/materials.js
-index 20234e3..d71adfa 100644
+index 20234e3..c7edd8c 100644
 --- a/dist/three/materials.js
 +++ b/dist/three/materials.js
-@@ -32,7 +32,8 @@ export async function applyThreeMmdMaterialTextures(threeMaterials, mmdMaterials
+@@ -2,6 +2,7 @@ import * as THREE from "three";
+ import { attachMmdMaterialMetadata, mmdMaterialAlphaTest, mmdMaterialDepthWrite, mmdMaterialSuppressesColorAtAlpha, mmdMaterialTransparencyMode, mmdTransparencyModeAlphaTest } from "./material/material-metadata.js";
+ import { attachMmdMaterialFactors, attachMmdSphereTexture } from "./material/material-shader-hooks.js";
+ import { evaluateMmdDefaultMaterialTransparency, loadMmdDefaultMaterialTextureSet } from "./material/material-texture-set.js";
++import { prepareLocalPngAlphaTile } from "./texture-alpha.js";
+ import { createFallbackMmdMaterial, createTextureResolver } from "./textures.js";
+ export function createThreeMmdMaterials(materials) {
+     if (materials.length === 0) {
+@@ -32,7 +33,9 @@ export async function applyThreeMmdMaterialTextures(threeMaterials, mmdMaterials
      const textureDiagnostics = [];
      const materialDiagnostics = options.materialDiagnostics;
      const resolver = createTextureResolver(options.textureResolver, options.textureMap ?? (options.modelUrl ? {} : undefined));
 -    const textureLoader = options.textureLoader ?? new THREE.TextureLoader();
 +    const textureLoader = options.textureLoader;
 +    const alphaTiles = options.geometryAwareAlpha && !textureLoader ? new Map() : undefined;
++    const localPngAlphaTiles = options.localPngAlphaTiles;
      await Promise.all(mmdMaterials.map(async (mmdMaterial, materialIndex) => {
          const material = threeMaterials[materialIndex];
          if (!material) {
-@@ -45,25 +46,34 @@ export async function applyThreeMmdMaterialTextures(threeMaterials, mmdMaterials
+@@ -45,25 +48,39 @@ export async function applyThreeMmdMaterialTextures(threeMaterials, mmdMaterials
          if (gradientMap) {
              material.gradientMap = gradientMap;
          }
@@ -1824,8 +1919,13 @@ index 20234e3..d71adfa 100644
 -            const { transparencyMode, textureTransparencyMode, morphAlphaTransparent, diagnostic } = evaluateMmdDefaultMaterialTransparency(mmdMaterial, options.morphs ?? [], options.geometry, materialIndex, texture, { geometryAwareAlpha: options.geometryAwareAlpha });
 +        const hasSubTexture = mmdMaterial.sphereMode === "subTexture" && sphereTexture !== undefined;
 +        if (options.geometry || hasSubTexture) {
++            if (alphaTiles && localPngAlphaTiles?.read && texture && !texture.userData.mmdTextureAlphaMode &&
++                mmdMaterialTransparencyMode(mmdMaterial, true) === "opaque" && options.geometry?.hasAttribute("uv") &&
++                options.geometry.groups.some(group => group.materialIndex === materialIndex)) {
++                await prepareLocalPngAlphaTile(texture, alphaTiles, localPngAlphaTiles);
++            }
 +            const evaluated = options.geometry
-+                ? evaluateMmdDefaultMaterialTransparency(mmdMaterial, options.morphs ?? [], options.geometry, materialIndex, texture, { geometryAwareAlpha: options.geometryAwareAlpha, alphaTiles, localPngAlphaTiles: options.localPngAlphaTiles })
++                ? evaluateMmdDefaultMaterialTransparency(mmdMaterial, options.morphs ?? [], options.geometry, materialIndex, texture, { geometryAwareAlpha: options.geometryAwareAlpha, alphaTiles, localPngAlphaTiles })
 +                : undefined;
 +            // UV1 animation can visit any alpha texel, regardless of the diffuse UV0 scan.
 +            const baseMode = evaluated?.transparencyMode ?? mmdMaterialTransparencyMode(mmdMaterial, !!texture);
@@ -2365,22 +2465,24 @@ index bc32f73..e5ce833 100644
      }
  }
 diff --git a/dist/three/texture-alpha.d.ts b/dist/three/texture-alpha.d.ts
-index 9ce5b97..5b9bddd 100644
+index 9ce5b97..3ed8ca7 100644
 --- a/dist/three/texture-alpha.d.ts
 +++ b/dist/three/texture-alpha.d.ts
-@@ -1,5 +1,11 @@
+@@ -1,5 +1,13 @@
  import type * as THREE from "three";
  export type MmdMaterialTransparencyMode = "opaque" | "alphaTest" | "alphaBlend";
 +export interface LocalPngAlphaTiles {
 +    get(file: File, width: number, height: number): Uint8Array | null | undefined;
 +    set(file: File, width: number, height: number, tile: Uint8Array | null): void;
++    /** Optional asynchronous sample for a cache miss. Undefined requests the original scan. */
++    read?(file: File, width: number, height: number): Promise<Uint8Array | null | undefined>;
 +}
 +export type MaterialAlphaTiles = Map<HTMLImageElement, Uint8Array | null>;
 +export declare const pngSourceFiles: WeakMap<THREE.Texture, File>;
  export interface MmdTextureAlphaEvaluationOptions {
      readonly alphaThreshold?: number;
      readonly alphaBlendThreshold?: number;
-@@ -19,5 +25,7 @@ export declare function evaluateMmdTextureAlphaSamples(alphaSamples: ArrayLike<n
+@@ -19,5 +27,11 @@ export declare function evaluateMmdTextureAlphaSamples(alphaSamples: ArrayLike<n
  export declare function evaluateMmdTextureTransparencySamples(alphaSamples: ArrayLike<number>, options?: MmdTextureAlphaEvaluationOptions): MmdMaterialTransparencyMode;
  export declare function evaluateMmdTextureAlphaRgba(rgbaPixels: ArrayLike<number>, options?: MmdTextureAlphaEvaluationOptions): MmdMaterialTransparencyMode;
  export declare function evaluateMmdTextureAlphaTexture(texture: THREE.Texture, options?: MmdTextureAlphaEvaluationOptions): MmdMaterialTransparencyMode | undefined;
@@ -2388,9 +2490,13 @@ index 9ce5b97..5b9bddd 100644
 +export declare function evaluateMmdTextureAlphaGeometry(texture: THREE.Texture, geometry: THREE.BufferGeometry, materialIndex: number, options?: MmdTextureAlphaEvaluationOptions & {
 +    localPngAlphaTiles?: LocalPngAlphaTiles;
 +}, alphaTiles?: MaterialAlphaTiles): MmdMaterialTransparencyMode | undefined;
++/** Prime only the loader's own decoded local PNGs, leaving material UV evaluation synchronous. */
++export declare function prepareLocalPngAlphaTile(texture: THREE.Texture, tiles: MaterialAlphaTiles, localPngTiles: LocalPngAlphaTiles): Promise<void>;
++/** Sample the exact original alpha texels for the UV rasterizer, or null for a fully opaque source. */
++export declare function sampleMmdTextureAlphaTile(rgba: ArrayLike<number>, width: number, height: number): Uint8Array | null;
  export {};
 diff --git a/dist/three/texture-alpha.js b/dist/three/texture-alpha.js
-index 25b12bc..73eace5 100644
+index 25b12bc..adf30ba 100644
 --- a/dist/three/texture-alpha.js
 +++ b/dist/three/texture-alpha.js
 @@ -1,3 +1,5 @@
@@ -2417,7 +2523,7 @@ index 25b12bc..73eace5 100644
      const uvAttribute = geometry.getAttribute("uv");
      if (!uvAttribute) {
          return undefined;
-@@ -121,19 +118,68 @@ export function evaluateMmdTextureAlphaGeometry(texture, geometry, materialIndex
+@@ -121,19 +118,88 @@ export function evaluateMmdTextureAlphaGeometry(texture, geometry, materialIndex
      if (groups.length === 0) {
          return undefined;
      }
@@ -2439,6 +2545,23 @@ index 25b12bc..73eace5 100644
      }
      return stats.sampleCount > 0 ? evaluateAlphaStats(stats, options) : undefined;
  }
++/** Prime only the loader's own decoded local PNGs, leaving material UV evaluation synchronous. */
++export async function prepareLocalPngAlphaTile(texture, tiles, localPngTiles) {
++    const image = texture.image;
++    const file = pngSourceFiles.get(texture);
++    if (!file || !localPngTiles.read || typeof HTMLImageElement === "undefined" ||
++        !(image instanceof HTMLImageElement) || !image.complete || tiles.has(image))
++        return;
++    try {
++        const cached = localPngTiles.get(file, image.width, image.height);
++        const tile = cached !== undefined ? cached : await localPngTiles.read(file, image.width, image.height);
++        if (tile === null || tile?.length === alphaTileResolution ** 2)
++            rememberImageTile(tiles, image, tile);
++    }
++    catch {
++        // A rejected read can still use the already loaded image in the normal scan.
++    }
++}
 +function geometryAlphaSource(texture, tiles, localPngTiles) {
 +    const image = texture.image;
 +    if (!tiles || typeof HTMLImageElement === "undefined" || !(image instanceof HTMLImageElement) || !image.complete) {
@@ -2455,22 +2578,25 @@ index 25b12bc..73eace5 100644
 +        const pixels = readableRgbaTextureData(image);
 +        if (!pixels)
 +            return undefined;
-+        tile = hasAnyReadableAlpha(pixels.data, pixels.width, pixels.height)
-+            ? gatherAlphaTile(pixels.data, pixels.width, pixels.height)
-+            : null;
++        tile = sampleMmdTextureAlphaTile(pixels.data, pixels.width, pixels.height);
 +        if (file)
 +            localPngTiles.set(file, pixels.width, pixels.height, tile);
 +    }
-+    if (tiles.size >= 8) {
++    rememberImageTile(tiles, image, tile);
++    return tile;
++}
++function rememberImageTile(tiles, image, tile) {
++    if (!tiles.has(image) && tiles.size >= 8) {
 +        const first = tiles.keys().next();
 +        if (!first.done)
 +            tiles.delete(first.value);
 +    }
 +    tiles.set(image, tile);
-+    return tile;
 +}
-+/** Store the original texels nearest the centres of the UV rasterizer's grid. */
-+function gatherAlphaTile(rgba, width, height) {
++/** Sample the exact original alpha texels for the UV rasterizer, or null for a fully opaque source. */
++export function sampleMmdTextureAlphaTile(rgba, width, height) {
++    if (!hasAnyReadableAlpha(rgba, width, height))
++        return null;
 +    const resolution = alphaTileResolution;
 +    const tile = new Uint8Array(resolution * resolution);
 +    const xOffsets = new Uint32Array(resolution);
@@ -2488,7 +2614,7 @@ index 25b12bc..73eace5 100644
  function readableRgbaTextureData(image) {
      const width = Number(image?.width);
      const height = Number(image?.height);
-@@ -186,7 +232,7 @@ function sampleRgbaAlphaByUv(rgba, width, height, uvX, uvY) {
+@@ -186,7 +252,7 @@ function sampleRgbaAlphaByUv(rgba, width, height, uvX, uvY) {
      const y = wrap(uvY, height);
      return rgba[(y * width + x) * 4 + 3] ?? 255;
  }
@@ -2497,7 +2623,7 @@ index 25b12bc..73eace5 100644
      const minU = Math.min(uvAX, uvBX, uvCX);
      const maxU = Math.max(uvAX, uvBX, uvCX);
      const minV = Math.min(uvAY, uvBY, uvCY);
-@@ -197,11 +243,11 @@ function recordRasterizedUvTriangleAlpha(stats, rgba, width, height, uvAX, uvAY,
+@@ -197,11 +263,11 @@ function recordRasterizedUvTriangleAlpha(stats, rgba, width, height, uvAX, uvAY,
      const shiftMaxV = Math.floor(1 - minV);
      for (let shiftU = shiftMinU; shiftU <= shiftMaxU; shiftU += 1) {
          for (let shiftV = shiftMinV; shiftV <= shiftMaxV; shiftV += 1) {
@@ -2511,7 +2637,7 @@ index 25b12bc..73eace5 100644
      const ax = uvAX * resolution;
      const ay = uvAY * resolution;
      const bx = uvBX * resolution;
-@@ -227,7 +273,10 @@ function recordRasterizedUvTriangleAlphaTile(stats, rgba, width, height, uvAX, u
+@@ -227,7 +293,10 @@ function recordRasterizedUvTriangleAlphaTile(stats, rgba, width, height, uvAX, u
              const wB = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / denominator;
              const wC = 1 - wA - wB;
              if (wA >= 0 && wB >= 0 && wC >= 0) {

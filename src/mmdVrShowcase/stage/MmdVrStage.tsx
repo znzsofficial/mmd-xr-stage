@@ -22,15 +22,17 @@ function hostId(host:object){
 export function MmdVrStageContent({backend}:{backend?:RoomActorBackend} = {}) {
   const gl=useThree(s=>s.gl), scene=useThree(s=>s.scene);
   const motionCache = useMemo(() => createRoomMotionCache(), []);
-  const alphaTiles = useMemo(() => createRoomAlphaTiles(), []);
+  const enableAlphaWorker = Boolean(backend);
+  const alphaTiles = useMemo(() => createRoomAlphaTiles(enableAlphaWorker), [enableAlphaWorker]);
+  useEffect(() => () => alphaTiles.clear(), [alphaTiles]);
   useEffect(() => {
     const unsubscribe = useBackpack.subscribe((s, prev) => {
       if (s.files === prev.files) return;
       const retained = new Set(s.files);
       for (const file of prev.files) if (!retained.has(file)) motionCache.release(file);
     });
-    return () => { unsubscribe(); motionCache.clear(); alphaTiles.clear(); };
-  }, [motionCache, alphaTiles]);
+    return () => { unsubscribe(); motionCache.clear(); };
+  }, [motionCache]);
 
   const scenery = useMmdVrStore(s => s.prefs.scenery);
   // Even a batched A→B→A switch must retire A's old commands and loaders.
