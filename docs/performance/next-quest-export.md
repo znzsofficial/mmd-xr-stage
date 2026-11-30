@@ -14,7 +14,7 @@
 
 ## 海站长椅：72 Hz 周边细节对照
 
-用[同一固定 WebGPU 版](https://2804ee0d.mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu&gpuTiming=1)，设 VR 目标刷新率 72 Hz、阴影关。长椅旁站定，记下朝向的景物；每趟先收起面板看空场，再在同一位置放同一原衣演员，保持同一画风与动作起点，开物理播放同一舞段。拨衣放在计时段之后。退出后先导出，再用同一页面只改「周边细节」，重进重复。记录当时的站位、舞段、周边档和测试顺序；实际双眼尺寸相同、实际均为 72 Hz 且周边层读值确实改变时，才比较周边设置的收益。
+此项按需回访，与下一轮[桌面冷首放](./README.md#海站首次放角色)分开。若要比较周边细节，用[同一固定 WebGPU 版](https://c5bd33e6.mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu&gpuTiming=1)，设 VR 目标刷新率 72 Hz、阴影关。长椅旁站定，记下朝向的景物；每趟先收起面板看空场，再在同一位置放同一原衣演员，保持同一画风与动作起点，开物理播放同一舞段。拨衣放在计时段之后。退出后先导出，再用同一页面只改「周边细节」，重进重复。记录当时的站位、舞段、周边档和测试顺序；实际双眼尺寸相同、实际均为 72 Hz 且周边层读值确实改变时，才比较周边设置的收益。
 
 ```sh
 node scripts/analyze-quest-scenes.mjs inspect A.json B.json

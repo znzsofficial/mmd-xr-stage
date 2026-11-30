@@ -6,9 +6,9 @@
 
 ## 下次从哪里接
 
-**下一阶段优先玩法，底层按需维护。** 放角色、播舞、开物理和拨衣已通过桌面回归。[玩法候选](./gameplay/next-actor-tools.md#候选主动表情)留作接续，下一项尚未选定。
+**下一轮先测 WebGPU 海站冷首放。** 在长椅机位用同一原衣角色、同机同电源档重复从空场放置。确认双眼画出角色，比较从确认到出画后一秒内的最长停顿，并单列确认到首次双眼提交的时间。只有停顿能重复才继续定位。这轮只整理文档，尚未重测；先用桌面模拟 XR，Quest 按需回访。[复测口径和探针](./performance/README.md#海站首次放角色)
 
-- **性能先回访一件事：**[海站第一次放角色会不会明显停顿](./performance/README.md#海站首次放角色)。等可计时时再做同机、同档对照；出现可重复的停顿再定位。Quest 的[海站 72 Hz 实戴](./performance/README.md#下一轮海站-72-hz)另计。
+- **下一项玩法仍待选：**底层复测后继续按需维护；[主动表情、长椅落座](./gameplay/next-actor-tools.md#候选主动表情)均未开工。
 - **兼容随正常更新复验：**同一角色、同一段能复现突转的动作，开、关物理各播一遍，两边关节都平顺才通过。原生修复已在本机验证，正式站仍用 0.9.1 随包 WASM。非零帧切换到解析轨道造成的跳位已有独立复现。[版本与候选](./three-mmd-loader-maintenance.md#仓库与依赖) · [切轨对照](./performance/model-feature-coverage.md#pmx-赋予pmd-顶点禁边和贴图路径)。
 - **如回访丝袜：**用同一原衣只拉一侧，看到「抓住左袜／右袜」后拉开、松手才应形成破口。[遮挡提示与操作](./gameplay/actor-tools.md)。
 
@@ -26,6 +26,6 @@
 
 ## 未排期事项
 
-大改求解器、Worker 接管实时交互、改变物理或灯光表现，等到有可复现的玩家问题再评估。独立投稿 UV 形态、CCD 优化和[记录开关](./performance/viewing-and-diagnostics.md#要不要加记录开关)均未排期；旧片场及恋活卡导入按需回访。
+KTX2、SMAA／TAAU、Compute 蒙皮均未排期。大改求解器、Worker 接管实时交互、改变物理或灯光表现，等到有可复现的问题再评估。独立投稿 UV 形态、CCD 优化和[记录开关](./performance/viewing-and-diagnostics.md#要不要加记录开关)均未排期；旧片场及恋活卡导入按需回访。
 
 [文档索引](./README.md) · [性能与原始数据入口](./performance/README.md) · [旧标签页与失追回归](./architecture/maintenance.md#清理与验证预算) · [历史交接](./handoff-history-2026-11-26.md)。本机审图与回放索引：`local-review/README.md`。
