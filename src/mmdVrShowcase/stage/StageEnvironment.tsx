@@ -1,4 +1,4 @@
-import { useContext,useEffect, useMemo, type RefObject } from 'react';
+import { useContext,useEffect, useLayoutEffect, useMemo, type RefObject } from 'react';
 import {DaylightMaterials} from '../scenery/daylightMaterials';
 import * as THREE from 'three';
 import { CourtSky } from '../scenery/AstralCourt';
@@ -83,6 +83,14 @@ export function StageEnvironment({scenery, lighting, prefs, profile, sunRef}: Pr
   const extent = harbour ? 13 : profile.quality === 'high' ? 6 : profile.quality === 'balanced' ? 5 : 4;
   const far = harbour ? 85 : profile.quality === 'high' ? 24 : profile.quality === 'balanced' ? 20 : 16;
   const shadowSize = profile.shadows ? profile.shadowMapSize : 256;
+  useLayoutEffect(() => {
+    if (scenery !== 'floor' || !sunRef.current) return;
+    const { shadow } = sunRef.current;
+    // R3F updates the camera fields; r187 can resize an existing map without
+    // rebuilding its projection, so commit both before the next shadow pass.
+    shadow.camera.updateProjectionMatrix();
+    shadow.needsUpdate = true;
+  }, [scenery, sunRef, extent, far, shadowSize, profile.shadows]);
   const rim = lighting.rimIntensity > 0 ? lighting.rimIntensity : .28;
   const lamps = hasStageLamps(scenery);
   const harbourLight=useMemo(()=>({lighting,skyEnabled:prefs.stageSkyEnabled}),[lighting,prefs.stageSkyEnabled]);

@@ -39,6 +39,8 @@ import { consumeRoomModelCommands } from "./roomModelCommands";
 import { createAssetLoadQueue, emptyAssetLoadProgress, type AssetLoadProgress } from "./loading/mmdAssetLoadQueue";
 import { restoreStageTime, type StageSnapshot } from "./stageSnapshot";
 import { createStageActors } from "./stageActors";
+import { createFloorShadow } from './floorShadow';
+import { hasSavedSkins } from '../wardrobe/skinMaps';
 import { poseWristToy } from '../play/wristSocket';
 import { createPropColliderFeed, isContactTool } from '../play/propColliders';
 import {createRoomPropDisplay} from './roomPropDisplay';
@@ -48,7 +50,7 @@ import { useScreenWristCue } from '../play/screenWristCue';
 import {useHudWorldInput} from '../hud/hudWorldInput';
 import { RemoteWearable } from '../play/remote/RemoteWearable';
 import {presentRemoteWearable,wearableIn} from '../play/remote/wearableCollider';
-import {mountPoseRoom} from '../pose/poseSession';
+import {mountPoseRoom,usePoseSession} from '../pose/poseSession';
 import {poseBlocksPelvicRig} from '../pelvic/store';
 import {PoseHandles} from '../pose/PoseHandles';
 import {PelvicRig,type PelvicRigHandle} from '../pelvic/PelvicRig';
@@ -175,6 +177,23 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
   const runtime = useMemo(() => createRoomRuntime(scene, gl, camera, motionCache, alphaTiles,propFeed,backend),
     [scene, gl, motionCache, alphaTiles,propFeed,backend]);
   const actors = useMemo(() => createStageActors(scene, runtime, () => appliedPhysicsEnabledRef.current, () => timeRef.current), [scene, runtime]);
+  const floorShadow = useMemo(() => scenery === 'floor' ? createFloorShadow() : null, [scenery, runtime]);
+  const savedSkinActors = useRef<ReadonlyArray<{id:string;modelFile:File}>>([]);
+  useLayoutEffect(() => {
+    if (!floorShadow) return;
+    const { invalidate } = floorShadow;
+    const stopInput = floorInput?.subscribe(invalidate);
+    const stopStyle = backend?.styles?.subscribe(invalidate);
+    const session = gl.xr?.getSession?.();
+    session?.addEventListener('visibilitychange', invalidate);
+    gl.domElement?.addEventListener('webglcontextrestored', invalidate);
+    return () => {
+      stopInput?.(); stopStyle?.();
+      session?.removeEventListener('visibilitychange', invalidate);
+      gl.domElement?.removeEventListener('webglcontextrestored', invalidate);
+      floorShadow.restore();
+    };
+  }, [floorShadow, floorInput, gl, backend]);
   const wristGroup = useRef<THREE.Group>(null);
   const pelvic=useRef<PelvicRigHandle>(null);
   const standSample=useMemo(()=>({pieceWorld:new THREE.Matrix4(),binding:{} as object}),[]);
@@ -211,14 +230,14 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
   useLayoutEffect(()=>{
     const body=createBodyRoom(runtime,()=>{lastEvaluatedTimeRef.current=-Infinity;});bodyRoom.current=body;
     poseRoom.current=mountPoseRoom({
-      open(id){if(isRoomStale())return null;propDisplay.restore();pelvic.current?.interrupt();return runtime.beginPose(id,timeRef.current);},
-      close(id){propDisplay.restore();runtime.endPose(id);},
+      open(id){if(isRoomStale())return null;floorShadow?.invalidate();propDisplay.restore();pelvic.current?.interrupt();return runtime.beginPose(id,timeRef.current);},
+      close(id){floorShadow?.invalidate();propDisplay.restore();runtime.endPose(id);},
       refitSkirt(id){if(!isRoomStale())runtime.requestSkirtRefit(id);},
       dirty(reseed,runtimeId){lastEvaluatedTimeRef.current=-Infinity;poseSettle.current=.8;
         if(reseed&&runtimeId&&appliedPhysicsEnabledRef.current){propDisplay.restore();runtime.resetPhysics(timeRef.current,runtimeId);}}
     });
     return ()=>{poseRoom.current?.dispose();poseRoom.current=null;bodyRoom.current=null;body.dispose();};
-  },[runtime,propDisplay]);
+  },[runtime,propDisplay,floorShadow]);
 
   useLayoutEffect(() => {
     runtimeRef.current = runtime;
@@ -266,13 +285,23 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
     const handle = runtimeRef.current;
     if (!handle) return;
     setRuntimeRef({
-      getWardrobe: (id,file) => isRoomStale()?null:handle.getWardrobe?.(id,file)??null,
+      getWardrobe: (id,file) => {
+        const wardrobe = isRoomStale() ? null : handle.getWardrobe?.(id,file) ?? null;
+        if (wardrobe) floorShadow?.observeWardrobe(wardrobe);
+        return wardrobe;
+      },
       invalidateWardrobe: () => { lastEvaluatedTimeRef.current=-Infinity; },
-      setMaterialVisible: (modelId, materialName, visible) => handle.setMaterialVisible(modelId, materialName, visible),
-      setMaterialOverride: (modelId, materialName, patch) => handle.setMaterialOverride(modelId, materialName, patch),
+      setMaterialVisible: (modelId, materialName, visible) => {
+        handle.setMaterialVisible(modelId, materialName, visible);
+        floorShadow?.invalidate();
+      },
+      setMaterialOverride: (modelId, materialName, patch) => {
+        handle.setMaterialOverride(modelId, materialName, patch);
+        floorShadow?.invalidate();
+      },
     });
     return () => setRuntimeRef(null);
-  }, [runtime, setRuntimeRef]);
+  }, [runtime, setRuntimeRef, floorShadow]);
 
   useEffect(() => {
     const state = useMmdVrStore.getState();
@@ -332,6 +361,7 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
     const sun = sunRef.current;
     if (!sun || appliedSun.current===sun) return;
     appliedSun.current=sun;
+    floorShadow?.invalidate();
     const cfg = lightCfg;
     sun.position.set(...cfg.sunPos);
     sun.intensity = cfg.sun;
@@ -372,6 +402,7 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
   }, [gl, mmdPrefs.softHighlights, mmdPrefs.exposure]);
 
   function syncModelList() {
+    floorShadow?.invalidate();
     const list = runtime.listModels().map((m) => ({
       id: m.id,
       name: m.name,
@@ -387,6 +418,10 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
 
   function syncMaterialModels() {
     const assets = runtime.exportProjectModels();
+    if (floorShadow) {
+      savedSkinActors.current = assets.filter(asset => hasSavedSkins(asset.modelFile));
+      observeSavedSkins();
+    }
     const materialModels: Record<string, MmdVrMaterialState[]> = {};
     for (const model of assets) {
       const materialNames = Object.keys(model.materialOverrides);
@@ -404,6 +439,13 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
       materialModels[model.id] = materials;
     }
     setMaterialModels(materialModels);
+  }
+
+  function observeSavedSkins() {
+    for (const { id, modelFile } of savedSkinActors.current) {
+      const wardrobe = runtime.getWardrobe?.(id, modelFile);
+      if (wardrobe) floorShadow?.observeWardrobe(wardrobe);
+    }
   }
 
   function syncObjects() {
@@ -433,7 +475,10 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
   }
 
   function publishEdits(modelShown: boolean) {
-    if (modelShown) lastEvaluatedTimeRef.current = -Infinity;
+    if (modelShown) {
+      lastEvaluatedTimeRef.current = -Infinity;
+      observeSavedSkins();
+    }
     syncModelList();
     syncObjects();
   }
@@ -572,8 +617,9 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
   useFrame(({clock}, delta, frame) => {
     // A final callback can arrive between retirement and unsubscription. Do
     // not take page-wide commands, publish clocks, or sample the next room.
-    if(isRoomStale())return;
-    wearableIn(scene)?.restore();
+    if(isRoomStale()){floorShadow?.restore();return;}
+    const wearable = wearableIn(scene);
+    wearable?.restore();
     propDisplay.restore();
     applyLighting();
 
@@ -699,6 +745,26 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
     backend?.prepareRender(evaluate||propMorphChanged);
     stockingRoom.current?.advance(evaluate||propMorphChanged);
     milkRoom.current?.advance(delta,frame);
+    if (floorShadow && sunRef.current) {
+      // The plinth has no animated scenery casters. Imported props and live
+      // interaction can still change outside VMD/Bullet, so leave them automatic.
+      const eligible = gl.shadowMap?.enabled && gl.shadowMap.type === THREE.PCFShadowMap &&
+        !store.physicsEnabled && !appliedPhysicsEnabledRef.current && !store.physicsBusy && !store.physicsFatal &&
+        !store.assetLoad.running && !initialLoad.current && !playingRef.current && !bag.busy && !bag.draft &&
+        !usePoseSession.getState().dragging && !actors.objects.size && !owners.held && !owners.character && !owners.stand && !wearable;
+      let tracked = !inXR;
+      if (eligible && inXR && frame?.session.visibilityState === 'visible') {
+        if (floorInput) tracked = floorInput.tracked();
+        else {
+          const space = gl.xr.getReferenceSpace();
+          tracked = !!(space && frame.getViewerPose(space)?.views.length);
+        }
+      }
+      if (evaluate || propMorphChanged || advancedMotion || delta > .25) floorShadow.invalidate();
+      // Three's aggregate XR camera includes the two eye layers. Head motion
+      // itself does not move this room's directional shadow camera.
+      floorShadow.prepare(sunRef.current, !!eligible && tracked, inXR ? camera.layers.mask | 0b110 : camera.layers.mask);
+    }
     if(store.presentation!=='xr')return;
     physicsContactPollRef.current += delta;
     if (physicsContactPollRef.current >= 0.1) {

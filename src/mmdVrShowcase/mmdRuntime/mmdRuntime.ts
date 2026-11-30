@@ -27,6 +27,7 @@ import type { BodyProfile } from '../bodyState/data';
 import type { BodySupport } from '../bodyState/store';
 import {elapsed,type PhysicsSwitchWork} from '../diagnostics/physicsSwitchWork';
 import { createLocalTextureResolver } from "./localTextureResolver";
+import { createRoomBaseTextures } from './roomBaseTextures';
 export { createLocalTextureResolver } from "./localTextureResolver";
 import { createBulletPhysicsBackend, type ColliderShapeFactory, type MmdPhysicsQuality } from "./mmdPhysics";
 import {
@@ -320,6 +321,7 @@ export type MmdRuntimeOptions = {
 
 export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOptions = {}): MmdRuntimeHandle {
   const actorBackend = options.actorBackend;
+  const baseTextures = createRoomBaseTextures();
   const palmsRequested=()=>typeof options.actorPalmCloth==='function'?options.actorPalmCloth():options.actorPalmCloth===true;
   let disposed = false;
   let membershipGeneration = 0;
@@ -445,14 +447,14 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
     endPose(id);scene.remove(entry.model.root);
     releaseRemovedPose(entry);
     disposeEntryPhysics(entry);
-    entry.actorBinding?.dispose();
-    disposeModelObject(entry);
-    entries.delete(id);
-    lastPhysicsSeconds.delete(id);
-    if (selectedId === id) {
-      selectedId = entries.keys().next().value ?? null;
+    try { entry.actorBinding?.dispose(); }
+    finally {
+      entries.delete(id);
+      lastPhysicsSeconds.delete(id);
+      if (selectedId === id) selectedId = entries.keys().next().value ?? null;
+      recomputeGlobal();
+      disposeModelObject(entry);
     }
-    recomputeGlobal();
   }
 
   async function createEntry(
@@ -479,6 +481,7 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
     const assertCurrent = () => { if (stale()) throw new DOMException("Stage changed", "AbortError"); };
     assertCurrent();
     const textureResolver = createLocalTextureResolver(modelFile, companionFiles);
+    const baseTextureLoad = baseTextures.forLoad(textureResolver);
     let colliderRoot: THREE.Object3D | null = null;
     const unitRoot = new THREE.Matrix4();
     const inverseVisualRoot = new THREE.Matrix4();
@@ -580,7 +583,7 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
       : { physics: "none" as const };
 
     const loader = new ThreeMmdLoader({
-      textureResolver,
+      textureResolver: baseTextureLoad.resolver,
       ...(actorBackend ? {geometryAwareAlpha:true} : {}),
       localPngAlphaTiles: options.alphaTiles?.forLoad(stale),
       performance: work ? placementLoaderProfile(work) : undefined,
@@ -608,6 +611,8 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
         ? await actorBackend.prepareMilkOutlets(model,stale,source instanceof Uint8Array?source:undefined)
         : await prepareMilkOutlets(model,stale);
       assertCurrent();
+      await baseTextureLoad.share(model, stale);
+      assertCurrent();
       if (actorBackend?.prepareModelTextures) {
         await actorBackend.prepareModelTextures(model,stale,work);
         assertCurrent();
@@ -621,9 +626,11 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
       colliderRoot = model.root;
       prepareModel?.(model.root);
     } catch (error) {
-      actorBinding?.dispose();
-      if (model) disposeLoadedModelObject(model);
-      physicsBackend?.dispose?.();
+      try { actorBinding?.dispose(); }
+      finally {
+        try { if (model) disposeLoadedModelObject(model); }
+        finally { physicsBackend?.dispose?.(); }
+      }
       throw error;
     }
 
@@ -694,7 +701,10 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
       }
       assertCurrent();
     } catch (error) {
-      disposeEntryPhysics(entry); actorBinding?.dispose(); disposeModelObject(entry); throw error;
+      disposeEntryPhysics(entry);
+      try { actorBinding?.dispose(); }
+      finally { disposeModelObject(entry); }
+      throw error;
     }
     scene.add(model.root);
     entries.set(id, entry);

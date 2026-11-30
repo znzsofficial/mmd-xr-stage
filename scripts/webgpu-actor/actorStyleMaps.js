@@ -1,4 +1,5 @@
 import { DataTexture } from 'three';
+import { attachClothNormalVariance } from './endfieldCloth.js';
 
 const folder = f => (f.webkitRelativePath || f.name).replaceAll('\\','/').split('/').slice(0,-1).join('/');
 const factory = () => new Worker(new URL('./actorStyleMaps.worker.js',import.meta.url),{type:'module'});
@@ -18,8 +19,9 @@ function textures(result) {
   const made = new Map();
   function texture(source) {
     if (!made.has(source)) {
-      const {data,width,height,format,...sampling} = source, t = new DataTexture(data,width,height,format);
-      made.set(source,t); Object.assign(t,sampling); t.needsUpdate = true;
+      const {data,width,height,format,normalVariance,...sampling} = source, t = new DataTexture(data,width,height,format);
+      made.set(source,t); Object.assign(t,sampling);
+      attachClothNormalVariance(t,normalVariance); t.needsUpdate = true;
     }
     return made.get(source);
   }

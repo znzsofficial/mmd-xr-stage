@@ -39,6 +39,20 @@
 
 桌面硬件 WebGPU、实得 4×、每眼投影纹理 480×480。保持同姿、同灯光与眼图尺寸，缓慢转动七个角度，读最终双眼像素。生成夹具的镂空区逐像素帧间亮暗跳变指标下降 **17%／18%**，半透明和不透明几何对照的定帧像素一致。原衣实模两种画风均完成双眼绘制；该实模的贴图槽是实色或透明混合，变化集中在少量着色边缘。未测 Quest 帧时及实戴观感。原图：`local-review/screenshots/material-aa/`。
 
+仿终末地已配 RG 法线和参数图的衣料另外用半分辨率起步的 **R8 法线方差 mip** 过滤镜面：屏幕足迹小于一个源纹素时沿用原粗糙度，远处按平均法线长度推算的方差扩宽镜面。生成斜纹衣料固定光线微转，近景起始画面逐像素一致；4.5 米处两眼的亮暗跳变指标约降 **6%**。原衣实模带两组衣料图，切换画风、回到原 MMD 逐像素恢复、续播通过。每个使用此图的衣料 draw 增加一次采样；4096² 法线的附图全 mip 数据约 5.33 MiB。GPU 帧时另计。
+
+### 简易地台的实时阴影复用
+
+开实时阴影、无活动道具且关物理定格时，固定主光复用方向光阴影图。移动、服装显隐、光线变化和追踪恢复会要求重画；动态场景走常规更新。模拟 XR 两位演员定格的 12 个连续空闲帧，阴影图未重画；强制刷新与复用的最终双眼逐像素一致。隐藏并恢复衣着时实际重画，恢复后的两眼也回到原图。
+
+### WebGPU XR 直写投影层（未采用）
+
+2026-11-30 在实际舞台用桌面 RTX 4060 Laptop GPU＋模拟 XR 比较 Three r187 的 [`DirectRenderPipeline`](https://github.com/mrdoob/three.js/blob/r187/src/renderers/common/DirectRenderPipeline.js#L77-L140)。每眼视口 1432×1430。直写将 4× `rgba8unorm` 场景附件直接 resolve 到各眼投影层，确实省掉了 4× `rgba16float` 中间颜色目标及两个全屏转色 pass。普通 PMX 在正常／反序切片按同一眼比较无像素差，但两层 PMX 半透明叠色的同一测点从 RGB `173/139/139` 变为 `149/115/114`，旁边的不透明后衬保持原值。
+
+带透射的 glTF 在反序切片下，直写每眼约有 **12.4 万**像素变化超过 5/255；原管线，以及同一物件关闭透射后的直写对照，均逐像素一致。r187 的[透射背景拷贝](https://github.com/mrdoob/three.js/blob/r187/src/renderers/webgpu/WebGPUBackend.js#L1499-L1508)仍用眼序号。海站天空和水面也明显变暗：这类 [自定义 `fragmentNode`](../scripts/webgpu-actor/sceneShader.jsx)走的 [r187 分支](https://github.com/mrdoob/three.js/blob/r187/src/materials/nodes/NodeMaterial.js#L525-L598)未接直写的颜色输出转换。
+
+同一渲染器取四段交替、每段 24 个完整 GPU 样本，按场景绘制与最终输出的双眼耗时之和计算段内中位数。同一原衣定格为 `0.98 / 0.92 / 0.92 / 1.25 ms`（原／直写／直写／原）；海站向海为 `0.52 / 0.46 / 0.92 / 1.05 ms`。段间漂移已达到观察到的差额，未据此确认稳定收益。保留当前线性合成和逐眼转色；复现及原始样本留 `local-review/`，未测 Quest。
+
 ### 静态布景 Render Bundles 和双眼单遍绘制
 
 **静态 Render Bundles 已试验，未在正式舞台启用。** Three r187 的 WebGPU XR 已在每帧分别为两眼录制临时命令；这和 `BundleGroup` 跨帧复用静态命令不同。以[海站出口吊牌](../src/mmdVrShowcase/scenery/terminus/PlatformWayfinding.tsx)的 5 个不透明网格做命令层对照：普通组每眼各录 5 个 draw，各用自己的深度层，成功提交。换成 `BundleGroup` 后，两个眼层仍各录 5 个，而显式 bundle 里是 0 个 draw。r187 [执行显式 bundle](https://github.com/mrdoob/three.js/blob/r187/src/renderers/webgpu/WebGPUBackend.js#L1414-L1445) 时分层目标的 `currentPass` 仍是 `null`，在左右眼开始前抛错。这个试验用了真实的 Three 列表及编码路径、记录器代替原生 GPU；它验证兼容性，不是毫秒数或头显结果。升级 Three 后再用同一吊牌测双眼像素、转身剔除与跨帧录制次数。本机复现：`node local-review/verification/render-bundles-r187/probe.mjs`。

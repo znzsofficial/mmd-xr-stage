@@ -59,4 +59,10 @@ $m.mounts | Select-Object wallMs,scenery,kind,seen,scanWallMs -ExpandProperty re
 
 用 `node scripts/model-atlas-parity-server.mjs` 启动仅限开发的[形态绘制对照](../../scripts/model-atlas-parity.html)，分别选普通／拆分样本。旧组加载官方 0.8.6 加 `dbd2e96` 当时的真实补丁；新组加载舞台实际安装的 fork 构建，不再通过开关模拟旧几何。在 fork `9a45a5c` 原生共享几何的版本上已再次核对 A 和 S 的 24 对画面逐像素相同，各自仍是 1／14 份数组纹理。[双实例分配探针](../../scripts/model-render-coverage.js)用 `testActor({duplicate:true})` 或传入真实表情名。两个高负载角色的旧版双实例用已有基线，勿并行启动多个浏览器。原始数值与测试计划保留在本机 `local-review/verification/atlas-parity/`、`morph-atlas/` 和 `model-coverage/`。
 
-下一步用同一趟的可见帧读数与 PSS 有效样本，区分首次放置、稳态和收回后在哪一段仍有压力。底色纹理在各实例之间仍独立，任何跨实例共享都需要另验换装、异步失败和释放所有权。
+下一步用同一趟的可见帧读数与 PSS 有效样本，区分首次放置、稳态和收回后在哪一段仍有压力。
+
+## 同房间共享静态 PMX 底图
+
+房间按实际解析到的图片 `File` 和纹理规格共享底图；最后一个使用者退场才释放。加载器仍按每个模型原来的 UV 和来源判定透明度并解码图片，衣柜只替换当前角色的贴图绑定。相同文件名但不同 `File`、不同采样规格或无法确认静态的图仍各自持有。
+
+两份独立生成 PMX 引用同一个 512×512 静态 PNG，经正式背包分别放置。模拟 XR 的 WebGPU 后端实际分配和上传 **2→1**；只给一人换肤，另一人的句柄保持，恢复后两眼逐像素一致。收回第一人时共享纹理仍在，收回第二人后仅释放一次。这是共享资产的资源与上传证据，未换算为解码时间、首放延迟或 Quest FPS。

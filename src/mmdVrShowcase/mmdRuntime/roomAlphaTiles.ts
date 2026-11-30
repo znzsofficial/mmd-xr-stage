@@ -4,7 +4,7 @@ type Entry = { file: WeakRef<File>; width: number; height: number; tile: Uint8Ar
 
 // A .png name can contain SVG or APNG. Cache only confirmed non-animated
 // PNGs; acTL must precede IDAT. Long/unknown headers use the original scan.
-async function isStaticPng(file: File) {
+export async function isStaticPng(file: File) {
   const v = new DataView(await file.slice(0,4096).arrayBuffer());
   if (v.byteLength < 33 || v.getUint32(0)!==0x89504e47 || v.getUint32(4)!==0x0d0a1a0a ||
     v.getUint32(8)!==13 || v.getUint32(12)!==0x49484452) return false;

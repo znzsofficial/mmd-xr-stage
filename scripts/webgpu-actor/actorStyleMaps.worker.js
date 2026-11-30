@@ -26,8 +26,10 @@ self.onmessage = async ({data:{inputs,files}}) => {
     function image(texture) {
       if (!images.has(texture)) {
         const {image:{data,width,height},format,wrapS,wrapT,flipY,magFilter,minFilter,generateMipmaps} = texture;
-        images.set(texture,{data,width,height,format,wrapS,wrapT,flipY,magFilter,minFilter,generateMipmaps});
+        const normalVariance = texture.userData.normalVariance?.mipmaps;
+        images.set(texture,{data,width,height,format,wrapS,wrapT,flipY,magFilter,minFilter,generateMipmaps,normalVariance});
         buffers.push(data.buffer);
+        if (normalVariance) for (const mip of normalVariance) buffers.push(mip.data.buffer);
       }
       return images.get(texture);
     }

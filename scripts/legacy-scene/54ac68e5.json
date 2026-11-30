@@ -1,0 +1,15 @@
+{
+  "revision": "c5119010ff41dcad4e54f279ee44a0e7ebd6d7b4",
+  "dist": {
+    "files": 571,
+    "sha256": "b1c49517d17ef32419d3ae44f9cbe56a1681c685ba74cd2c8b8feadb0e528a43"
+  },
+  "assets": {
+    "assets/PlanetPhysics-CaWsKOZ6.js": "b908beddd964fb1d4005b107e48b027e6fa9b132f8abf265c3ca5d412a28980a",
+    "assets/emulate-DYadPC3n.js": "bbb576f4c5a7e9307184e5da9e812231d16dfdf7fabef10f25a3e7937f77badd",
+    "assets/index-BO_E9aO2.js": "37c7fb9f3dc8ed6de93977d30617476a81724bcdcfa2ae34938dfc4d9b3a90ec",
+    "assets/organ.worker-DLRkDTjJ.js": "0504d3aa28bde6434e6759126a5a2d64200ea122b4c52b8d75a727a6dd194366",
+    "assets/rapier-CcGiigRz.js": "337537e246cc4290062f280ba15fbcd48b33be09196ef81a943713d61fe49af7",
+    "assets/stage-host-B1Crpgbm.js": "439d59a52ca7f00355efcf2b1067f8f98bbbcdb0fe6ef87410bbbbf6653a7432"
+  }
+}
