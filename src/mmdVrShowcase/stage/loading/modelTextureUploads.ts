@@ -40,6 +40,13 @@ export function createModelTextureUploads(initTexture: (texture: Texture) => voi
       const upload = pending[0];
       if (!upload) return;
       const { textures, work } = upload;
+      // Resolving wakes the synchronous actor attachment. Give the last upload
+      // its own displayed frame so the two costs cannot land in one gap.
+      if (upload.next === textures.length) {
+        if (work) work.yieldWallMs += performance.now() - upload.queuedAt;
+        pending.shift()!.resolve();
+        return;
+      }
       try {
         const at = work ? performance.now() : 0;
         initTexture(textures[upload.next++]);
@@ -51,7 +58,6 @@ export function createModelTextureUploads(initTexture: (texture: Texture) => voi
           work.initTextureCpuMs += elapsed;
           work.maxInitTextureCpuMs = Math.max(work.maxInitTextureCpuMs, elapsed);
         }
-        if (upload.next === textures.length) pending.shift()!.resolve();
       } catch (error) {
         pending.shift()!.reject(error);
       }

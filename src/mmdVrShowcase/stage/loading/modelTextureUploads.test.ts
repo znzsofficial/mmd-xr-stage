@@ -12,7 +12,7 @@ function fixture() {
   return { model, map, toon };
 }
 
-it('uploads each referenced texture once over tracked frames before releasing placement', async () => {
+it('uploads each referenced texture once and releases placement on the following tracked frame', async () => {
   const init = vi.fn(), queue = createModelTextureUploads(init);
   const { model, map, toon } = fixture();
   const placed = vi.fn();
@@ -23,8 +23,11 @@ it('uploads each referenced texture once over tracked frames before releasing pl
   expect(init.mock.calls).toEqual([[map]]);
   expect(placed).not.toHaveBeenCalled();
   queue.advance();
-  await ready;
+  await Promise.resolve();
   expect(init.mock.calls).toEqual([[map], [toon]]);
+  expect(placed).not.toHaveBeenCalled();
+  queue.advance();
+  await ready;
   expect(placed).toHaveBeenCalledOnce();
 });
 
