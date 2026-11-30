@@ -6,8 +6,8 @@
 
 | 截至 2026-11-30 | 使用的版本 | 去哪里核对 |
 |---|---|---|
-| [正式舞台 `21fb927`](https://c5bd33e6.mmd-xr-stage.pages.dev) | loader 0.9.1 + fork `3259f1b`，Three r187 | [发布记录](./release-history.md) · [源码锁定清单](../loader-source.json)：355 个 loader `dist/` 文件 |
-| 我们的 fork | [`main@3259f1b`](https://github.com/znzsofficial/three-mmd-loader/commit/3259f1b) | 共享骨缓冲、PMX／PMD 与阴影兼容，含 Type 0 跟骨、IK 单轴限位和 Worker 调度。使用 npm 和 `package-lock.json` |
+| [正式舞台 `8ed94b0`](https://3e4e250e.mmd-xr-stage.pages.dev) | loader 0.9.1 + fork `e147bf5`，Three r187 | [发布记录](./release-history.md) · [源码锁定清单](../loader-source.json)：355 个 loader `dist/` 文件 |
+| 我们的 fork | [`main@e147bf5`](https://github.com/znzsofficial/three-mmd-loader/commit/e147bf5) | 准许异步提供精确 PNG 透明度取样，继承共享骨缓冲、PMX／PMD 与阴影兼容、Type 0 跟骨、IK 单轴限位和 Worker 调度。使用 npm 和 `package-lock.json` |
 | 官方 | [`v0.9.1@6d53bd1`](https://github.com/yohawing/three-mmd-loader/releases/tag/v0.9.1)，mmd-anim 0.5.7 | 开发依赖锁定 Three r184；舞台继续使用 r187 |
 
 官方 tag 和 fork 都锁定 `mmd-anim@ea8153c`（0.5.7）。核心 WASM 与 `public/mmd/0.9.1/` 的 Bullet JS／WASM 来自完整性已核对的官方 npm 包。[Bullet #73](./three-mmd-loader-upstream.md#已合并bullet-空接触流形) 随包发布；两份 Bullet WASM 与此前复编回归候选逐字节一致。旧 Bullet 路径与解析 WASM 的哈希路径继续供已打开的标签页使用。
@@ -26,6 +26,7 @@
 | 后相位跟骨碰撞 | fork 在 Bullet 步进前给 Type 0 送当前动画姿势，继续用原有的输入处理 Type 1／2 播种与回写。舞台按 `inputWorldMatrixSpace` 转换手柄、手和道具的矩阵，使移位、转向和缩放后的角色仍能接触。[碰撞对照](./performance/model-feature-coverage.md#受限-ik-与后相位跟骨碰撞) |
 | WebGPU SDEF | fork 在 `positionNode` 前完成 SDEF，本体、边线和阴影共用变形；保留用来做表面查询的原始属性。普通模型沿用 Three 蒙皮。[实绘对照](./performance/model-feature-coverage.md#webgpu-xr-的-sdef) |
 | 材质、UV 与加载 | 官方求值材质形态。fork 让 PMX 模式 3 从已求值的附加 UV 取 RGBA，并为作者开边且会显现的材质保留描边。原 MMD 线宽读取作者的顶点倍率；WebGPU 换图只换底图。[纹样和描边实绘](./performance/model-feature-coverage.md#subtexture-与动态描边) |
+| 静态 PNG 透明度 | loader 提供原尺寸 alpha 取样和可选的异步缓存未命中读取；WebGPU 舞台的会话 Worker 负责本地静态 PNG 解码与读回，只返回精确采样块或不透明标记。材质的 UV 判定由 loader 完成；失败走已加载图片的原路径。[首放对照](./performance/README.md#海站首次放角色) |
 | Worker 求值 | 无物理的相邻待处理预览可合并，精确帧及有状态的物理输入按序。取消或旧代的结果不回写，故障可从原绑定姿势回到同步求值。舞台的实时 Bullet 交互仍同步。[回放验证](./performance/bullet-step-profile.md#bullet-worker-与舞台交互) |
 | 帧时与诊断 | fork 提供可选的调试快照开关、矩阵传播合并及分段计时；舞台按需采样，不写入私有文件名。见[物理切换](./performance/physics-toggle.md)与[运行时测量](./performance/xr-runtime-performance.md)。 |
 | 玩家功能 | 背包、GLB/glTF 物件、衣柜、持物、GPU 裙摆与跨后端续场由舞台实现。它们不随官方 loader 单独发版。 |
@@ -39,7 +40,7 @@
 
 ### 验证口径
 
-loader 在自己的检出用 `npm run lint`、`npm run build`、`npm test` 与 `npm run test:shading` 验证；[fork `3259f1b` 的 Node 22／24 CI](https://github.com/znzsofficial/three-mmd-loader/actions/runs/46259520598)通过，覆盖其开发依赖 Three r184。舞台用 Three r187，发布验收另外走真实背包放置、原衣播舞和模拟 XR 最终双眼。[本版发布验收](./release-history.md#发布记录) · [海站写入次数和同档计时条件](./performance/README.md) · [投稿所需独立用例](./three-mmd-loader-upstream.md#takahirox-对照与兼容收口)。
+loader 在自己的检出用 `npm run lint`、`npm run build`、`npm test` 与 `npm run test:shading` 验证；[fork `e147bf5` 的 Node 22／24 CI](https://github.com/znzsofficial/three-mmd-loader/actions/runs/46434194010)通过，覆盖其开发依赖 Three r184。舞台用 Three r187，本版从真实背包放置，核对原衣在模拟 XR 首次双眼的转色结果。[本版发布验收](./release-history.md#发布记录) · [海站写入次数和同档计时条件](./performance/README.md) · [投稿所需独立用例](./three-mmd-loader-upstream.md#takahirox-对照与兼容收口)。
 
 ## 怎么保持同步
 

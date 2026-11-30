@@ -1,12 +1,12 @@
 # 会话交接｜2026-11-30
 
-**现在可以直接玩。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [`21fb927` 固定部署](https://c5bd33e6.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md#发布记录)。
+**现在可以直接玩。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [`8ed94b0` 固定部署](https://3e4e250e.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md#发布记录)。
 
-本版[共享同房间的静态 PMX 底图](./performance/model-memory.md#同房间共享静态-pmx-底图)、[复用定格阴影](./xr-rendering-stack.md#简易地台的实时阴影复用)，并过滤[仿终末地配图衣料的远景高光](./xr-rendering-stack.md#webgpu-xr-材质抗锯齿)。已验屏幕及模拟双眼；Quest 实戴和帧时待测。海站叶簇裁切及 WebGPU 直写投影层未采用。
+本版将 WebGPU 的静态 PNG 透明度取样移到 Worker，最后一张贴图上传与角色挂接分帧处理。[海站配对](./performance/README.md#海站首次放角色)最长停顿减约 **46–47%**，首次双眼提交提前 **85–96 ms**；已验原衣材质和双眼，Quest 实戴待测。
 
 ## 下次从哪里接
 
-**WebGPU 海站冷首放已复现。** 发布构建桌面模拟 XR 两趟，首放最长回调停顿 **154–217 ms**，同页再放约 **94 ms**；首放约 **0.77 秒**提交双眼。独立跟踪定位到首次 PNG 透明度取样，另看到提交后的 GPU 队列完成延迟。若继续优化，先验证静态 PNG 取样移出主线程，保留原衣的镂空和半透明效果。[配对数据和验收口径](./performance/README.md#海站首次放角色)
+**海站冷首放本轮收口。** 同档两组配对确认后台取样消除了主线程的整图读回；新版最大间隔出现在首次绘制，提交后的 GPU 队列等待仍在。若回访，先量首绘与队列，沿用同机位和原衣对照。[配对数据和验收口径](./performance/README.md#海站首次放角色)
 
 - **下一项玩法仍待选：**底层按可复现问题维护；[主动表情、长椅落座](./gameplay/next-actor-tools.md#候选主动表情)均未开工。
 - **兼容随正常更新复验：**同一角色、同一段能复现突转的动作，开、关物理各播一遍，两边关节都平顺才通过。原生修复已在本机验证，正式站仍用 0.9.1 随包 WASM。非零帧切换到解析轨道造成的跳位已有独立复现。[版本与候选](./three-mmd-loader-maintenance.md#仓库与依赖) · [切轨对照](./performance/model-feature-coverage.md#pmx-赋予pmd-顶点禁边和贴图路径)。
@@ -20,7 +20,7 @@
 
 ## Loader 和上游 PR
 
-舞台使用 `three-mmd-loader 0.9.1` 加 fork `3259f1b` 的生成补丁。loader 的后台求值已按序处理；场内拨衣、道具碰撞和手柄触觉仍由同步 Bullet 处理。[依赖与实现分工](./three-mmd-loader-maintenance.md) · [后台求值回放](./performance/bullet-step-profile.md#bullet-worker-与舞台交互) · [原生制品与补丁摘要](../loader-source.json)。
+舞台使用 `three-mmd-loader 0.9.1` 加 fork `e147bf5` 的生成补丁。loader 的后台求值已按序处理；场内拨衣、道具碰撞和手柄触觉仍由同步 Bullet 处理。[依赖与实现分工](./three-mmd-loader-maintenance.md) · [后台求值回放](./performance/bullet-step-profile.md#bullet-worker-与舞台交互) · [原生制品与补丁摘要](../loader-source.json)。
 
 **两支 loader PR 待审阅：**[大骨架容量 #53](https://github.com/yohawing/three-mmd-loader/pull/53) 和[位移赋予 #54](https://github.com/yohawing/three-mmd-loader/pull/54) 都已通过上游 Node 22／24 CI。合入并随正式包发布后，再按常规流程同步舞台。[投稿与测试记录](./three-mmd-loader-upstream.md#webgpu-改动投稿建议)。
 
