@@ -1,7 +1,7 @@
 import type { ThreeMmdModel } from '@yohawing/three-mmd-loader';
 import {
   Color, DataTexture, Matrix3, MeshToonMaterial, NoColorSpace, RedFormat, RGBAFormat, UnsignedByteType,
-  Vector2, Vector3, type DirectionalLight,
+  Vector2, Vector3, type DirectionalLight, type WebGLRenderer,
 } from 'three';
 import { actorHeadBindFrame, type ActorHeadBindFrame } from './actorHeadBindFrame.js';
 import { createActorStyle, type ActorStyleMaps, type ActorStyleSource, type StyledMode } from './actorStyle.js';
@@ -69,34 +69,86 @@ function headPose(bind: ActorHeadBindFrame) {
   };
 }
 
-function styleDraw(material: MeshToonMaterial) {
+function styleDraw(material: MeshToonMaterial, onMaterialDispose: () => void) {
   const originalMap = material.map;
   const originalDiffuse = { value: 1 };
   let applied: DrawVariant | undefined;
-  let baseline: Pick<MeshToonMaterial, 'onBeforeCompile' | 'customProgramCacheKey'> | undefined;
+  let detach: (() => void) | undefined;
+
+  function bind() {
+    if (detach) return;
+    const compileBaseline = material.onBeforeCompile;
+    const baselineKey = material.customProgramCacheKey;
+    let tables: WeakMap<WebGLRenderer, Uniforms> | undefined = new WeakMap();
+    const compiledTables: WeakRef<Uniforms>[] = [];
+    const styleUniformNames = new Set<string>();
+
+    const compile: MeshToonMaterial['onBeforeCompile'] = (shader, renderer) => {
+      // Three r187 reuses a program by key but keeps only the last uniform
+      // table per material/renderer. Give the loader and enhancer that same
+      // table on a cache miss so their live updates also reach older programs.
+      if (tables) {
+        const uniforms = tables.get(renderer);
+        if (uniforms) shader.uniforms = Object.assign(uniforms, shader.uniforms);
+        else {
+          tables.set(renderer, shader.uniforms);
+          compiledTables.push(new WeakRef(shader.uniforms));
+        }
+      }
+      compileBaseline.call(material, shader, renderer);
+      if (tables && applied?.inject(shader)) {
+        for (const [name, uniform] of Object.entries(applied.uniforms)) {
+          shader.uniforms[name] = uniform;
+          styleUniformNames.add(name);
+        }
+      }
+    };
+    // The loader's key chain can still end at Material.customProgramCacheKey,
+    // which reads the current onBeforeCompile.toString() each time.
+    compile.toString = () => compileBaseline.toString();
+    const cacheKey = () => baselineKey.call(material) + (tables ? applied?.cacheKey ?? '' : '');
+
+    function release() {
+      material.removeEventListener('dispose', handleDispose);
+      if (material.onBeforeCompile === compile) material.onBeforeCompile = compileBaseline;
+      if (material.customProgramCacheKey === cacheKey) material.customProgramCacheKey = baselineKey;
+      tables = undefined;
+      // Loader shader records can still reference these tables to dispose
+      // their textures. Drop our entries and leave the loader's own slots.
+      for (const ref of compiledTables) {
+        const uniforms = ref.deref();
+        if (uniforms) for (const name of styleUniformNames) delete uniforms[name];
+      }
+      compiledTables.length = 0;
+      styleUniformNames.clear();
+      detach = undefined;
+    }
+
+    function handleDispose() {
+      release();
+      onMaterialDispose();
+    }
+
+    material.onBeforeCompile = compile;
+    material.customProgramCacheKey = cacheKey;
+    material.addEventListener('dispose', handleDispose);
+    detach = release;
+    if (applied) material.needsUpdate = true;
+  }
+
   return {
     originalDiffuse,
     hasUv0Map: originalMap?.channel === 0,
     readDiffuse() { originalDiffuse.value = Number(material.map === originalMap); },
-    set(variant: DrawVariant | undefined, invalidate = true) {
+    bind,
+    set(variant: DrawVariant | undefined) {
       if (variant === applied) return;
-      if (variant) {
-        const saved = (baseline ??= { onBeforeCompile: material.onBeforeCompile, customProgramCacheKey: material.customProgramCacheKey });
-        material.onBeforeCompile = (shader, renderer) => {
-          saved.onBeforeCompile.call(material, shader, renderer);
-          if (variant.inject(shader)) Object.assign(shader.uniforms, variant.uniforms);
-        };
-        material.customProgramCacheKey = () => saved.customProgramCacheKey.call(material) + variant.cacheKey;
-      } else if (baseline) {
-        material.onBeforeCompile = baseline.onBeforeCompile;
-        material.customProgramCacheKey = baseline.customProgramCacheKey;
-        baseline = undefined;
-      }
       applied = variant;
-      // r187 caches programs by key but keeps just the last uniform table on
-      // the material. Retire the affected material's program refs once, on
-      // this transition only. Its textures, alpha and PMX hooks are retained.
-      if (invalidate) material.dispose();
+      material.needsUpdate = true;
+    },
+    dispose() {
+      detach?.();
+      applied = undefined;
     },
   };
 }
@@ -115,10 +167,12 @@ export function createWebGlActorStyle(model: ThreeMmdModel, source: ActorStyleSo
   const draws = new Map<number, ReturnType<typeof styleDraw>>();
   const hybridRoles = new Map<number, HybridStyleRole>();
   const counts: Partial<Record<AzurRole | HybridStyleRole, number[]>> = {};
+  let needsRebind = false;
+  const onMaterialDispose = () => { needsRebind = true; };
   function useSlot(index: number, role: AzurRole | HybridStyleRole) {
     const material = materials[index];
     if (!(material instanceof MeshToonMaterial) || !material.userData.mmdMaterialFactors?.shaderApplied) return false;
-    if (!draws.has(index)) draws.set(index, styleDraw(material));
+    if (!draws.has(index)) draws.set(index, styleDraw(material, onMaterialDispose));
     const slots = (counts[role] ??= []);
     if (!slots.includes(index)) slots.push(index);
     return true;
@@ -229,11 +283,18 @@ export function createWebGlActorStyle(model: ThreeMmdModel, source: ActorStyleSo
       return true;
     },
   }, notify);
+  function bindMaterialPrograms() {
+    for (const draw of draws.values()) draw.bind();
+    needsRebind = false;
+  }
+
   return {
     get snapshot() { return style.snapshot; },
     choose: style.choose,
+    bindMaterialPrograms,
     frame() {
       if (disposed) return false;
+      if (needsRebind) bindMaterialPrograms();
       style.frame();
       if (style.snapshot.mode === 'mmd') return false;
       if (activeHead) head?.read();
@@ -244,7 +305,7 @@ export function createWebGlActorStyle(model: ThreeMmdModel, source: ActorStyleSo
       if (disposed) return;
       disposed = true;
       // The loader retires this same material immediately after our detach.
-      for (const draw of draws.values()) draw.set(undefined, false);
+      for (const draw of draws.values()) draw.dispose();
       prepared.clear();
       diffuseDraws = [];
       style.dispose();

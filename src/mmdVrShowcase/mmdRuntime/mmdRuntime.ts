@@ -730,6 +730,9 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
       syncEntryWorldMatrix(entry);
       applyMaterialVisibility(entry);
       applyMaterialOverrides(entry, lightingContext());
+      // Styles inject into the enhancement shader; bind after its hooks and
+      // before prewarming any baseline program on this renderer.
+      entry.webGlStyle?.bindMaterialPrograms();
       if (options.prepareGpu) {
         await options.prepareGpu(model.root, stale, work);
       }
