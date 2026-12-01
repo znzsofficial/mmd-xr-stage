@@ -8,7 +8,7 @@ let canvas:CanvasRenderingContext2D|null|undefined;
 /** Read a small native-resolution tile on demand, never copy a full 4K map
  * on first touch. Cache by texture/image identity. Unreadable cutouts fail
  * closed rather than treating the transparent parts of a card as skin. */
-function alpha(tex:Texture,u:number,v:number){
+export function textureTexelAlpha(tex:Texture,u:number,v:number){
   const image=tex.image as (CanvasImageSource&{width:number;height:number;data?:Uint8Array|Uint8ClampedArray})|undefined;
   if(!image?.width||!image.height)return null;
   if(tex.matrixAutoUpdate)tex.updateMatrix();tex.transformUv(uv.set(u,v));
@@ -33,7 +33,7 @@ export function visibleTexel(material:Material,geometry:BufferGeometry,face:numb
   if(!tex||(!material.transparent&&!material.alphaTest))return true;
   const index=geometry.index;if(!attr||!tri.getBarycoord(p,bary))return unknownBlocks;
   const a=index?.getX(face)??face,b=index?.getX(face+1)??face+1,c=index?.getX(face+2)??face+2;
-  const texel=alpha(tex,bary.x*attr.getX(a)+bary.y*attr.getX(b)+bary.z*attr.getX(c),bary.x*attr.getY(a)+bary.y*attr.getY(b)+bary.z*attr.getY(c));
+  const texel=textureTexelAlpha(tex,bary.x*attr.getX(a)+bary.y*attr.getX(b)+bary.z*attr.getX(c),bary.x*attr.getY(a)+bary.y*attr.getY(b)+bary.z*attr.getY(c));
   if(texel===null)return unknownBlocks;
   const opacity=material.opacity*texel;
   return opacity>0 && opacity>=material.alphaTest;

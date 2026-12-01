@@ -9,6 +9,7 @@ import type { RoomActorBinding } from './roomActorBackend';
 import type { PhysicsPoseDisplay } from './physicsPoseDisplay';
 import { fitPoseSkirt } from './poseSkirtClearance';
 import { FINGERTIP_MASK, TrackedPressure } from './trackedPressure';
+import { fitSleeveClearance } from './sleeveClearance';
 
 export type ActorDisplayEntry = RuntimeEntry & {
   actorBinding?: RoomActorBinding;
@@ -16,6 +17,7 @@ export type ActorDisplayEntry = RuntimeEntry & {
   poseSkirt?: ReturnType<typeof fitPoseSkirt>;
   skirtRefitPending?:boolean;
   chest?: ReturnType<typeof fitChestCompression>;
+  sleeveClearance?: ReturnType<typeof fitSleeveClearance>;
   bodyDisplay?: ReturnType<typeof createBodyDisplay>;
   wardrobe?: WardrobeModel;
   fingertipFit?: ReturnType<typeof beginFingertipFit>;
@@ -31,6 +33,7 @@ export function bodyDisplay(entry: ActorDisplayEntry) {
 }
 
 function restoreBodyLayers(entry: ActorDisplayEntry) {
+  entry.sleeveClearance?.restore();
   entry.chest?.restore();
   entry.bodyDisplay?.restore();
   entry.wardrobe?.restore();
@@ -51,11 +54,13 @@ export function clearPoseForRebind(entry: ActorDisplayEntry) {
   entry.poseSkirt?.clear();
   restoreBodyLayers(entry);
   entry.chest?.reset();
+  entry.sleeveClearance?.reset();
   entry.fingertip?.reset();
   entry.physicsDisplay?.restore(true);
 }
 
 export function restoreHiddenPose(entry: ActorDisplayEntry) {
+  entry.sleeveClearance?.reset();
   entry.fingertip?.reset();
   entry.chest?.restore();
   entry.chest?.reset();
@@ -64,6 +69,7 @@ export function restoreHiddenPose(entry: ActorDisplayEntry) {
 }
 
 export function releaseRemovedPose(entry: ActorDisplayEntry) {
+  entry.sleeveClearance?.reset();
   entry.fingertip?.reset();
   entry.chest?.restore();
   entry.bodyDisplay?.restore();
@@ -85,7 +91,8 @@ export function seedEditedSkirt(entry: ActorDisplayEntry, record?:RecordSkirtWor
 
 // Called only after a successful evaluation, with the visual model scale restored.
 export function presentEvaluatedPose(entry: ActorDisplayEntry, seconds: number, physicsDelta: number | undefined,
-  prevSeconds: number | undefined, physicsOn: boolean, resetPressure: boolean, dancePressure: boolean, record?:RecordSkirtWork) {
+  prevSeconds: number | undefined, physicsOn: boolean, resetPressure: boolean, dancePressure: boolean, record?:RecordSkirtWork,
+  keepSleevesClear = false) {
   const { mask, colliders, radius } = entry.displayHands;
   const handMask = physicsOn ? mask : 0;
   entry.wardrobe?.present();
@@ -113,6 +120,10 @@ export function presentEvaluatedPose(entry: ActorDisplayEntry, seconds: number, 
         bodyParams?.compression, bodyParams?.rebound);
     } else if (bodyParams?.compression === 0) entry.fingertip?.reset();
   } else entry.chest?.reset();
+  if (keepSleevesClear && !entry.editor) {
+    if (entry.sleeveClearance === undefined) entry.sleeveClearance=fitSleeveClearance(entry.model);
+    if (entry.sleeveClearance?.present(physicsDelta ?? 0, resetPressure)) bodyBonesChanged = true;
+  } else entry.sleeveClearance?.reset();
   if (bodyBonesChanged) entry.model.mesh.skeleton.update();
   if (physicsOn && entry.editor) {
     // A completed foot/torso edit can invalidate the old field without any

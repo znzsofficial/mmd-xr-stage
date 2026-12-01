@@ -1,6 +1,6 @@
 import {expect,it} from 'vitest';
 import {Vector3} from 'three';
-import {safeClothScale,fitClothStrain} from './clothStrain';
+import {ClothDepthLimit,safeClothScale,fitClothStrain} from './clothStrain';
 const point=(x:number,y:number,dx=0,dy=0)=>({p:new Vector3(x,y,0),d:new Vector3(dx,dy,0),movable:true});
 it('does not accept a flip that crosses zero twice and ends front-facing, or collapse a regular face',()=>{
   const a=point(0,0),b=point(1,0,-3),c=point(0,1,0,-1.8),limit=safeClothScale(),s=limit(a,b,c);
@@ -8,6 +8,18 @@ it('does not accept a flip that crosses zero twice and ends front-facing, or col
   for(let j=0;j<=32;j++){const t=j*s/32;expect((1-3*t)*(1-1.8*t)).toBeGreaterThanOrEqual(.28);}
   c.d.set(0,-.95,0);b.d.set(0,0,0);expect(limit(a,b,c)).toBeLessThan(.77);
   c.d.set(7,-3,2);a.d.copy(c.d);b.d.copy(c.d);expect(limit(a,b,c)).toBe(1);
+});
+
+it('gives forward-only sleeve proposals the same area and edge limits',()=>{
+  const depth=new ClothDepthLimit(),generic=safeClothScale();
+  const a=point(0,0),b=point(.8,-.1),c=point(.25,.74);
+  for(const [z,w] of [[0,0],[1,-.4],[.2,4],[2,1.9]]){
+    b.p.z=z;c.p.z=w;depth.read(a.p,b.p,c.p);
+    for(const [x,y,t] of [[0,0,0],[.25,.25,.25],[0,.33,.4],[.064,.7,-1.5],[.01,-.15,2.3]]){
+      a.d.z=x;b.d.z=y;c.d.z=t;
+      expect(depth.scale(x,y,t)).toBe(generic(a,b,c));
+    }
+  }
 });
 it('includes a thin fixed boundary, but an unrelated island keeps its full displacement',()=>{
   const points=[point(0,0),point(1,0),point(.2,.0001,0,-.8),point(2,0,.1,.2),point(3,0,.1,.2),point(3,1,.1,.2)];

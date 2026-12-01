@@ -292,6 +292,7 @@ export type MmdRuntimeOptions = {
   /** Manual-pose, native-physics skirt display correction. False retains the raw display for comparisons. */
   poseSkirtClearance?:boolean;
   onSkirtWork?:import('./actorPoseDisplay').RecordSkirtWork;
+  sleeveClearance?: () => boolean;
   modelBytePool?: typeof mountedModelBytePool;
   alphaTiles?: import('./roomAlphaTiles').RoomAlphaTiles;
   motionCache?: import('./roomMotionCache').RoomMotionCache;
@@ -1287,7 +1288,8 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
         }
 
         const dancePressure=(hasBodyMotion||!!entry.editor) && !!options.chestCompression?.();
-        presentEvaluatedPose(entry, seconds, physicsDelta, prev, physicsOn, reseed || (physicsOn && reset), dancePressure,options.onSkirtWork);
+        presentEvaluatedPose(entry, seconds, physicsDelta, prev, physicsOn, reseed || (physicsOn && reset), dancePressure,options.onSkirtWork,
+          physicsOn && !!entry.physicsBackend && options.sleeveClearance?.() !== false);
         const materials = getMeshMaterials(entry.model.mesh);
         if (directionalLight) syncMmdSpecularDirection(materials, directionalLight);
         applyMaterialOverrides(entry, lightingContext());

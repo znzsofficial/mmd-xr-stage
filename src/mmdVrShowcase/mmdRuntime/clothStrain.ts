@@ -11,6 +11,8 @@ function edgeStop(slope:number,bend:number,allow:number){
   const root=Math.sqrt(slope*slope+4*bend*allow);
   return slope<0?(root-slope)/(2*bend):2*allow/(root+slope);
 }
+const areaFloor=(area2:number,long:number)=>area2>.0025*long*long?.28:.045;
+const edgeAllowance=(length2:number,long:number)=>2.24*length2+long*.004;
 // Minimum projection of the oriented area over the entire line segment, not
 // just at t=1. A triangle can cross zero twice and end up front-facing again.
 export function safeClothScale(){
@@ -20,7 +22,7 @@ export function safeClothScale(){
     const n2=n.crossVectors(e,f).lengthSq(),e2=e.lengthSq(),f2=f.lengthSq(),g2=e.distanceToSquared(f),long=Math.max(e2,f2,g2);
     if(n2<1e-22*long*long||!long)return 1;
     const linear=(q.crossVectors(e,v).dot(n)+q.crossVectors(u,f).dot(n))/n2,quadratic=q.crossVectors(u,v).dot(n)/n2;
-    const ordinary=n2>.0025*long*long,floor=ordinary?.28:.045,area=(t:number)=>1+t*(linear+quadratic*t);
+    const floor=areaFloor(n2,long),area=(t:number)=>1+t*(linear+quadratic*t);
     const eDot=e.dot(u)*2,fDot=f.dot(v)*2,gDot=q.subVectors(e,f).dot(n.subVectors(u,v))*2;
     const u2=u.lengthSq(),v2=v.lengthSq(),w2=u.distanceToSquared(v);
     const ok=(t:number)=>{
@@ -28,7 +30,7 @@ export function safeClothScale(){
       return area(min)>=floor&&area(t)>=floor&&
         // Squared edge length is convex. Make a tiny allowance for authored
         // needle triangles, without permitting an ordinary edge to double.
-        t*(eDot+t*u2)<=2.24*e2+long*.004 && t*(fDot+t*v2)<=2.24*f2+long*.004 && t*(gDot+t*w2)<=2.24*g2+long*.004;
+        t*(eDot+t*u2)<=edgeAllowance(e2,long) && t*(fDot+t*v2)<=edgeAllowance(f2,long) && t*(gDot+t*w2)<=edgeAllowance(g2,long);
     };
     if(ok(1))return 1;
     // The edge limits and oriented-area floor are quadratics along the
@@ -40,13 +42,52 @@ export function safeClothScale(){
       const root=Math.sqrt(linear*linear-4*quadratic*(1-floor));
       stop=linear>0?(-linear-root)/(2*quadratic):2*(1-floor)/(root-linear);
     }
-    stop=Math.min(stop,edgeStop(eDot,u2,2.24*e2+long*.004),edgeStop(fDot,v2,2.24*f2+long*.004),edgeStop(gDot,w2,2.24*g2+long*.004));
+    stop=Math.min(stop,edgeStop(eDot,u2,edgeAllowance(e2,long)),edgeStop(fDot,v2,edgeAllowance(f2,long)),edgeStop(gDot,w2,edgeAllowance(g2,long)));
     // Return exactly the old 13-bisection grid point, including at a
     // grazing/double root. The original predicate certifies BOTH sides.
     const cell=Math.floor(stop*GRID);
     if(cell>=0&&cell<GRID&&ok(cell/GRID)&&!ok((cell+1)/GRID))return cell/GRID*.998;
     let lo=0,hi=1;for(let i=0;i<13;i++){const mid=(hi+lo)*.5;if(ok(mid))lo=mid;else hi=mid;}return lo*.998;
   };
+}
+
+// For one common displacement axis, the quadratic area term vanishes. Cache
+// the original triangle for all of this sleeve frame's bone-offset proposals.
+export class ClothDepthLimit {
+  private valid=false;
+  private abArea=0;
+  private acArea=0;
+  private areaLoss=0;
+  private abZ=0;
+  private acZ=0;
+  private abAllow=0;
+  private acAllow=0;
+  private bcAllow=0;
+
+  read(a:Vector3,b:Vector3,c:Vector3){
+    const x=b.x-a.x,y=b.y-a.y,z=b.z-a.z, u=c.x-a.x,v=c.y-a.y,w=c.z-a.z;
+    const ab=x*x+y*y+z*z, ac=u*u+v*v+w*w, bc=(x-u)**2+(y-v)**2+(z-w)**2;
+    const long=Math.max(ab,ac,bc);
+    const nx=y*w-z*v, ny=z*u-x*w, nz=x*v-y*u, n2=nx*nx+ny*ny+nz*nz;
+    this.valid=long>0&&n2>=1e-22*long*long;
+    if(!this.valid)return;
+    this.abArea=(u*ny-v*nx)/n2;
+    this.acArea=(y*nx-x*ny)/n2;
+    this.areaLoss=1-areaFloor(n2,long);
+    this.abZ=2*z;this.acZ=2*w;
+    this.abAllow=edgeAllowance(ab,long);this.acAllow=edgeAllowance(ac,long);this.bcAllow=edgeAllowance(bc,long);
+  }
+
+  scale(a:number,b:number,c:number){
+    if(!this.valid)return 1;
+    const ab=b-a,ac=c-a,bc=b-c;
+    if(!ab&&!ac)return 1;
+    const loss=-this.abArea*ab-this.acArea*ac;
+    const area=loss>this.areaLoss?this.areaLoss/loss:1;
+    const t=Math.min(area,edgeStop(this.abZ*ab,ab*ab,this.abAllow),edgeStop(this.acZ*ac,ac*ac,this.acAllow),
+      edgeStop((this.abZ-this.acZ)*bc,bc*bc,this.bcAllow));
+    return t===1?1:Math.floor(t*GRID)/GRID*.998;
+  }
 }
 
 /** Topology is mounted once. Work is limited to faces incident to this
