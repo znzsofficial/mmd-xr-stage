@@ -12,6 +12,7 @@
 
 | 功能提交 | 已发布内容与验证范围 |
 |---|---|
+| `41ccfb1` | [固定部署](https://c55b09a6.mmd-xr-stage.pages.dev)。[贴身上衣与长袖](./performance/gpu-cloth-lab.md#上衣穿过长袖的显示修正)按实际衣面做局部显示修正。原衣同舞段，屏幕与模拟双眼盖回胸前露片；肘腕、袖缝和返站原位通过。成品实进屏幕、绑舞并续入模拟 WebGPU VR。62 项定向测试、555 个旧 URL、5 项主域入口和 WebGPU 宿主通过；部分几何交线及 Quest 设备结果另看。 |
 | `30799e2` | [固定部署](https://255721f2.mmd-xr-stage.pages.dev)。准备页移除静态教室横幅，把布景选择移到启动区；390px 成品首屏见导入、布景和入口，记住所选布景并实进海站。WebGPU [挂臂袖链留在 Bullet](./performance/gpu-cloth-lab.md#袖链留在-bullet)，一份原衣的 276 个袖刚体返回、160 个腰裙体仍走 GPU，双眼原衣确认；部分胸衣和袖面仍有相交。[仿卡拉彼丘短亮片](./scenery/strinova-render-study.md)和[仿终末地侧发](./scenery/character-toon-references.md#终末地参照同一束光照到白球和角色)通过桌面模拟双眼，回切原画零残差。37 项定向测试、546 个旧 URL、5 项主域入口及独立 WebGPU 画风依赖核验通过。未测 Quest。 |
 | `9bd713b` | [固定部署](https://31ebfaba.mmd-xr-stage.pages.dev)。[仿蓝原](./scenery/azur-promilia-render-study.md)上线屏幕与默认 WebGL VR；两端同步柔化下颌侧光。成品 WebGL 屏幕两份原衣分别走有图和无图路径，模拟控制器切档、双眼、续播和回切原画通过；WebGPU 核验共用 Worker 与双眼。1,223 项舞台＋59 项工具测试、537 个旧 URL 和主域 43 项常规资源通过，另核对新增画风解码依赖和 Worker。未测 Quest 实戴或稳态帧时。 |
 | `4538713` | [固定部署](https://d5d4883b.mmd-xr-stage.pages.dev)。[仿蓝原](./scenery/azur-promilia-render-study.md)加入 WebGPU 角色画风；两份原衣分别核对匹配脸影图和无图路径、两侧主光、固定灯转头、复切、双人隔离和续播。快速发布档共 28 项聚焦测试、531 个旧 URL；封存构建从背包放下原衣、点击画风并实绘左右眼，主域核对 5 项入口资源，另比对 WebGPU 宿主和画风 Worker 字节。未测 Quest 实戴。 |

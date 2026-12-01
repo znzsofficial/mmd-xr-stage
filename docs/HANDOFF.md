@@ -1,12 +1,12 @@
 # 会话交接｜2026-12-01
 
-**现在可以直接玩。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 摄影地台](https://mmd-xr-stage.pages.dev/?set=floor&xrBackend=webgpu) · [`30799e2` 固定部署](https://255721f2.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md#发布记录)。
+**现在可以直接玩。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 摄影地台](https://mmd-xr-stage.pages.dev/?set=floor&xrBackend=webgpu) · [`41ccfb1` 固定部署](https://c55b09a6.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md#发布记录)。
 
 **准备页首屏直接导入、选布景和进入。** 屏幕和默认 WebGL VR 仍能切[仿蓝原](./scenery/azur-promilia-render-study.md)；WebGPU 的仿卡拉彼丘短亮片、仿终末地侧发已精修。挂臂袖链留回 Bullet，腰裙继续由 GPU 求解。Quest 实戴待测。
 
 ## 下次从哪里接
 
-**剩余衣片问题：**[长袖分流](./performance/gpu-cloth-lab.md#袖链留在-bullet)已通过实绘；同一原衣的贴身上衣在某些抬臂动作仍穿过袖面。若继续修，按实际显示的衣面作局部修正，保住外袖和里衬层距及原手臂轨迹。另两档[画风](./xr-rendering-stack.md#下一轮画风计划)的附图和独立衣料反光另验。
+**长袖穿插：**[局部修正](./performance/gpu-cloth-lab.md#上衣穿过长袖的显示修正)已盖回抬手过胸时露出的上衣，屏幕与模拟双眼通过。局部仍有几何交线；有对照再按原衣的外袖、里衬和饰边分别核对。三档[画风](./xr-rendering-stack.md#下一轮画风计划)首轮已完成，附图和独立衣料反光另验。
 
 **海站 WebGPU 稳态：**桌面同档 ABBA 的 9,861 个回调未见持续慢帧，暂不改画质或求解精度。WebGL 仿蓝原定格切档帧时未见重复退化。若需确认玩家看到的后端差距，优先 Quest 的同机位、原 MMD、实际 72 Hz 短配对；首绘与周边细节另计。[稳态对照](./performance/README.md#下一轮海站稳态对照)
 
