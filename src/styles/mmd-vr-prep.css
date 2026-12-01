@@ -155,10 +155,6 @@
 }
 
 .stage-intro {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1.5rem;
   margin-bottom: 24px;
 }
 
@@ -766,15 +762,16 @@
   to { transform: rotate(360deg); }
 }
 
-/* A captured window onto the actual room, followed by the working surface. */
-.stage-window { position: relative; isolation: isolate; overflow: hidden; border-radius: 15px; background: #dddecc; }
-.stage-window img { width: 100%; height: clamp(190px, 22vw, 300px); object-fit: cover; object-position: 50% 53%; display: block; }
-.stage-window-pick { position: absolute; inset: auto 16px 16px auto; display: flex; align-items: center; justify-content:center; gap: 8px; padding: 0 15px; min-height:44px; border: 1px solid #ecefe5; border-radius: 8px; background: #fffef8; color: #244a3e; font-weight: 620; font-size: .875rem; }
-.stage-window-pick[aria-pressed=true] { background: #dceee1; border-color: #bedbc6; }
-.stage-window-pick:not(:disabled):hover { background: #edf5ea; }
-.stage-workspace { margin-top: clamp(22px, 3vw, 38px); display:grid; grid-template-columns: minmax(0,1.8fr) minmax(250px,1fr); gap: clamp(24px,4vw,58px); align-items:start; }
+/* Keep the import and launch columns aligned with the library and settings. */
+.stage-setup,
+.stage-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(280px, 1fr);
+  gap: 16px clamp(24px, 4vw, 58px);
+  align-items: start;
+}
+.stage-workspace { margin-top: 16px; row-gap: 24px; }
 .stage-library, .stage-settings { min-width: 0; }
-.stage-first-room { gap: 13px; }
 .stage-first-room > span, .stage-library-heading { display:flex; align-items:center; gap:10px; }
 .stage-first-room > span, .stage-library-heading h2 { color:var(--os-ink); font-size:1.06rem; font-weight:650; }
 .stage-library-heading .stage-count-badge { margin-left:auto; font-size:.88rem; }
@@ -788,17 +785,17 @@
 .stage-quality { margin-top: 20px; padding-top: 16px; }
 .stage-records { width: var(--studio-width); margin: 0 auto; }
 .stage-launch-inner:not(:empty) { border-top: 1px solid var(--os-border); padding: 16px 0 24px; }
-.stage-launch-actions { max-width: 45%; }
 
 .stage-launch-row {
   display: flex;
-  flex-wrap:wrap;
-  justify-content:flex-end;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 10px;
+  margin-top: 12px;
 }
 
 .stage-launch-row .stage-btn {
-  white-space: nowrap;
+  min-width: 0;
 }
 
 .stage-launch-note {
@@ -811,7 +808,7 @@
 /* ------------------------------------------------------------- responsive */
 
 @media (max-width: 760px) {
-  .stage-workspace { grid-template-columns: 1fr; }
+  .stage-setup, .stage-workspace { grid-template-columns: minmax(0, 1fr); }
   .stage-settings { border-top:1px solid var(--os-border); padding-top:18px; }
 }
 @media (max-width: 640px) {
@@ -839,10 +836,8 @@
   .stage-main {
     padding-top: 22px;
   }
-  .stage-intro { display: grid; gap: 14px; margin-bottom:16px; }
+  .stage-intro { margin-bottom:16px; }
   .stage-intro-lead { font-size:.9rem; margin-top:8px; }
-  .stage-launch-actions { max-width: none; }
-  .stage-window-pick { inset:auto 10px 10px auto; }
 
   .stage-drop-zone {
     padding: 20px 16px;
@@ -857,9 +852,12 @@
     margin-left: 0;
   }
 
-  .stage-launch-row .stage-btn { flex: 1 1 auto; }
+  .stage-launch-row .stage-btn {
+    flex: 1 1 auto;
+    padding-inline: 12px;
+  }
 }
 .stage-app :is(button,select,summary):focus-visible { outline: 3px solid var(--os-focus); outline-offset:3px; }
-.stage-app .stage-btn, .stage-window-pick { transition: transform 140ms ease, color 140ms ease, background-color 140ms ease; }
-@media (hover:hover) { .stage-app .stage-btn:not(:disabled):hover,.stage-window-pick:not(:disabled):hover { transform:translateY(-1px); } }
-.stage-app .stage-btn:not(:disabled):active,.stage-window-pick:not(:disabled):active { transform:translateY(1px); }
+.stage-app .stage-btn { transition: transform 140ms ease, color 140ms ease, background-color 140ms ease; }
+@media (hover:hover) { .stage-app .stage-btn:not(:disabled):hover { transform:translateY(-1px); } }
+.stage-app .stage-btn:not(:disabled):active { transform:translateY(1px); }

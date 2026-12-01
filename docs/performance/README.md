@@ -20,9 +20,11 @@
 | 同段关物理 | 140 次绘制，781,362 三角形 | 128 次绘制，708,268 三角形 |
 | 同段开物理 | 663 次 Bullet 调用，242 次触觉查询 | 663 次 Bullet 调用，242 次触觉查询；GPU 接管下摆，作者 Bullet 槽 564→396 |
 
-绘制量取完整稳态窗；物理和查询累计取各四个完整窗，远离角色，两边都无触碰命中。发布版没有导出原生内部子步数。重播 `node local-review/harbour-steady-pair.cjs --mode work --order ab`；原始记录在 `local-review/verification/harbour-steady/`。厂商实际电源档尚未确认，先保留工作量结论。
+绘制量取完整稳态窗；物理和查询累计取各四个完整窗，远离角色，两边都无触碰命中。发布版没有导出原生内部子步数。重播 `node local-review/harbour-steady-pair.cjs --mode work --order ab`；原始记录在 `local-review/verification/harbour-steady/`。
 
-**接下来量主耗时。** 同机、同实际电源档跑交替对照；空场和开、关物理继续分开。分别量 XR 回调、演员 CPU／Bullet／触觉、双眼主绘制和最终转色，模拟回调与实戴数据独立记录。
+**同档计时：本机未复现持续慢帧。** 封存 `4538713`，RTX 4060 Laptop，用户确认当时为非静音档，交流供电和 Windows 高性能方案前后相同。按 WebGL／WebGPU／WebGPU／WebGL 各取三种稳态，9,861 个回调间隔均未超过相对模拟 72 Hz 的 **20.83 ms** 门槛。空场和关物理的回调入口墙钟 P95，WebGPU 约比 WebGL 多 0.8–0.9 ms；浏览器回调自带时间戳未出现这笔差。开物理时，WebGL 两趟入口 P95 为 **6.6／7.7 ms**，WebGPU 两趟均为 **7.4 ms**；本机开物理的差距方向未重复。
+
+开物理的演员 CPU 均值为 WebGL **2.76 ms**、WebGPU **2.37 ms**，其中原生 Bullet 平均每调用 **0.58／0.34 ms**。独立一趟 GPU 计时中，WebGPU 四个有效窗口的双眼主场景中位 **1.84 ms**、转色中位 **0.13 ms**、布料中位 **0.13 ms**。WebGL EXT 中位 **2.19 ms** 覆盖整段主绘制，边界与 WebGPU 分段不同。未据此改画质或物理精度。若后续需要重现 Quest 的明显差距，下一步用同条件短实戴取样；模拟时钟并未把桌面回调限制为 72 Hz。原始记录为 `local-review/verification/harbour-steady/*10-05-20*-steady-abba/`、`*10-07-46*-gpu-ab/`。
 
 | 配对取样 | 差距先在哪出现，查什么 |
 |---|---|

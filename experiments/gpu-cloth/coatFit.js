@@ -49,7 +49,7 @@ function garmentWeights(mesh, candidates) {
 
 // Opt in only for a jacket/coat panel with several suspended strands joined
 // across the fabric. A garment label alone also describes ribbons and hardware.
-export function fitCoatBodies(mesh, bodies, joints, bindPosition) {
+export function fitCoatBodies(mesh, bodies, joints, bindPosition, sleeves = []) {
   const {bones} = mesh.skeleton;
   const selected = new Set(), dynamic = body => body?.mode.startsWith('dynamic');
   const materials = [].concat(mesh.material);
@@ -86,7 +86,7 @@ export function fitCoatBodies(mesh, bodies, joints, bindPosition) {
     if (panel.size < 4 || panel.size > 4096) continue;
     const structural = [...panel].every(b => {
       const bone = bones[bodies[b].boneIndex], p = positions.get(b);
-      if (!p || accessory.test(labels[b]) || dynamicByBone.get(bone).length !== 1) return false;
+      if (!p || sleeves[b] || accessory.test(labels[b]) || dynamicByBone.get(bone).length !== 1) return false;
       if (Math.abs(p.x - pelvis.x) > .7 * span || Math.abs(p.z - pelvis.z) > .7 * span) return false;
       if (p.y > pelvis.y + .82 * span || p.y < pelvis.y - 1.5 * span) return false;
 

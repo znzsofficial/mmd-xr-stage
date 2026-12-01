@@ -2,11 +2,34 @@ import {Euler, Vector3} from 'three';
 import {GRIP_RADIUS,trackedGrip} from './handMotion.js';
 import {fitCoatBodies} from './coatFit.js';
 const skirt=/skirt|裙|スカート/i;
+const sleeve=/(?:^|[^a-z])sleeves?(?=$|[^a-z])|袖/i;
+const armJoint=/^(?:[左右]?(?:肩[pc]?|腕|上腕|前腕|上臂|前臂|手臂|ひじ|ヒジ|肘|手首|手腕)|(?:left|right|[lr])?(?:clavicle|shoulder|upperarm|arm|forearm|lowerarm|elbow|wrist|hand)(?:left|right|[lr])?)$/i;
+const boneNames=bone=>[bone.userData.mmdBoneName,bone.userData.mmdEnglishBoneName,bone.name];
+const dynamic=body=>body.mode.startsWith('dynamic');
+const isSleeveLabel=name=>name&&sleeve.test(name.normalize('NFKC').replace(/([a-z0-9])([A-Z])/g,'$1 $2'));
+const isArmJoint=name=>name&&armJoint.test(name.normalize('NFKC').replace(/[\s_.-]+/g,''));
 const xyz=()=>new Vector3();
 // The loader passes these 16-bit inclusion masks straight to Bullet. An invalid
 // group must not alias a real one through JavaScript's modulo-32 shift.
 const contactPair=(a,b)=>a.group>=0&&a.group<16&&b.group>=0&&b.group<16&&
   (a.mask&(1<<b.group))!==0&&(b.mask&(1<<a.group))!==0;
+
+function sleeveBodies(bones,bodies){
+  const anchors=new Set(bones.filter(bone=>{
+    const names=boneNames(bone);
+    return isSleeveLabel(names[0]||bone.name)||names.some(isArmJoint);
+  }));
+  for(const body of bodies){
+    if(dynamic(body)&&bones[body.boneIndex]&&isSleeveLabel(body.name))anchors.add(bones[body.boneIndex]);
+  }
+  return bodies.map(body=>{
+    if(!dynamic(body))return false;
+    for(let bone=bones[body.boneIndex];bone?.isBone;bone=bone.parent){
+      if(anchors.has(bone))return true;
+    }
+    return false;
+  });
+}
 
 // One node per authored dynamic garment bone. Edges follow the actual PMX
 // joints and skeleton, never infer neighbours from material names or UV seams.
@@ -16,18 +39,27 @@ export function fitRig(mesh){
   if(!bodies?.length||!joints?.length)throw Error('这个模型没有可对照的刚体和关节');
   const bindPosition=i=>xyz().setFromMatrixPosition(boneInverses[i].clone().invert()).applyMatrix4(fromBind);
   const scale=.1, nodes=[],byBone=new Map(),byBody=new Map();
-  const namedSkirts=bodies.map(b=>b.mode.startsWith('dynamic')&&bones[b.boneIndex]&&skirt.test([b.name,b.englishName,bones[b.boneIndex].name].join(' ')));
-  const coats=namedSkirts.some(Boolean) ? undefined : fitCoatBodies(mesh,bodies,joints,bindPosition);
+  // Skirt aliases are often copied onto other cloth. The authored name and
+  // attachment chain take priority, even for unnamed descendants of a sleeve.
+  const sleeves=sleeveBodies(bones,bodies);
+  const namedSkirts=bodies.map((b,i)=>{
+    const bone=bones[b.boneIndex];
+    return dynamic(b)&&bone&&!sleeves[i]&&skirt.test([b.name,b.englishName,...boneNames(bone)].join(' '));
+  });
+  const coats=namedSkirts.some(Boolean) ? undefined : fitCoatBodies(mesh,bodies,joints,bindPosition,sleeves);
   bodies.forEach((b,i)=>{if(!namedSkirts[i]&&!coats?.has(i))return;if(byBone.has(b.boneIndex))throw Error('暂不支持同一裙骨绑定多个动态体');
     const index=nodes.length;byBone.set(b.boneIndex,index);byBody.set(i,index);
     nodes.push({bone:b.boneIndex,group:b.group,mask:b.mask,rest:bindPosition(b.boneIndex).multiplyScalar(scale),pin:false,adj:new Map()});});
   if(nodes.length<4||nodes.length>4096)throw Error('需要 4–4096 个可识别的动态裙骨');
   // A differently named dynamic body driving a fitted bone cannot remain in
   // Bullet alongside GPU displacement. Reject this rig instead of cutting it.
-  if(bodies.some((b,i)=>b.mode.startsWith('dynamic')&&byBone.has(b.boneIndex)&&!byBody.has(i)))throw Error('裙骨与其他动态刚体共用');
+  if(bodies.some((b,i)=>dynamic(b)&&byBone.has(b.boneIndex)&&!byBody.has(i)))throw Error('裙骨与其他动态刚体共用');
   function edge(a,b,k){if(a===b||nodes[a].rest.distanceToSquared(nodes[b].rest)<1e-10)return;for(const [u,v] of [[a,b],[b,a]])if(!nodes[u].adj.has(v))nodes[u].adj.set(v,k);}
-  for(const joint of joints){const a=byBody.get(joint.rigidBodyIndexA),b=byBody.get(joint.rigidBodyIndexB);
-    if(a!=null&&b!=null)edge(a,b,1);else if(a!=null||b!=null){const other=bodies[a!=null?joint.rigidBodyIndexB:joint.rigidBodyIndexA];if(other?.mode==='static')nodes[a??b].pin=true;}}
+  for(const {rigidBodyIndexA:indexA,rigidBodyIndexB:indexB} of joints){
+    const a=byBody.get(indexA),b=byBody.get(indexB);
+    // An authored dynamic joint cannot span the two solvers.
+    if((a!=null&&sleeves[indexB])||(b!=null&&sleeves[indexA]))throw Error('裙骨与袖链共用关节');
+    if(a!=null&&b!=null)edge(a,b,1);else if(a!=null||b!=null){const other=bodies[a!=null?indexB:indexA];if(other?.mode==='static')nodes[a??b].pin=true;}}
   for(const [i,n] of nodes.entries()){const p=byBone.get(bones.indexOf(bones[n.bone].parent));if(p==null)n.pin=true;else edge(i,p,1);}
   const first=nodes.map(n=>[...n.adj.keys()]);for(let i=0;i<nodes.length;i++)for(const j of first[i])for(const k of first[j])if(i!==k)edge(i,k,.22);
   if(!nodes.some(n=>!n.pin&&n.adj.size)||!nodes.some(n=>n.pin))throw Error('无法识别相连的腰口和活动裙摆');

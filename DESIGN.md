@@ -104,7 +104,7 @@ components:
 
 `src/mmdVrShowcase/pelvic/palette.ts` defines the inks, title stack and XR button-state pairs. The screen dialog and XR exit HUD receive its CSS properties at their roots; XR sheets and painted keys sample it directly. See the [surface contract](.impeccable/surfaces/vr-hud.md).
 
-The preparation page retains its **窗光工作室** palette: warm white `#faf9f5`, ink `#192f28` and a deep green launch control `#175948`. The panorama is a static render of the built-in classroom. Stage lighting, skies, scene signage and model materials are independent of HUD colors.
+The preparation page retains its **窗光工作室** palette: warm white `#faf9f5`, ink `#192f28` and a deep green launch control `#175948`. File import leads on narrow screens, with the scenery picker directly above the screen and VR entry buttons. Stage lighting, skies, scene signage and model materials are independent of HUD colors.
 
 ## Colors
 

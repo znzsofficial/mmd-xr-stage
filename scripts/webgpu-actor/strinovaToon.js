@@ -33,8 +33,11 @@ export function strinovaColor(mmd, material, role, mesh, strandMask) {
     let hair = paint.pow(.93).mul(mix(vec3(.66,.57,.65),vec3(1.15,1.09,1.06),lit));
     hair = mix(hair,mmd,.23);
     if (strandMask) {
-      const mark = texture(strandMask).sample(uv()).r; // trilinear mask, including subpixel streaks
-      const amount = mark.mul(lightSide.mul(.58).add(.32)).mul(key.band)
+      const mark = texture(strandMask).sample(uv()).r;
+      // Keep some linear coverage for minified edges, with a firmer core
+      // and less lift in the faint fringe between painted locks.
+      const coverage = mix(mark,smoothstep(.22,.76,mark),.50);
+      const amount = coverage.mul(lightSide.mul(.60).add(.35)).mul(key.band)
         .mul(material.userData.stageMaterial?.originalDiffuseWeight ?? 1);
       // Move partway towards the lighter *pigment* only within the UV mark;
       // white painted streaks have no remaining headroom. No view-facing stripe.

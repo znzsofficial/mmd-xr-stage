@@ -1,6 +1,5 @@
 import {DeviceSettings} from './DeviceSettings';
 import { PrepIcon } from "./PrepIcon";
-import classroomWindow from "./classroom-window.webp";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { useLanguageStore, type TranslationKey } from "../../languageStore";
 import { collectFilesFromDataTransfer, relativePath } from "../../mmdImport/folderFiles";
@@ -316,38 +315,13 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
 
       <main className="stage-main">
         <div className="stage-intro">
-          <div>
-            <h1 className="stage-intro-title">{t("mmdVrPrepTitle")}</h1>
-             <p className="stage-intro-lead">{t("mmdVrPrepLead")}</p>
-             {screenFailed&&errorMessage&&<p role="alert">{t('screenWebgl')} <small>{errorMessage}</small></p>}
-              {supportsWebgpuRoom(prefs.scenery)&&floor.failed&&<p role="alert">{t('floorWebglFallback')} <small>{floor.failed}</small></p>}
-          </div>
-          <div className="stage-launch-actions">
-            <div className="stage-launch-row">
-              <button type="button" className="stage-btn stage-btn-secondary stage-btn-lg" disabled={importing || checkingAssets || phase === 'entering' || phase === 'active'} onClick={enterScreen}>
-                <PrepIcon name="screen"/><span>{t('screenWatch')}</span>
-              </button>
-              {savedStage && <button type="button" className="stage-btn stage-btn-secondary stage-btn-lg" data-xr-backend={candidate(true)?'webgpu':'webgl'} disabled={entryDisabled||(candidate(true)&&floor.loading)} onClick={() => enterVr(true)}>
-                <PrepIcon name="play" /><span>{t("stageContinue")}</span>
-              </button>}
-              <button type="button" className="stage-btn stage-btn-primary stage-btn-lg" data-xr-backend={candidate()?'webgpu':'webgl'} disabled={entryDisabled||(candidate()&&floor.loading)} onClick={() => enterVr(false)}>
-                <PrepIcon name="headset" size={21} /><span>{phase === "entering" ? t("settingsMmdVrEntering") : t("stageRestart")}</span><PrepIcon name="arrow" size={17} />
-              </button>
-            </div>
-            {savedStage && <p className="stage-launch-note">{t("stageResumeHint")} ({Math.floor(savedStage.time / 60)}:{String(Math.floor(savedStage.time % 60)).padStart(2, "0")})</p>}
-          </div>
+          <h1 className="stage-intro-title">{t("mmdVrPrepTitle")}</h1>
+          <p className="stage-intro-lead">{t("mmdVrPrepLead")}</p>
+          {screenFailed&&errorMessage&&<p role="alert">{t('screenWebgl')} <small>{errorMessage}</small></p>}
+          {supportsWebgpuRoom(prefs.scenery)&&floor.failed&&<p role="alert">{t('floorWebglFallback')} <small>{floor.failed}</small></p>}
         </div>
 
-        <div className="stage-window">
-          <img src={classroomWindow} width="1080" height="720" alt={t("prepWindowAlt")} fetchPriority="high" />
-          <button type="button" className="stage-window-pick" aria-pressed={prefs.scenery === "classroom"} disabled={phase === "entering" || phase === "active"}
-            onClick={() => setPrefs({ scenery: "classroom" })}>
-            <PrepIcon name={prefs.scenery === "classroom" ? "check" : "window"} /><span>{t(prefs.scenery === "classroom" ? "prepWindowPicked" : "prepWindowPick")}</span>
-          </button>
-        </div>
-
-        <div className="stage-workspace"><div className="stage-library">
-
+        <div className="stage-setup">
           <section
             className={`stage-drop-zone ${dragging ? "is-dragging" : ""}`}
             onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
@@ -400,6 +374,29 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
             <input ref={fileInputRef} hidden type="file" multiple onChange={onFilesChange} />
           </section>
 
+          <div className="stage-launch-actions">
+            <label className="stage-field stage-first-room">
+              <span className="stage-field-label"><PrepIcon name="window" />{t("sceneryPicker")}</span>
+              <select className="stage-select" value={prefs.scenery} onChange={(event) => setPrefs({ scenery: resolveScenery(event.target.value) })}>
+                <SceneryOptions current={prefs.scenery}/>
+              </select>
+            </label>
+            <div className="stage-launch-row">
+              <button type="button" className="stage-btn stage-btn-secondary stage-btn-lg" disabled={importing || checkingAssets || phase === 'entering' || phase === 'active'} onClick={enterScreen}>
+                <PrepIcon name="screen"/><span>{t('screenWatch')}</span>
+              </button>
+              {savedStage && <button type="button" className="stage-btn stage-btn-secondary stage-btn-lg" data-xr-backend={candidate(true)?'webgpu':'webgl'} disabled={entryDisabled||(candidate(true)&&floor.loading)} onClick={() => enterVr(true)}>
+                <PrepIcon name="play" /><span>{t("stageContinue")}</span>
+              </button>}
+              <button type="button" className="stage-btn stage-btn-primary stage-btn-lg" data-xr-backend={candidate()?'webgpu':'webgl'} disabled={entryDisabled||(candidate()&&floor.loading)} onClick={() => enterVr(false)}>
+                <PrepIcon name="headset" size={21} /><span>{phase === "entering" ? t("settingsMmdVrEntering") : t("stageRestart")}</span><PrepIcon name="arrow" size={17} />
+              </button>
+            </div>
+            {savedStage && <p className="stage-launch-note">{t("stageResumeHint")} ({Math.floor(savedStage.time / 60)}:{String(Math.floor(savedStage.time % 60)).padStart(2, "0")})</p>}
+          </div>
+        </div>
+
+        <div className="stage-workspace"><div className="stage-library">
           {importing && (
             <div className="stage-alert stage-alert-info" role="status" aria-live="polite">
                <PrepIcon name="refresh" className="stage-spin" />
@@ -531,12 +528,6 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
           </section>
 
         </div><aside className="stage-settings" aria-label={t("mmdVrPrepRuntimeConfig")}>
-           <label className="stage-field stage-first-room">
-             <span className="stage-field-label"><PrepIcon name="window" />{t("sceneryPicker")}</span>
-             <select className="stage-select" value={prefs.scenery} onChange={(event) => setPrefs({ scenery: resolveScenery(event.target.value) })}>
-                  <SceneryOptions current={prefs.scenery}/>
-             </select>
-           </label>
             {loadFloorBackend && supportsWebgpuRoom(prefs.scenery) && <label className="stage-field">
               <span className="stage-field-label">{t('floorXrRenderer')}</span>
               <select className="stage-select" data-floor-renderer value={floor.failed?'webgl':floorRenderer} disabled={!!floor.failed||phase==='entering'||phase==='active'} onChange={e=>setFloorRenderer(e.target.value==='webgpu'?'webgpu':'webgl')}>

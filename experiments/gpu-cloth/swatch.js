@@ -30,8 +30,8 @@ export function encodeSwatch({bone,body,joint,vertices,groups},filename,colors=[
   const vec=(...x)=>x.forEach(f),str=s=>{const a=enc.encode(s);i(a.length);bytes.push(...a);};bytes.push(...enc.encode('PMX '));f(2);bytes.push(8,1,0,2,1,1,2,1,2);str('Fitting swatch');str('');str('');str('');
   i(vertices.length);for(const v of vertices){vec(...v.p,...v.normal,0,0);u(0);u16(v.b);f(1);}i(groups.reduce((s,g)=>s+g.length,0));for(const g of groups)g.forEach(u16);
   i(0);i(groups.length);for(const [k,color] of colors.entries()){str(['form','cloth','selvage'][k]);str('');vec(...color,1,0,0,0,1,.3,.3,.3);u(1);vec(0,0,0,1,0);bytes.push(255,255,0,1,0);str('');i(groups[k].length);}
-  i(bone.length);for(const b of bone){str(b.name);str('');vec(...b.p);u16(b.parent);i(0);u16(0x1e);vec(0,-.4,0);}
-  i(0);i(0);i(body.length);for(const b of body){str(b.name);str('');u16(b.b);u(b.group??(b.dyn?6:0));u16(b.mask??(b.dyn?1<<6:0));u(b.h?2:0);vec(b.r,b.h,0,...b.p,0,0,0,b.dyn?.38:0,.8,.8,0,.4);u(b.dyn?1:0);}
+  i(bone.length);for(const b of bone){str(b.name);str(b.englishName??'');vec(...b.p);u16(b.parent);i(0);u16(0x1e);vec(0,-.4,0);}
+  i(0);i(0);i(body.length);for(const b of body){str(b.name);str(b.englishName??'');u16(b.b);u(b.group??(b.dyn?6:0));u16(b.mask??(b.dyn?1<<6:0));u(b.h?2:0);vec(b.r,b.h,0,...b.p,0,0,0,b.dyn?.38:0,.8,.8,0,.4);u(b.dyn?1:0);}
   i(joint.length);for(const [a,b,p] of joint){str('seam');str('');u(0);u16(a);u16(b);vec(...p,0,0,0,0,0,0,0,0,0,-.45,-.3,-.45,.45,.3,.45,0,0,0,1,1,1);}
   return new File([new Uint8Array(bytes)],filename);
 }

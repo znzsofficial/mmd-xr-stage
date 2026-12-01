@@ -1,9 +1,10 @@
-import { float, mix, normalView, objectPosition, objectWorldMatrix, positionViewDirection,
+import { float, mix, normalView, objectPosition, objectWorldMatrix,
   positionWorld, smoothstep, vec3, vec4 } from 'three/tsl';
 import { actorKeyLight } from './hybridToon.js';
 import { mmdStylePigment } from './mmdStylePigment.js';
 import { endfieldGarment } from './endfieldCloth.js';
 import { mappedFace } from './endfieldFace.js';
+import { endfieldHairColor } from './endfieldHair.js';
 import { skinBandDelta, surfaceRadii } from './skinDiffusion.js';
 import { skinTransmission } from './skinTransmission.js';
 import { toonBand } from './toonBand.js';
@@ -60,12 +61,7 @@ export function endfieldColor(base, mmd, material, role, mesh, maps, index) {
     return resolve(maps?.thinSkin ? pigment.add(skinTransmission(paint,L,light)).clamp() : pigment,mmd);
   }
   if (role === 'hair') {
-    const form = smoothstep(-.34,.53,nl).mul(key);
-    const half = L.add(positionViewDirection), nh = normalView.dot(half.div(half.length().max(.0001)));
-    const strand = smoothstep(.10,.43,paint.dot(vec3(.28,.58,.14)));
-    const glint = toonBand(.69,.95,nh).mul(strand).mul(form);
-    const body = paint.pow(.83).mul(mix(vec3(.64,.53,.58), vec3(1.42,1.31,1.16), form));
-    return resolve(mix(body,base,.12).add(paint.mul(vec3(.42,.36,.26)).mul(glint)).clamp(),mmd);
+    return resolve(endfieldHairColor(paint,base,material,mesh,incident),mmd);
   }
   const dataMap = role === 'cloth' && maps?.cloth?.get(index);
   const garment = endfieldGarment(paint, base, role, incident, dataMap);

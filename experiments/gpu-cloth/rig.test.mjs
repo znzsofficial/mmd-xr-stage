@@ -38,6 +38,47 @@ test('the 62-body budget applies to the eligible union, never silently drops an 
   bodies.push({...b});assert.throws(()=>fitRig(mesh),/身体碰撞体超出/);
 });
 
+test('skirt aliases do not transfer arm branches or authored sleeve strands', async t => {
+  const bone = [{name:'waist',p:[0,9,0],parent:-1}, {name:'左ひじ',englishName:'joint',p:[4,12,0],parent:0}];
+  const body = bone.map(({name,p}, b) => ({name,b,p,r:.1,h:0,dyn:false}));
+  const joint = [], vertices = [], groups = [[], [], []];
+  for (const [anchor, name, length, slot, x] of [[0,'panel',4,1,0], [1,'fringe',2,2,4], [0,'Sleeve cuff',2,2,-4]]) {
+    let parent = anchor;
+    for (let row = 0; row < length; row++) {
+      const i = bone.length, p = [x,bone[anchor].p[1]-row-1,-1], englishName = `Skirt ${i}`;
+      bone.push({name:row ? `strand ${row}` : name,englishName,p,parent});
+      body.push({name:`body ${i}`,englishName,b:i,p,r:.1,h:0,dyn:true});
+      joint.push([i,parent,p]);
+      parent = i;
+    }
+    for (const [dx,dy] of [[-.25,0],[.25,0],[0,.5]]) {
+      groups[slot].push(vertices.length);
+      vertices.push({p:[x+dx,bone[parent].p[1]+dy,-1],normal:[0,0,1],b:parent});
+    }
+  }
+  const model = await new ThreeMmdLoader({core:new FallbackCore()}).loadModel(
+    encodeSwatch({bone,body,joint,vertices,groups}, 'sleeved-panel.pmx'), {morphSplit:false,outline:false});
+  t.after(() => disposeMmdModel(model));
+  const {mesh} = model, {bones} = mesh.skeleton;
+  assert.deepEqual([bones[1].name,bones[8].name], ['joint','Skirt 8']);
+  const rig = fitRig(mesh);
+  assert.deepEqual(rig.nodes.map(n => n.bone), [2,3,4,5]);
+  assert.equal(rig.nodes[rig.hem].bone, 5);
+  assert.equal(rig.anchor, bones[0]);
+  const {faces} = makeHandSamples(mesh,rig,{linearOnly:true});
+  assert.ok(faces.length > 0 && faces.every(({ids}) => ids.every(i => groups[1].includes(i))));
+
+  const {rigidBodies:authored,joints} = mesh.userData.mmdPhysics;
+  const rigidBodies = authored.map((b,index) => ({boneIndex:b.boneIndex,motionType:b.mode,index}));
+  const selected = skirtPhysicsFilter(rig)({rigidBodies,joints});
+  assert.deepEqual(selected.rigidBodies.map(b => b.boneIndex), [0,1,6,7,8,9]);
+  assert.deepEqual(selected.joints.map(j => [j.rigidBodyIndexA,j.rigidBodyIndexB]), [[2,1],[3,2],[4,0],[5,4]]);
+
+  // Keep the whole rig native if a retained sleeve requires a transferred body.
+  joints.push({...joints[0],rigidBodyIndexA:6,rigidBodyIndexB:5});
+  assert.throws(() => fitRig(mesh), /袖链共用关节/);
+});
+
 async function coatFixture(t) {
   const bone = [{name:'hips', p:[0,9,0], parent:-1}, {name:'spine', p:[0,11,0], parent:0}, {name:'head', p:[0,15,0], parent:1}];
   const body = [{name:'Torso', b:1, p:bone[1].p, r:1.3, h:0, dyn:false}];
@@ -66,12 +107,15 @@ async function coatFixture(t) {
   return model.mesh;
 }
 
-test('fits joint-linked garment strands and preserves every body and joint of the unrelated chain', async t => {
-  const mesh = await coatFixture(t), rig = fitRig(mesh);
+test('fits a coat even when the unrelated sleeve chain is aliased skirt, and keeps that chain in Bullet', async t => {
+  const mesh = await coatFixture(t);
+  const {rigidBodies: authored, joints} = mesh.userData.mmdPhysics;
+  authored[4].name = '袖';
+  authored[5].englishName = 'Skirt fringe';
+  const rig = fitRig(mesh);
   assert.deepEqual(rig.nodes.map(n => [n.bone, n.pin]), [[3,true], [4,false], [5,false], [9,true], [10,false], [11,false]]);
   assert.ok(makeHandSamples(mesh, rig).faces.length > 0);
 
-  const {rigidBodies: authored, joints} = mesh.userData.mmdPhysics;
   const rigidBodies = authored.map((b, index) => ({boneIndex:b.boneIndex, motionType:b.mode, index}));
   const impulses = [3, 6].map(rigidBodyIndex => ({rigidBodyIndex}));
   const filter = skirtPhysicsFilter(rig);

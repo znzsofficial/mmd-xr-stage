@@ -1,0 +1,18 @@
+{
+  "revision": "9bd713bc1b9dceec922f0109989955006b19572a",
+  "dist": {
+    "files": 599,
+    "sha256": "a35abd09e9ad5c28715dd6427063a7a4ce4fd309c027d2535d4c5d8d3fb53c5d"
+  },
+  "assets": {
+    "assets/PlanetPhysics-C1k3yb0j.js": "5c5fa9190ad1d1bd9bf45237c9950e4f7b97ae5da158a772b124e5f567b60004",
+    "assets/actorStyleMaps-B0yWe798.js": "eacfec41b23d100fcf495b004bde77ca310c132e9bc8579b1378cefeb6e288c2",
+    "assets/actorStyleMaps.worker-ClpJ6SOV.js": "53936986f28131d248fccf89b689871044afaf8ae040ed965b55fa4486de674e",
+    "assets/emulate-DDG7u71z.js": "6d9c2d5419e6c16afc0e134ede790456a7e569074f9394ea5f895e1f20cc0c52",
+    "assets/endfieldClothMaps-BSqR1S0b.js": "40f32ecf7960fece369887d18605b704960722b4f11eae0553126cc5180dde11",
+    "assets/index-C0MAaini.css": "52dc8f72a4e38cd06751ea1b4c5fc052d01ea7d098f77ae78cf6226c5816311b",
+    "assets/index-DhynVSNb.js": "6bb931f80c6e2003d66f5a5788aea2c4230ca8cd15367031fd74a5cce6a0deb3",
+    "assets/rapier-CuGyBoow.js": "dbca53aa96aaecafcaa8846252c7b5eea24f6486fa608df7096c1267d52ac40d",
+    "assets/stage-host-BMyO-vN9.js": "bdc5ccd1bae7b0eface7b6f10b04bcd2cbf5acb53366aafc3edb75016d081791"
+  }
+}

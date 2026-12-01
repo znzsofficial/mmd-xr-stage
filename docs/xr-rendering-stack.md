@@ -72,7 +72,7 @@
 | 顺序 | 项目 | 改动与验收 |
 |---|---|---|
 | 后续试样 | [仿蓝原衣料](./scenery/azur-promilia-render-study.md) | 脸影、眼线及发束见日光半身对照。另按同光转头和浅布褶皱重看布料法线与 `_ilm_` 通道。 |
-| 第二轮 | [仿卡拉彼丘](./scenery/strinova-render-study.md) | 先用一名演员、两三束有可信遮罩的头发，做遇发缝断开的短亮片。正常半身能看出分组，转头亮片不串发束或发饰；眼线、遮挡和衣物哑光保留。缺图沿用原发纹。 |
-| 第二轮 | [仿终末地](./scenery/character-toon-references.md#终末地参照同一束光照到白球和角色) | 先收洛茜侧发偏碎的金色亮面，侧光下相邻发片能读成一束，透明发梢保持。披肩内衬和金属饰件另做[转灯反光对照](./scenery/endfield-material-study.md#最小实绘与停线标准待做)：布褶留宽亮面，金属亮点随灯移动。 |
+| 已精修发束 | [仿卡拉彼丘](./scenery/strinova-render-study.md) | 有可信遮罩时，短亮片留在作者标出的发束里。桌面双眼以三片错高的刘海做转灯和转头对照；缺图仍沿用原有发纹。 |
+| 已精修侧发 | [仿终末地](./scenery/character-toon-references.md#终末地参照同一束光照到白球和角色) | 洛茜受光侧的金色亮面加宽，背光褶面和半透明发梢保留原响应。披肩内衬和金属饰件仍可另做[转灯反光对照](./scenery/endfield-material-study.md#最小实绘与停线标准待做)。 |
 
 默认观看使用 [WebGL 材质](../src/mmdVrShowcase/mmdRuntime/webGlActorStyle.ts)、[屏幕演员工具](../src/mmdVrShowcase/screen/ScreenLibrary.tsx)和 [XR 演员工具](../src/mmdVrShowcase/backpack/BackpackWorldTools.tsx)。两端共用[蓝原选槽](../src/mmdVrShowcase/mmdRuntime/azurPromiliaSlots.js)、骨架基准与贴图解码；WebGPU 节点仍随该后端加载。实模对照、原始报告和本机参考图留 `local-review/`。仿卡拉彼丘、仿终末地的 WebGL 移植仍未排期。
