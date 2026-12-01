@@ -1,14 +1,14 @@
 # 会话交接｜2026-12-01
 
-**现在可以直接玩。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 摄影地台](https://mmd-xr-stage.pages.dev/?set=floor&xrBackend=webgpu) · [`9bd713b` 固定部署](https://31ebfaba.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md#发布记录)。
+**现在可以直接玩。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 摄影地台](https://mmd-xr-stage.pages.dev/?set=floor&xrBackend=webgpu) · [`30799e2` 固定部署](https://255721f2.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md#发布记录)。
 
-**屏幕和默认 WebGL VR 都能切[仿蓝原](./scenery/azur-promilia-render-study.md)：**选中演员 → 画风 → 仿蓝原。WebGPU 同步精修了下颌阴影；两端定格、续播、切回原 MMD 都有实绘验证，WebGL 选档没有增加绘制次数。Quest 实戴和稳态帧时另测。
+**准备页首屏直接导入、选布景和进入。** 屏幕和默认 WebGL VR 仍能切[仿蓝原](./scenery/azur-promilia-render-study.md)；WebGPU 的仿卡拉彼丘短亮片、仿终末地侧发已精修。挂臂袖链留回 Bullet，腰裙继续由 GPU 求解。Quest 实戴待测。
 
 ## 下次从哪里接
 
-**画风下一轮：**仿卡拉彼丘先看发缝间断开的短亮片，仿终末地先看侧发能否读成一束。分别从正常半身与转头实绘验收。[画风排期](./xr-rendering-stack.md#下一轮画风计划)
+**剩余衣片问题：**[长袖分流](./performance/gpu-cloth-lab.md#袖链留在-bullet)已通过实绘；同一原衣的贴身上衣在某些抬臂动作仍穿过袖面。若继续修，按实际显示的衣面作局部修正，保住外袖和里衬层距及原手臂轨迹。另两档[画风](./xr-rendering-stack.md#下一轮画风计划)的附图和独立衣料反光另验。
 
-**海站 WebGPU 稳态：**空场、单人关物理与同段开物理的工作量基线已配平；开物理时 WebGPU 将 168 个下摆刚体转交 GPU。确认实际电源档后再量回调、角色 CPU 与双眼绘制，证实主耗时才改；冷首绘与 Quest 周边细节另计。[稳态对照](./performance/README.md#下一轮海站稳态对照)
+**海站 WebGPU 稳态：**桌面同档 ABBA 的 9,861 个回调未见持续慢帧，暂不改画质或求解精度。WebGL 仿蓝原定格切档帧时未见重复退化。若需确认玩家看到的后端差距，优先 Quest 的同机位、原 MMD、实际 72 Hz 短配对；首绘与周边细节另计。[稳态对照](./performance/README.md#下一轮海站稳态对照)
 
 - **下一项玩法仍待选：**底层按可复现问题维护；[主动表情、长椅落座](./gameplay/next-actor-tools.md#候选主动表情)均未开工。
 - **兼容随正常更新复验：**同一角色、同一段能复现突转的动作，开、关物理各播一遍，两边关节都平顺才通过。原生修复已在本机验证，正式站仍用 0.9.1 随包 WASM。非零帧切换到解析轨道造成的跳位已有独立复现。[版本与候选](./three-mmd-loader-maintenance.md#仓库与依赖) · [切轨对照](./performance/model-feature-coverage.md#pmx-赋予pmd-顶点禁边和贴图路径)。
