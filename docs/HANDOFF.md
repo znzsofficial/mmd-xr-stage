@@ -1,12 +1,12 @@
-# 会话交接｜2026-11-30
+# 会话交接｜2026-12-01
 
-**现在可以直接玩。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [`8ed94b0` 固定部署](https://3e4e250e.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md#发布记录)。
+**现在可以直接玩。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 摄影地台](https://mmd-xr-stage.pages.dev/?set=floor&xrBackend=webgpu) · [`4538713` 固定部署](https://d5d4883b.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md#发布记录)。
 
-本版将 WebGPU 的静态 PNG 透明度取样移到 Worker，最后一张贴图上传与角色挂接分帧处理。[海站配对](./performance/README.md#海站首次放角色)最长停顿减约 **46–47%**，首次双眼提交提前 **85–96 ms**；已验原衣材质和双眼，Quest 实戴待测。
+WebGPU 角色工具新增[仿蓝原](./scenery/azur-promilia-render-study.md)：支持匹配脸影图和无图脸颊渐变，保留作者发亮层；两份原衣模拟双眼、切回原色和续播通过。Quest 实戴待测。
 
 ## 下次从哪里接
 
-**海站冷首放本轮收口。** 同档两组配对确认后台取样消除了主线程的整图读回；新版最大间隔出现在首次绘制，提交后的 GPU 队列等待仍在。若回访，先量首绘与队列，沿用同机位和原衣对照。[配对数据和验收口径](./performance/README.md#海站首次放角色)
+**性能按需回访。** 海站的一次首绘分段里，Three 节点准备占绘制 CPU 约 47–48 ms；GPU 队列等待另计。若继续优化，先核对同变体重复的节点构建，再验证预热或复用是否改变确认到双眼提交和队列完成。[配对与分账](./performance/README.md#海站首次放角色)
 
 - **下一项玩法仍待选：**底层按可复现问题维护；[主动表情、长椅落座](./gameplay/next-actor-tools.md#候选主动表情)均未开工。
 - **兼容随正常更新复验：**同一角色、同一段能复现突转的动作，开、关物理各播一遍，两边关节都平顺才通过。原生修复已在本机验证，正式站仍用 0.9.1 随包 WASM。非零帧切换到解析轨道造成的跳位已有独立复现。[版本与候选](./three-mmd-loader-maintenance.md#仓库与依赖) · [切轨对照](./performance/model-feature-coverage.md#pmx-赋予pmd-顶点禁边和贴图路径)。
@@ -16,7 +16,7 @@
 
 - **放人看舞：**屏幕和默认 VR 用 WebGL；可选 WebGPU XR。同一标签页可续接 3 名演员和 3 件物件，保留摆位和舞段。[导入与背包](./gameplay/asset-workflow.md) · [画质与 VR 操作](./gameplay/vr-controls.md)。
 - **逛场景、拿道具：**16 个布景、13 件道具。海站公园通四馆，纸鸢可在各景放飞或交给角色，海站长椅可空场放飞。[地图与路线](./scenery/harbour-city.md) · [道具玩法](./gameplay/README.md)。
-- **在场内改角色：**[衣柜和四款可撕丝袜](./gameplay/actor-tools.md)、[16 种快速体位](./gameplay/pose-and-body-states.md#快速体位)、[搭档与互动](./gameplay/pelvic-attachment.md)。WebGPU XR 可选原 MMD、仿终末地和[仿卡拉彼丘](./scenery/strinova-render-study.md#在舞台上切换)。
+- **在场内改角色：**[衣柜和四款可撕丝袜](./gameplay/actor-tools.md)、[16 种快速体位](./gameplay/pose-and-body-states.md#快速体位)、[搭档与互动](./gameplay/pelvic-attachment.md)。WebGPU XR 可选原 MMD、仿终末地、[仿卡拉彼丘](./scenery/strinova-render-study.md#在舞台上切换)和[仿蓝原](./scenery/azur-promilia-render-study.md)。
 
 ## Loader 和上游 PR
 

@@ -4,7 +4,7 @@
 
 ## 当前版本与回访条件
 
-正式版 [`8ed94b0`](https://3e4e250e.mmd-xr-stage.pages.dev) 改善 WebGPU 冷首放。此前 `21fb927` 已上线[共享静态 PMX 底图](./model-memory.md#同房间共享静态-pmx-底图)、[简易地台定格阴影复用](../xr-rendering-stack.md#简易地台的实时阴影复用)和[仿终末地布料高光过滤](../xr-rendering-stack.md#webgpu-xr-材质抗锯齿)。对应的桌面对照分别确认：同图双人 GPU 分配和上传 **2→1**、定格 12 帧无阴影重画、生成布料远景高光跳变约降 **6%**。持续帧时和 Quest 实戴收益尚未确认。旧版速度对照按[各自的固定版本](../release-history.md#发布记录)理解。
+现行 WebGPU 冷首放沿用 [`8ed94b0`](https://3e4e250e.mmd-xr-stage.pages.dev) 发布的优化。此前 `21fb927` 已上线[共享静态 PMX 底图](./model-memory.md#同房间共享静态-pmx-底图)、[简易地台定格阴影复用](../xr-rendering-stack.md#简易地台的实时阴影复用)和[仿终末地布料高光过滤](../xr-rendering-stack.md#webgpu-xr-材质抗锯齿)。对应的桌面对照分别确认：同图双人 GPU 分配和上传 **2→1**、定格 12 帧无阴影重画、生成布料远景高光跳变约降 **6%**。持续帧时和 Quest 实戴收益尚未确认。旧版速度对照按[各自的固定版本](../release-history.md#发布记录)理解。
 
 **后台求值已按序，舞台交互仍同步。** loader 的待处理纯预览可合并，精确帧和有状态的物理更新按序，取消或超时后的姿势不会覆盖当前帧。[Worker 回放与接入条件](./bullet-step-profile.md#bullet-worker-与舞台交互)。
 

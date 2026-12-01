@@ -12,6 +12,7 @@
 
 | 功能提交 | 已发布内容与验证范围 |
 |---|---|
+| `4538713` | [固定部署](https://d5d4883b.mmd-xr-stage.pages.dev)。[仿蓝原](./scenery/azur-promilia-render-study.md)加入 WebGPU 角色画风；两份原衣分别核对匹配脸影图和无图路径、两侧主光、固定灯转头、复切、双人隔离和续播。快速发布档共 28 项聚焦测试、531 个旧 URL；封存构建从背包放下原衣、点击画风并实绘左右眼，主域核对 5 项入口资源，另比对 WebGPU 宿主和画风 Worker 字节。未测 Quest 实戴。 |
 | `8ed94b0` | [固定部署](https://3e4e250e.mmd-xr-stage.pages.dev)。[WebGPU 海站冷首放](./performance/README.md#海站首次放角色)用 Worker 取静态 PNG 的透明度，末张上传与挂接分帧；成品两组最长停顿 **378→200、369→201 ms**，15 个材质槽和双眼通过。1,218 项舞台测试、59 项工具测试、524 个旧 URL、旧页放人及星球走动通过；主域核验 44 项资源，另验 PNG Worker 字节一致。[loader Node 22／24 CI](https://github.com/znzsofficial/three-mmd-loader/actions/runs/46434194010)通过。未测 Quest 实戴。 |
 | `21fb927` | [固定部署](https://c5bd33e6.mmd-xr-stage.pages.dev)。[共享 PMX 底图](./performance/model-memory.md#同房间共享静态-pmx-底图)在双角色夹具将 GPU 分配和上传 **2→1**；[地台定格阴影](./xr-rendering-stack.md#简易地台的实时阴影复用)在 12 个连续帧没有重复绘制；仿终末地布料近景逐像素一致、合成远景高光跳变约降 **6%**，带图实模换风格与续播通过。成品屏幕和模拟 4× MSAA 双眼通过；1,215 项舞台、59 项工具测试、518 个旧 URL 及主域 43 项资源通过。未测 Quest 实戴或帧时。 |
 | `c511901` | [固定部署](https://54ac68e5.mmd-xr-stage.pages.dev)。[WebGPU 材质抗锯齿](./xr-rendering-stack.md#webgpu-xr-材质抗锯齿)减少镂空边闪动，保留半透明混合和几何线条；[外置附件](./performance/actor-tools-regression.md#外置附件的皮面贴合)跟随皮面并局部遮挡。屏幕斜视、实模支架、成品 4× MSAA 双眼均通过。1,211 项舞台测试、57 项工具测试、512 个旧 URL、主域 43 项资源一致。未测 Quest 实戴。 |
