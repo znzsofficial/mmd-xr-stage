@@ -6,8 +6,11 @@ import { actorStyleMode } from './actorStyleSlots.js';
 export function createActorStyle(model, source, plan, adapter, notify, load = loadActorStyleMaps, firstUse) {
   const abort = new AbortController();
   const slots = Object.fromEntries(Object.entries(plan.hybridSlots).map(([k,v])=>[k,v.length]));
-  let state = { phase:plan.hasBase ? 'available' : 'unavailable', requested:'mmd', mode:'mmd',
-    slots, clothMaps:0, faceMaps:0, hairMasks:0, failedModes:[] };
+  const availableModes = ['mmd'];
+  if (plan.hasBase) availableModes.push('endfield','strinova');
+  if (plan.azur?.slots.size) availableModes.push('azurPromilia');
+  let state = { phase:availableModes.length>1 ? 'available' : 'unavailable', requested:'mmd', mode:'mmd',
+    availableModes, slots, clothMaps:0, faceMaps:0, azurFaceMaps:0, hairMasks:0, failedModes:[] };
   const choices = new Map();
   let timing;
   function publish(patch) { state = {...state,...patch}; notify(); }
@@ -42,16 +45,16 @@ export function createActorStyle(model, source, plan, adapter, notify, load = lo
     }
     if (loadTiming) loadTiming.report.mapLoadWallMs = performance.now()-at;
     choice.readingMaps = false;
-    const counts = mode === 'strinova' ? {hairMasks:choice.maps?.hair?.size ?? 0} :
-      {clothMaps:choice.maps?.cloth?.size ?? 0,faceMaps:choice.maps?.face?.size ?? 0};
+    const maps = choice.maps;
+    const counts = mode === 'strinova' ? {hairMasks:maps?.hair?.size ?? 0} : mode === 'azurPromilia' ?
+      {azurFaceMaps:maps?.face?.size ?? 0} : {clothMaps:maps?.cloth?.size ?? 0,faceMaps:maps?.face?.size ?? 0};
     publish(state.requested === mode ? {...counts,phase:phase(choice)} : counts);
   }
   return {
     get snapshot() { return state; },
     choose(value) {
       const requested = actorStyleMode(value);
-      if (abort.signal.aborted || !plan.hasBase || requested === state.requested || state.failedModes.includes(requested)) return;
-      if (requested !== 'mmd' && requested !== 'endfield' && requested !== 'strinova') return;
+      if (abort.signal.aborted || !availableModes.includes(requested) || requested === state.requested || state.failedModes.includes(requested)) return;
       timing?.cancel();
       timing = requested !== state.mode ? firstUse?.style(requested) : undefined;
       if (requested === 'mmd') { publish({requested,phase:'ready'}); return; }
@@ -61,9 +64,9 @@ export function createActorStyle(model, source, plan, adapter, notify, load = lo
         if(requested==='endfield')startGeometry(cached);
         publish({requested,phase:phase(cached)}); return;
       }
-      const inputs = requested === 'endfield' ? plan.inputs : plan.hairInputs ?? [];
+      const inputs = requested === 'endfield' ? plan.inputs : requested === 'azurPromilia' ? plan.azur.faceInputs : plan.hairInputs ?? [];
       // The basic Strinova graph never needs the Endfield decoder's face or cloth maps.
-      const needsMaps = source && inputs.length && (requested === 'endfield' || source.companionFiles?.some(f=>/\.strand-mask\.png$/i.test(f.name)));
+      const needsMaps = source && inputs.length && (requested !== 'strinova' || source.companionFiles?.some(f=>/\.strand-mask\.png$/i.test(f.name)));
       const choice = {readingMaps:!!needsMaps,readingGeometry:false};
       if (timing) timing.report.maps = needsMaps ? 'load' : 'skipped';
       const loadTiming = timing;

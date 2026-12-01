@@ -16,7 +16,7 @@
 |---|---|---|
 | 渲染器与帧循环 | [R3F Canvas](../src/mmdVrShowcase/xr/MmdVrScene.tsx) 创建 `WebGLRenderer`；Three 的 WebXRManager 绑定会话，R3F 驱动房间。 | [准备页入口](../src/main.tsx)按需加载[正式宿主 `startGameFloor`](../scripts/webgpu-actor/stage-host.jsx)。先启用 XR 再初始化原生 `WebGPURenderer`；Three 的 XRManager 持有唯一 XR 帧循环，只在有效跟踪帧用秒数推进本场 Fiber 根。首帧先画环境，不等演员。 |
 | 布景与物件 | 标准材质、实例化批次、烘焙贴图；[自定义布景](../src/mmdVrShowcase/scenery/daylightMaterials.tsx)用 GLSL `ShaderMaterial` 或 `onBeforeCompile`。 | 同几何、贴图和[实例批次](../src/mmdVrShowcase/scenery/SceneryBatch.tsx)。教室日光等用[手写节点材质](../scripts/webgpu-actor/classroomMaterials.jsx)；水面、星空等已登记的 GLSL 程序[离线生成 TSL](../scripts/build-room-nodes.mjs)，运行时编译为 WGSL。普通材质的 WebGL 私有修饰不会自动移植。 |
-| 演员表面与画风 | 原 MMD toon、球面贴图、作者描边；[材质增强](../src/mmdVrShowcase/mmdRuntime/mmdRuntimeMaterials.ts)处理亮部、AO、遮罩与发光等。 | 同一 loader 的 [`createMmdTslPipeline`](../scripts/webgpu-actor/materialAdapter.js) 替换表面并为启用的描边追加绘制组。支持衣柜显隐、换底图、透明度、发光和平衡／明亮色；可按演员切换原 MMD、仿终末地或[仿卡拉彼丘](./scenery/strinova-render-study.md#在舞台上切换)。不能将 WebGL 的全部高级材质参数视为已移植。 |
+| 演员表面与画风 | 原 MMD toon、球面贴图、作者描边；[材质增强](../src/mmdVrShowcase/mmdRuntime/mmdRuntimeMaterials.ts)处理亮部、AO、遮罩与发光等。 | 同一 loader 的 [`createMmdTslPipeline`](../scripts/webgpu-actor/materialAdapter.js) 替换表面并为启用的描边追加绘制组。支持衣柜显隐、换底图、透明度、发光和平衡／明亮色；可按演员选择原 MMD、仿终末地、[仿卡拉彼丘](./scenery/strinova-render-study.md#在舞台上切换)或[仿蓝原](./scenery/azur-promilia-render-study.md)。不能将 WebGL 的全部高级材质参数视为已移植。 |
 | 蒙皮与形态存储 | 骨矩阵用骨骼纹理，顶点形态用 Three 数组纹理；材质／描边代理[共享几何](./performance/model-memory.md)，避免按代理重复分配。SDEF/QDEF 在[骨架空间](../src/mmdVrShowcase/stage/loading/rigSpaceSkinning.ts)处理摆放缩放。 | 同一网格的表面与描边在各自渲染上下文[共享骨缓冲](./performance/quest-harbour-2026-11-28.md#表面与描边共享骨矩阵缓冲)。超出设备上限时仍用 Three r187 [骨骼纹理](./performance/model-feature-coverage.md#webgpu-xr-大骨架纹理)，保留原骨编号。表面、轮廓与阴影共用[骨架空间 SDEF](./performance/model-feature-coverage.md#webgpu-xr-的-sdef)；QDEF 仍走线性路径。位置和 UV 形态可由 compute 写回；房间[每个跟踪帧最多准备一次所有演员](../scripts/webgpu-actor/stageActorBackend.js)，供双眼复用。 |
 | 裙摆与接触 | 作者裙刚体、关节、身体和手部／道具代理走 Bullet，固定步长 1/60 秒。手动摆姿另有[裙片显示修正](../src/mmdVrShowcase/mmdRuntime/poseSkirtClearance.ts)。 | 物理开启且该演员的[裙摆驱动就绪](../scripts/webgpu-actor/roomCloth.js)后，只从 Bullet 滤出匹配的作者裙链，再追加手柄、手追和道具槽；其余身体仍走 Bullet。未匹配或初始化失败保留完整作者物理。[WGSL 求解](../experiments/gpu-cloth/clothKernel.js)按 1/72 秒预测、五轮距离约束，并用身体碰撞许可与掌面采样处理接触。手动摆姿的[顶点修正](../scripts/webgpu-actor/poseSkirtDisplay.js)是另一路。 |
 | 裙摆怎样显示 | Bullet 的骨变换进入角色蒙皮，继续绘制原衣和描边。没有 WebGPU compute 或 storage buffer。 | [驱动](../scripts/webgpu-actor/clothDriver.js)上传目标、碰撞体及手部采样所用骨矩阵；借用 [Three 分配的两份 `vec4` 缓冲](../scripts/webgpu-actor/clothSurface.js)传递节点位置与目标。原衣和对应描边按原权重读位移，两眼不重算，显示路径无逐帧 GPU→CPU 回读。原生句柄访问依赖 r187 的内部后端，升级时需复查。 |
@@ -35,7 +35,7 @@
 
 ### WebGPU XR 材质抗锯齿
 
-在准备页 **观看画质 → 画质细调 → 抗锯齿 → 开**，再进 VR。流畅与平衡的自动档不开 MSAA。实得多重采样时，[角色材质](../scripts/webgpu-actor/materialAdapter.js)只为原贴图的镂空绘制使用 Alpha-to-Coverage；淡出、半透明、SubTexture 及更换底图走各自原有路径。两种仿画风的[明暗交界](../scripts/webgpu-actor/toonBand.js)在不足一像素时按实际像素宽度展开，保留较宽的原过渡。没有新全屏后处理。
+在准备页 **观看画质 → 画质细调 → 抗锯齿 → 开**，再进 VR。流畅与平衡的自动档不开 MSAA。实得多重采样时，[角色材质](../scripts/webgpu-actor/materialAdapter.js)只为原贴图的镂空绘制使用 Alpha-to-Coverage；淡出、半透明、SubTexture 及更换底图走各自原有路径。仿画风的[明暗交界](../scripts/webgpu-actor/toonBand.js)在不足一像素时按实际像素宽度展开，保留较宽的原过渡。没有新全屏后处理。
 
 桌面硬件 WebGPU、实得 4×、每眼投影纹理 480×480。保持同姿、同灯光与眼图尺寸，缓慢转动七个角度，读最终双眼像素。生成夹具的镂空区逐像素帧间亮暗跳变指标下降 **17%／18%**，半透明和不透明几何对照的定帧像素一致。原衣实模两种画风均完成双眼绘制；该实模的贴图槽是实色或透明混合，变化集中在少量着色边缘。未测 Quest 帧时及实戴观感。原图：`local-review/screenshots/material-aa/`。
 

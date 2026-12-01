@@ -8,6 +8,7 @@ vi.mock('../../../scripts/webgpu-actor/endfieldOutline.js',()=>({prepareOutline:
 vi.mock('../../../scripts/webgpu-actor/faceKeyShadow.js',()=>({createFaceKeyShadow:()=>({setEnabled:f.enable,prepare:f.draw,dispose:f.dispose,visibility:1})}));
 vi.mock('../../../scripts/webgpu-actor/endfieldToon.js',()=>({endfieldColor:()=>({name:'styled'})}));
 vi.mock('../../../scripts/webgpu-actor/strinovaToon.js',()=>({strinovaColor:()=>({name:'painted'})}));
+vi.mock('../../../scripts/webgpu-actor/azurPromiliaToon.js',()=>({azurPromiliaColor:()=>({name:'azur'})}));
 // Isolate optional-caster lifetime from shader graph construction. The real
 // pigment graphs are exercised on WebGPU in stylePigment.proof.js.
 vi.mock('../../../scripts/webgpu-actor/mmdStylePigment.js',()=>({mmdStylePigment:()=>({paint:1,resolve:(node:unknown)=>node})}));
@@ -51,4 +52,24 @@ it('switches only the selected actor and draws the projected face shadow only fo
     expect(f.enable).toHaveBeenLastCalledWith(mode==='endfield');
   }
   expect(f.draw).toHaveBeenCalledTimes(2);adapter.detach(a);adapter.detach(b);
+});
+
+it('restores draws that are outside the newly selected style',async()=>{
+  const adapter=await createActorMaterialAdapter({xr:{enabled:false}},{}), model=actor();
+  const [face]=model.mesh.material;
+  const hair={colorNode:{name:'original hair'},userData:{mmdTslMaterialUniforms:{}}};
+  model.mesh.material[1]=hair;
+  const base=face.colorNode, originalHair=hair.colorNode;
+  adapter.attach(model,undefined,{hybridSlots:{face:[0]},azurSlots:new Map([[1,'hair']])});
+  expect(adapter.prepareStyle(model,{},'strinova')).toBe(true);
+  expect(adapter.prepareStyle(model,{},'azurPromilia')).toBe(true);
+  adapter.setStyle(model,'strinova');
+  expect(face.colorNode?.name).toBe('painted');
+  adapter.setStyle(model,'azurPromilia');
+  expect(face.colorNode).toBe(base);
+  expect(hair.colorNode.name).toBe('azur');
+  adapter.setStyle(model,'strinova');
+  expect(hair.colorNode).toBe(originalHair);
+  adapter.detach(model);
+  expect(face.colorNode).toBe(base);
 });

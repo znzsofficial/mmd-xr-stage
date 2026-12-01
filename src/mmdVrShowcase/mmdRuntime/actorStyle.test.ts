@@ -124,6 +124,28 @@ it('installs Strinova while Endfield maps are pending and ignores the stale choi
   expect(adapter.setStyle.mock.calls).toEqual(['strinova','endfield','mmd'].map(mode=>[model,mode]));style.dispose();
 });
 
+it('applies Azur-only slots on their live frame and keeps a late face map local to that attachment',async()=>{
+  const field={dispose:vi.fn()}, maps={cloth:new Map(),face:new Map([[3,{field}]])};
+  const pending=deferred<typeof maps>(), model={}, load=vi.fn(()=>pending.promise);
+  const adapter={prepareStyle:vi.fn(()=>true),setStyle:vi.fn(()=>true),loadStyleGeometry:vi.fn()};
+  const plan={hasBase:false,hybridSlots:{face:[]},azur:{slots:new Map([[3,'face']]),faceInputs:[{i:3,role:'azurFace'}]}};
+  const style=createActorStyle(model,{},plan,adapter,vi.fn(),load);
+  expect(style.snapshot.availableModes).toEqual(['mmd','azurPromilia']);
+  style.choose('endfield');
+  style.choose('azurPromilia');
+  expect(style.snapshot).toMatchObject({phase:'loading',mode:'mmd'});
+  style.choose('mmd');
+  pending.resolve(maps);await pending.promise;
+  expect(style.frame()).toBe(false);
+  style.choose('azurPromilia');
+  expect(style.frame()).toBe(true);
+  expect(adapter.prepareStyle).toHaveBeenCalledExactlyOnceWith(model,maps,'azurPromilia');
+  expect(style.snapshot).toMatchObject({mode:'azurPromilia',azurFaceMaps:1,faceMaps:0});
+  expect(adapter.loadStyleGeometry).not.toHaveBeenCalled();
+  style.dispose();
+  expect(field.dispose).toHaveBeenCalledOnce();
+});
+
 it('runs the authored bake only for Endfield, retries after worker failure, and never applies a late choice',async()=>{
   const first=deferred<void>(),retry=deferred<void>();
   const geometry=vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise).mockReturnValue(null);

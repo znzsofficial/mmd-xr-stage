@@ -4,6 +4,7 @@ import { skirtPhysicsFilter } from '../../experiments/gpu-cloth/rig.js';
 import { createActorMaterialAdapter } from './materialAdapter.js';
 import { prepareRoomCloth, roomCloth } from './roomCloth.js';
 import { inspectActorStyle } from './actorStyleSlots.js';
+import { inspectAzurPromiliaStyle } from './azurPromiliaSlots.js';
 import { createActorStyle } from './actorStyle.js';
 import { drawRevision, presentDraws, restoreDraws } from '../../src/mmdVrShowcase/wardrobe/draws';
 import { prepareFloorMilk } from './actorMilk.js';
@@ -112,7 +113,7 @@ export async function createStageActorBackend(renderer, scene, light, origin, gr
         rig = fitted;
       }
       catch (error) { log.cloth = 'unsupported'; log.clothError = String(error?.message ?? error); }
-      const plan = inspectActorStyle(model);
+      const plan = {...inspectActorStyle(model),azur:inspectAzurPromiliaStyle(model)};
       const releaseDisplay = () => releaseAll([
         () => timing?.cancel(),
         () => authoredSurface.delete(model.mesh),
@@ -123,7 +124,7 @@ export async function createStageActorBackend(renderer, scene, light, origin, gr
         () => style?.dispose(),
       ]);
       try {
-        adapter.attach(model,{reuseSparseMorphOutputs:true,shareBoneMatrices:true},plan.hasBase ? {hybridSlots:plan.hybridSlots,deferStyleGeometry:true,
+        adapter.attach(model,{reuseSparseMorphOutputs:true,shareBoneMatrices:true},plan.hasBase || plan.azur.slots.size ? {hybridSlots:plan.hybridSlots,azurSlots:plan.azur.slots,deferStyleGeometry:true,
           pmxBytes:source?.pmxBytes,pmxFile:source?.file} : undefined);
         if (rig) cloth = roomCloth(renderer,model,rig,log,gpuTiming);
         style = createActorStyle(model,source,plan,adapter,notify,undefined,firstUse);

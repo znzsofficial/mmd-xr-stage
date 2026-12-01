@@ -1,3 +1,4 @@
+import { loadAzurFaceMaps } from './azurFaceMaps.js';
 import { loadClothDetails } from './endfieldCloth.js';
 import { loadFaceDetails } from './endfieldFace.js';
 import { loadStrandMasks } from './strandMasks.js';
@@ -22,6 +23,7 @@ self.onmessage = async ({data:{inputs,files}}) => {
     const clothMaps = await loadClothDetails(model,cloth,resolver,members);
     const faceMaps = await loadFaceDetails(model,face,resolver,members);
     const hairMaps = await loadStrandMasks(inputs,members);
+    for (const [i,set] of await loadAzurFaceMaps(inputs,members)) faceMaps.set(i,set);
     const images = new Map(), buffers = [];
     function image(texture) {
       if (!images.has(texture)) {
@@ -34,6 +36,6 @@ self.onmessage = async ({data:{inputs,files}}) => {
       return images.get(texture);
     }
     self.postMessage({cloth:[...clothMaps].map(([i,t])=>[i,image(t)]),hair:[...hairMaps].map(([i,t])=>[i,image(t)]),
-      face:[...faceMaps].map(([i,{field,ramp}])=>[i,{field:image(field),ramp:image(ramp)}])},buffers);
+      face:[...faceMaps].map(([i,{field,ramp}])=>[i,{field:image(field),ramp:ramp ? image(ramp) : undefined}])},buffers);
   } catch { self.postMessage({failed:true}); }
 };

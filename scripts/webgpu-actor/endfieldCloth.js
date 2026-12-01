@@ -6,13 +6,13 @@ import { toonBand } from './toonBand.js';
 const normalStrength = .82;
 const varianceLimit = .25;
 
-// This fixture accepts the paired RG-normal / R+A-parameter convention only
-// for cloth selected in the Endfield grade. Decode data, not display pixels:
-// Canvas and external image uploads can premultiply the material ID by roughness.
-export async function rgba8(file, w, h) {
+// Decode data, not display pixels. Canvas can premultiply packed material data.
+export async function stylePngRows(file, w, h, channels) {
   const bytes = new Uint8Array(await file.arrayBuffer()), view = new DataView(bytes.buffer);
-  if (view.getUint32(0) !== 0x89504e47 || view.getUint32(4) !== 0x0d0a1a0a || view.getUint32(12) !== 0x49484452 ||
-      view.getUint32(16) !== w || view.getUint32(20) !== h || bytes[24] !== 8 || bytes[25] !== 6 || bytes[26] || bytes[27] || bytes[28]) return;
+  const colorType = channels === 3 ? 2 : 6;
+  if (bytes.length < 33 || view.getUint32(0) !== 0x89504e47 || view.getUint32(4) !== 0x0d0a1a0a ||
+      view.getUint32(8) !== 13 || view.getUint32(12) !== 0x49484452 ||
+      view.getUint32(16) !== w || view.getUint32(20) !== h || bytes[24] !== 8 || bytes[25] !== colorType || bytes[26] || bytes[27] || bytes[28]) return;
   const parts = []; let size = 0;
   for (let i = 8; i + 12 <= bytes.length;) {
     const n = view.getUint32(i), type = view.getUint32(i + 4);
@@ -23,19 +23,23 @@ export async function rgba8(file, w, h) {
   }
   const compressed = new Uint8Array(size); let offset = 0;
   for (const part of parts) { compressed.set(part, offset); offset += part.length; }
-  const stride = w * 4, rows = unzlibSync(compressed, { out: new Uint8Array(h * (stride + 1)) });
-  if (rows.length !== h * (stride + 1)) return;
+  const stride = w * channels, length = h * (stride + 1);
+  const rows = unzlibSync(compressed, { out: new Uint8Array(length + 1) });
+  if (rows.length !== length) return;
   for (let y = 0; y < h; y++) {
     const i = y * (stride + 1), mode = rows[i];
     if (mode > 4) return;
     if (mode) for (let x = 0; x < stride; x++) {
-      const j = i + 1 + x, a = x >= 4 ? rows[j - 4] : 0, b = y ? rows[j - stride - 1] : 0, c = y && x >= 4 ? rows[j - stride - 5] : 0;
+      const j = i + 1 + x, a = x >= channels ? rows[j - channels] : 0, b = y ? rows[j - stride - 1] : 0;
+      const c = y && x >= channels ? rows[j - stride - 1 - channels] : 0;
       const da = Math.abs(b-c), db = Math.abs(a-c), dc = Math.abs(a+b-2*c);
       rows[j] += mode === 1 ? a : mode === 2 ? b : mode === 3 ? (a+b) >>> 1 : da <= db && da <= dc ? a : db <= dc ? b : c;
     }
   }
   return rows;
 }
+
+export const rgba8 = (file, w, h) => stylePngRows(file, w, h, 4);
 
 const path = f => (f.webkitRelativePath || f.name).replaceAll('\\','/').toLowerCase();
 export const mapDirectory = f => path(f).slice(0,-f.name.length);

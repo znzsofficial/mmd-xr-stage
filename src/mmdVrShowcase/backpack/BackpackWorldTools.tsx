@@ -19,6 +19,8 @@ import {PoseHudControls} from '../pose/PoseHudControls';
 import {bindRemoteEgg,useRemoteEgg} from '../play/remoteEgg';
 import type {RoomActorStyles} from '../mmdRuntime/roomActorBackend';
 
+const actorStyleRowSpacing = .18;
+
 /** Resolve once on selection/move. Keep the controls stationary while the user aims.
  * A hidden or off-screen asset selected in the backpack uses the forward reading zone. */
 export function positionWorldTools(camera: THREE.Camera, group: THREE.Group, anchor: BackpackLive["position"]) {
@@ -81,8 +83,8 @@ function SelectedTools({ entry, instance, blocked, preview, styles }: { entry: B
   }
   const tallDetail=cues||eggPage||page==='wand'||page==='motions';
   const propRow = holding || carries || wandOut;
-  const styleRow = page === 'tools' && entry.kind === 'model' && styles;
-  const toolsHeight = (propRow ? 1.2 : .98) + (styleRow ? .32 : 0);
+  const actorStyles = page === 'tools' && entry.kind === 'model' ? styles : undefined;
+  const toolsHeight = (propRow ? 1.2 : .98) + (actorStyles ? .32 + actorStyleRowSpacing : 0);
   return <group ref={group} name="backpack-world-tools" scale={0.86} pointerEventsOrder={1} pointerEventsType={{ deny: ["touch", "grab"] }}>
     <group position-y={page==='tools' ? .48-toolsHeight/2 : tallDetail ? -.10 : 0}><HudSheet size={[1.34, page==='tools' ? toolsHeight : tallDetail ? 1.20 : 1.0]} /></group>
     <HudLine position={[-0.16, 0.37, 0]} text={entry.file.name} width={0.93} role="title" />
@@ -95,7 +97,7 @@ function SelectedTools({ entry, instance, blocked, preview, styles }: { entry: B
       {([['body','actorBodyState'],['motions','hudChangeMotion'],['arrange','watchArrange']] as const).map(([id,key],i)=><HudButton key={id} position={[(i-1)*.418,-.325,0]} size={[.39,.15]} variant="quiet" label={t(key)} disabled={id==='body'?actorLocked:locked} onPress={()=>setPage(id)}/>)}
       {(holding||carries)&&<HudButton position={[wandOut ? -.315 : 0,-.55,0]} size={[wandOut ? .59 : 1.22,.14]} label={t(held==='remoteEgg'?(wearer===entry.id?'eggControls':wearer?'eggTransfer':'eggWear'):carries?'propGrip':'propGive')} disabled={locked||(!instance.visible&&held==='remoteEgg')} onPress={()=>{if(held==='remoteEgg'&&wearer!==entry.id)bindRemoteEgg(entry.id);setPage('prop');}}/>}
       {wandOut&&<HudButton position={[(holding||carries) ? .315 : 0,-.55,0]} size={[(holding||carries) ? .59 : 1.22,.14]} label={t('wandResponse')} disabled={locked||!instance.visible} onPress={()=>setPage('wand')}/>}
-      {styleRow&&<ActorStyleChoice styles={styleRow} file={entry.file} id={instance.runtimeId} y={propRow ? -.85 : -.635} locked={locked||!instance.visible}/>}
+      {actorStyles&&<ActorStyleChoice styles={actorStyles} file={entry.file} id={instance.runtimeId} y={propRow ? -.85 : -.635} locked={actorLocked}/>}
     </>:<>
       <HudLine position={[0, 0.225, 0]} width={1.24} role="muted" text={busy ? t("hudWorking") : `${t(instance.visible ? "hudOnStage" : "hudOnStageHidden")} · ${Math.round(rotation)}° · ${formatMmdVrModelScale(scale)}`} />
       <HudButton position={[-0.315, 0.06, 0]} label={t("hudMove")} size={[0.59, 0.15]} disabled={locked} onPress={() => useBackpack.getState().beginPlace(entry.id)} />
@@ -113,14 +115,23 @@ function SelectedTools({ entry, instance, blocked, preview, styles }: { entry: B
 function ActorStyleChoice({styles,file,id,y,locked}:{styles:RoomActorStyles;file:File;id:string;y:number;locked:boolean}) {
   const t=useLanguageStore(s=>s.t);
   const state=useSyncExternalStore(styles.subscribe,()=>styles.read(id,file));
-  const phase=state?.phase;
-  const hint=phase==='unavailable'?'actorStyleNoMaps':phase==='failed'?'actorStyleFailed':phase==='loading'?'actorStyleLoading':null;
+  const phase = state?.phase;
+  const availableModes = state?.availableModes;
+  const noAlternatives = availableModes ? !availableModes.some(mode => mode !== 'mmd') : phase === 'unavailable';
+  const hint = noAlternatives ? 'actorStyleNoMaps' : phase === 'failed' ? 'actorStyleFailed' : phase === 'loading' ? 'actorStyleLoading' : null;
+  const choices = [
+    ['mmd', 'actorStyleMmd'], ['endfield', 'actorStyleEndfield'],
+    ['strinova', 'actorStyleStrinova'], ['azurPromilia', 'actorStyleAzurPromilia'],
+  ] as const;
   return <group name="actor-style-choice" position-y={y}>
     <HudLine position={[0,.15,0]} width={1.22} role="muted" text={hint?`${t('actorStyle')} · ${t(hint)}`:t('actorStyle')}/>
-    {([['mmd','actorStyleMmd'],['endfield','actorStyleEndfield'],['strinova','actorStyleStrinova']] as const).map(([mode,key],i)=><HudButton key={mode} position={[(i-1)*.418,0,0]} size={[.39,.15]} variant="tab"
-      label={t(key)} active={mode===state?.mode}
-      disabled={locked||!state||(mode!=='mmd'&&(phase==='unavailable'||state.failedModes.includes(mode)))}
-      onPress={()=>styles.choose(id,file,mode)}/>)}
+    {choices.map(([mode, key], i) => {
+      const available = availableModes ? availableModes.includes(mode) : !noAlternatives;
+      return <HudButton key={mode} position={[(i % 2 - .5) * .63, -Math.floor(i / 2) * actorStyleRowSpacing, 0]} size={[.59,.15]} variant="tab"
+        label={t(key)} active={mode === state?.mode}
+        disabled={locked || !state || (mode !== 'mmd' && (!available || state.failedModes.includes(mode)))}
+        onPress={() => styles.choose(id, file, mode)}/>;
+    })}
   </group>;
 }
 

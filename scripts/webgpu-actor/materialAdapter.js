@@ -5,6 +5,7 @@ import { invalidateDraws } from '../../src/mmdVrShowcase/wardrobe/draws';
 import { actorKeyLight, hybridToonColor, parseHybridSlots } from './hybridToon.js';
 import { endfieldColor } from './endfieldToon.js';
 import { strinovaColor } from './strinovaToon.js';
+import { azurPromiliaColor } from './azurPromiliaToon.js';
 import { actorStyleMode } from './actorStyleSlots.js';
 import { createActorStylePasses } from './actorStylePasses.js';
 import { mmdStylePigment } from './mmdStylePigment.js';
@@ -115,7 +116,12 @@ export async function createActorMaterialAdapter(renderer, light, { balancedMode
     try {
       a.outline?.setEnabled(mode==='endfield' && a.smoothOutline);
       a.shadow?.setEnabled(mode==='endfield' && a.cast);
-      for(const [material,color] of colors){material.colorNode=color;material.needsUpdate=true;stylePasses?.set(material,mode);}
+      for(const [material,base] of a.base){
+        const color=colors.get(material)??base;
+        if(material.colorNode===color)continue;
+        material.colorNode=color;material.needsUpdate=true;
+        stylePasses?.set(material,colors.has(material)?mode:'mmd');
+      }
     } catch(e){
       for(const [material,color] of a.base){material.colorNode=color;material.needsUpdate=true;stylePasses?.set(material,'mmd');}
       a.mode='mmd';
@@ -127,13 +133,15 @@ export async function createActorMaterialAdapter(renderer, light, { balancedMode
   }
   function prepareStyle(model,maps={},mode='endfield') {
     const a=actors.get(model);
-    if(!a?.slots.size)return false;
+    if(!a)return false;
     if(a.styles.has(mode))return true;
     if(mode==='endfield' && !a.endfieldReady)return false;
-    if(mode!=='strinova' && mode!=='endfield')return false;
-    const {slots}=a;
+    if(mode!=='strinova' && mode!=='endfield' && mode!=='azurPromilia')return false;
+    const slots=mode==='azurPromilia'?a.azurSlots:a.slots;
+    if(!slots?.size)return false;
     const details={...maps,thinSkin:a.thinSkin || !!a.skinAttribute};
-    const casters=details.faceCasterSlots ?? (details.face?.size ? [...slots].filter(([,role])=>['hair','cloth','leather'].includes(role)).map(([i])=>i) : []);
+    const casters=mode==='endfield' ? details.faceCasterSlots ?? (details.face?.size ?
+      [...slots].filter(([,role])=>['hair','cloth','leather'].includes(role)).map(([i])=>i) : []) : [];
     if(casters.some(i=>!Number.isInteger(i)||i<0||i>=a.count||slots.get(i)==='face'))throw new RangeError('Expected authored non-receiver face caster slots');
     const styled=new Map(),materials=[model.mesh.material].flat();let shadow,outline;
     try {
@@ -146,8 +154,10 @@ export async function createActorMaterialAdapter(renderer, light, { balancedMode
       for(const [index,role] of slots){
         const material=materials[index];
         if(!a.base.has(material))continue;
-        const color = mode==='strinova' ? strinovaColor(a.base.get(material),material,role,model.mesh,details.hair?.get(index)) :
-          endfieldColor(a.input.get(material),a.base.get(material),material,role,model.mesh,details,index);
+        const base=a.base.get(material);
+        const color = mode==='azurPromilia' ? azurPromiliaColor(base,material,role,model.mesh,details.face?.get(index)?.field) :
+          mode==='strinova' ? strinovaColor(base,material,role,model.mesh,details.hair?.get(index)) :
+          endfieldColor(a.input.get(material),base,material,role,model.mesh,details,index);
         styled.set(material,color);
       }
       if(!styled.size){shadow?.dispose();return false;}
@@ -171,8 +181,9 @@ export async function createActorMaterialAdapter(renderer, light, { balancedMode
       // appends outline slots. The stage discovers these separately per actor.
       const source = model.mesh.material, count = Array.isArray(source) ? source.length : 1;
       const slots=detailMaps?.hybridSlots ? parseHybridSlots(detailMaps.hybridSlots,true) : defaultSlots;
-      const canStyle=endfield||!!detailMaps?.hybridSlots;
-      for (const i of slots.keys()) {
+      const azurSlots=detailMaps?.azurSlots;
+      const canStyle=endfield||!!detailMaps?.hybridSlots||!!azurSlots?.size;
+      for (const i of [...slots.keys(),...(azurSlots?.keys()??[])]) {
         if (i >= count) throw new RangeError(`Hybrid PMX slot ${i} outside authored slot count ${count}`);
       }
       const skin = canStyle && detailMaps?.skinLighting!==false ? [...slots.keys()].filter(i=>slots.get(i)==='skin') : [];
@@ -217,7 +228,7 @@ export async function createActorMaterialAdapter(renderer, light, { balancedMode
             const pigment=mmdStylePigment(material), mmd=material.colorNode;
             material.colorNode=pigment.resolve(hybridToonColor(mmd,actorKeyLight(material),slots.get(index),pigment.paint),mmd);
           }
-          if (canStyle && slots.has(index)) {
+          if (canStyle && (slots.has(index)||azurSlots?.has(index))) {
             base.set(material,material.colorNode);
             // On the stage return to its actual user-selected MMD grade. The
             // candidate itself uses the same loader input as the portrait.
@@ -225,7 +236,7 @@ export async function createActorMaterialAdapter(renderer, light, { balancedMode
           }
         }
         if(cutouts.length)cutoutDraws.set(model,cutouts);
-        if(canStyle)actors.set(model,{base,input,count,slots,bake,thinSkin,evidence,geometry,cast:true,endfieldReady:styleReady&&!evidence,styles:new Map(),mode:'mmd'});
+        if(canStyle)actors.set(model,{base,input,count,slots,azurSlots,bake,thinSkin,evidence,geometry,cast:true,endfieldReady:styleReady&&!evidence,styles:new Map(),mode:'mmd'});
         if(endfield && prepareStyle(model,detailMaps))setStyle(model,'endfield');
       }
       return attached;

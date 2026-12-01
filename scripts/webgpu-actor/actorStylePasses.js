@@ -2,7 +2,7 @@
 // Three's render lifecycle. A named pass lets r187 keep the RenderObject of
 // a previously drawn graph until the actor material is disposed. Its usual
 // version, geometry, lights and render-context invalidation still applies.
-const passIds = { endfield: 'mmd-stage:endfield', strinova: 'mmd-stage:strinova' };
+const passIds = { endfield: 'mmd-stage:endfield', strinova: 'mmd-stage:strinova', azurPromilia: 'mmd-stage:azur-promilia' };
 
 export function createActorStylePasses(renderer) {
   const active = new Map();

@@ -39,12 +39,13 @@ export interface RoomActorStatus {
   style: ActorStyleState | null;
 }
 
-export type ActorStyleMode = 'mmd'|'endfield'|'strinova';
+export type ActorStyleMode = 'mmd'|'endfield'|'strinova'|'azurPromilia';
 
 export interface ActorStyleState {
   phase:'available'|'loading'|'ready'|'unavailable'|'failed';
   requested:ActorStyleMode;
   mode:ActorStyleMode;
+  availableModes?:readonly ActorStyleMode[];
   failedModes:readonly ActorStyleMode[];
   hairMasks:number;
   clothMaps:number;

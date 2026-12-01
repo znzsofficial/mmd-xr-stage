@@ -1,36 +1,14 @@
-import { Vector3 } from 'three';
-import { float, mix, normalView, objectWorldMatrix, positionWorld, smoothstep, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { float, mix, normalView, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
+import { actorHeadFrame } from './actorHeadFrame.js';
 import { actorKeyLight } from './hybridToon.js';
 import { mmdStylePigment } from './mmdStylePigment.js';
 import { toonBand } from './toonBand.js';
 
-// The eyes locate the portrait in the bind pose. Carry that frame with the
-// evaluated head, independently of VMD gaze, local bone axes and actor scale.
 // Never mirror, threshold or translate the diffuse atlas to find a cheek.
 function faceLight(mesh, light) {
-  const skeleton = mesh.skeleton;
-  const bone = (...names) => skeleton?.bones.findIndex(b => [b.name,b.userData.mmdBoneName,b.userData.mmdEnglishBoneName]
-    .some(name => name && names.includes(name.toLowerCase()))) ?? -1;
-  const head = bone('頭','头','head'), left = bone('左目','left eye','eye_l'), right = bone('右目','right eye','eye_r');
-  if ([head,left,right].some(i => !skeleton?.boneInverses[i])) return float(.77);
-  const toHead = skeleton.boneInverses[head];
-  const bindEye = i => new Vector3().setFromMatrixPosition(skeleton.boneInverses[i].clone().invert()).applyMatrix4(toHead);
-  const a = bindEye(left), b = bindEye(right), across = a.clone().sub(b), width = across.length();
-  if (!Number.isFinite(width) || width < .0001) return float(.77);
-  const bindUp = new Vector3(0,1,0).transformDirection(mesh.bindMatrix).transformDirection(toHead);
-  across.normalize();
-  const forward = across.clone().cross(bindUp);
-  if (forward.lengthSq() < .5) return float(.77);
-  forward.normalize();
-  // Some rigs label L/R in viewer space. The loader converts PMX forward to +Z.
-  const bindFront = new Vector3(0,0,1).transformDirection(mesh.bindMatrix).transformDirection(toHead);
-  if (forward.dot(bindFront) < 0) forward.negate();
-  const world = objectWorldMatrix(skeleton.bones[head]);
-  const transform = (v,w) => world.mul(vec4(...v.toArray(),w)).xyz;
-  const span = transform(across.multiplyScalar(width),0);
-  const x = span.div(span.length().max(.0001)), z = transform(forward,0).normalize();
-  const up = transform(bindUp,0).normalize();
-  const offset = positionWorld.sub(transform(a.lerp(b,.5),1)).div(span.length().max(.0001));
+  const frame = actorHeadFrame(mesh);
+  if (!frame) return float(.77);
+  const { across: x, forward: z, up, offset } = frame;
   const jaw = smoothstep(.15,1.0,offset.dot(up).negate());
   const cheek = offset.dot(x).mul(jaw.mul(.30).add(.85)).clamp(-.98,.98);
   const bearing = vec2(x.dot(light),z.dot(light));
