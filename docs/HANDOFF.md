@@ -6,7 +6,9 @@ WebGPU 角色工具新增[仿蓝原](./scenery/azur-promilia-render-study.md)：
 
 ## 下次从哪里接
 
-**性能按需回访。** 海站的一次首绘分段里，Three 节点准备占绘制 CPU 约 47–48 ms；GPU 队列等待另计。若继续优化，先核对同变体重复的节点构建，再验证预热或复用是否改变确认到双眼提交和队列完成。[配对与分账](./performance/README.md#海站首次放角色)
+**下一版主目标：在屏幕和默认 WebGL VR 里，选中演员 → 画风 → 仿蓝原。** 先以璐璐卡和小玉定日光半身的脸影；WebGL 材质和入口可以并行搭，最终画面按同一基准验收。用同一角色切档并续播，双眼正确，切回原 MMD 恢复原画，同负载没有可重复的稳态退化。[画风排期和验收](./xr-rendering-stack.md#下一轮画风计划)
+
+**可并行排查海站 WebGPU 稳态：**先配对原 MMD 的空场、同角色关物理及同舞段开物理。只对复现的主耗时动手；冷首绘与 Quest 周边细节另计。[稳态对照](./performance/README.md#下一轮海站稳态对照)。代码可并行，浏览器、GPU、全量测试和构建由主会话串行验收。本轮仅完成文档交接，开发和复测从下一轮开始。
 
 - **下一项玩法仍待选：**底层按可复现问题维护；[主动表情、长椅落座](./gameplay/next-actor-tools.md#候选主动表情)均未开工。
 - **兼容随正常更新复验：**同一角色、同一段能复现突转的动作，开、关物理各播一遍，两边关节都平顺才通过。原生修复已在本机验证，正式站仍用 0.9.1 随包 WASM。非零帧切换到解析轨道造成的跳位已有独立复现。[版本与候选](./three-mmd-loader-maintenance.md#仓库与依赖) · [切轨对照](./performance/model-feature-coverage.md#pmx-赋予pmd-顶点禁边和贴图路径)。
@@ -26,6 +28,6 @@ WebGPU 角色工具新增[仿蓝原](./scenery/azur-promilia-render-study.md)：
 
 ## 未排期事项
 
-KTX2、SMAA／TAAU、Compute 蒙皮均未排期。大改求解器、Worker 接管实时交互、改变物理或灯光表现，等到有可复现的问题再评估。独立投稿 UV 形态、CCD 优化和[记录开关](./performance/viewing-and-diagnostics.md#要不要加记录开关)均未排期；旧片场及恋活卡导入按需回访。
+仿卡拉彼丘和仿终末地的精修排在主目标之后，另两档的 WebGL 移植暂缓。KTX2、SMAA／TAAU、Compute 蒙皮和暂停物理休眠均未排期。大改求解器、Worker 接管实时交互、改变默认物理或灯光表现，等到有可复现的问题再评估。独立投稿 UV 形态、CCD 优化和[记录开关](./performance/viewing-and-diagnostics.md#要不要加记录开关)均未排期；旧片场及恋活卡导入按需回访。
 
 [文档索引](./README.md) · [性能与原始数据入口](./performance/README.md) · [旧标签页与失追回归](./architecture/maintenance.md#清理与验证预算) · [历史交接](./handoff-history-2026-11-26.md)。本机审图与回放索引：`local-review/README.md`。

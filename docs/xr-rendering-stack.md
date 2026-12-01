@@ -64,3 +64,16 @@
 - **功能与画面：**桌面硬件 GPU＋模拟 XR 已验证[同页 3 人＋3 物往返、材质恢复、双眼投影](./webgpu-xr-status.md#混合布局材质与环境的画面对照)。这些结果对应指定机位和素材；不证明任意 PMX 的两端画面逐像素一致，也不验证头显镜片呈现。
 - **传输与整帧：**同一演员、舞段、240×240 每眼的桌面对照，掌面采样每次矩阵上传 **32,320 → 13,504 B**，布料驱动平均 CPU **0.135 → 0.108 ms**，实际回调间隔 P95 **7.4 → 7.6 ms**。[该优化减少了上传和 CPU 工作](./performance/gpu-cloth-lab.md#实际解算的内容)，未测出整帧提速。
 - **Quest：**[历史摄影地台记录](./performance/quest-floor-dance.md)的两趟虽都实得 120 Hz、每眼 1680×1760，但 WebGPU 播舞窗全是仿终末地＋GPU 裙摆，画风、foveation 和舞段端点未配对。没有当前版同机同工况的持续帧时对照，不能据此给后端排名。
+
+## 下一轮画风计划
+
+当前正式版 `4538713` 的三种仿画风仍从 WebGPU XR 选择。**下一版主目标是在屏幕观看和默认 WebGL VR 里，选中演员即可切「仿蓝原」。** 首轮可并行做半身基准、WebGL 接线和[海站稳态归因](./performance/README.md#下一轮海站稳态对照)；本轮只记录排期，以下尚未开工。
+
+| 顺序 | 项目 | 改动与验收 |
+|---|---|---|
+| 第一轮：定画面 | [仿蓝原](./scenery/azur-promilia-render-study.md) | 以璐璐卡的配套脸影图修鼻翼到下颌过直的影边，小玉核对无图渐变。日光半身保持同姿、同机位、同曝光，验左右侧光及固定灯转头：明暗交界连续、保住暗侧体块、腮红和眼线，原有发亮层跟着发束。衣料法线与 `_ilm_` 通道作为后续独立试样。 |
+| 第一轮：可先接线 | WebGL 仿蓝原 | 复用按演员选档、材质识别、贴图配对和头骨光向；沿 WebGL 现有 PMX 材质的 GLSL 路径实现脸、发、衣的颜色逻辑。保留蒙皮、形态、作者透明与描边；缺图或更换底图用无图路径。先做屏幕对照，再走默认 WebGL XR 的真实选人与切档。同一 VMD 和负载下，两眼画风正确、同一演员续播、切回原 MMD 恢复原画；另一演员与房间主光保持。同条件稳态没有可重复的退化才发布。 |
+| 第二轮 | [仿卡拉彼丘](./scenery/strinova-render-study.md) | 先用一名演员、两三束有可信遮罩的头发，做遇发缝断开的短亮片。正常半身能看出分组，转头亮片不串发束或发饰；眼线、遮挡和衣物哑光保留。缺图沿用原发纹。 |
+| 第二轮 | [仿终末地](./scenery/character-toon-references.md#终末地参照同一束光照到白球和角色) | 先收洛茜侧发偏碎的金色亮面，侧光下相邻发片能读成一束，透明发梢保持。披肩内衬和金属饰件另做[转灯反光对照](./scenery/endfield-material-study.md#最小实绘与停线标准待做)：布褶留宽亮面，金属亮点随灯移动。 |
+
+移植的起点是 [WebGL 材质运行时](../src/mmdVrShowcase/mmdRuntime/mmdRuntimeMaterials.ts)、[屏幕舞台](../src/mmdVrShowcase/screen/ScreenStage.tsx)和 [XR 演员工具](../src/mmdVrShowcase/backpack/BackpackWorldTools.tsx)；对照现有 WebGPU 的[演员材质适配](../scripts/webgpu-actor/materialAdapter.js)和[蓝原选槽](../scripts/webgpu-actor/azurPromiliaSlots.js)。继续让 WebGPU 节点只随该后端加载。用现有实模双眼回放和本机参考图确定基准，素材、截图和原始报告留 `local-review/`。仿卡拉彼丘、仿终末地的 WebGL 移植等首档通过后再评估。
