@@ -11,8 +11,7 @@ import { enterScreen } from '../screen/enterScreen';
 import { clearBackpack, syncBackpackFiles, useBackpack } from "../backpack/store";
 import { requestMmdVrEnter } from "../xr/requestMmdVrEnter";
 import { useMmdVrStore } from "../mmdVrStore";
-import { resolveScenery } from "../scenery/catalog";
-import { SceneryOptions } from '../scenery/SceneryOptions';
+import { SceneryLaunchPicker } from './SceneryLaunchPicker';
 import { expandAssetFiles, AssetImportError, IMPORT_LIMITS, type ArchiveEncoding, type ImportProgress } from "../../mmdImport/importArchive";
 import { bindCompanion, mergeAssetFiles } from "../../mmdImport/assetPaths";
 import { inspectAssets, type ImportReport } from "../../mmdImport/inspectAssets";
@@ -261,7 +260,8 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
     void requestMmdVrEnter({ t, assets: [], resume });
   }
 
-  const entryDisabled = importing || checkingAssets || readiness === "insecure" || readiness === "no-xr" || phase === "entering" || phase === "active";
+  const viewingDisabled = phase === "entering" || phase === "active";
+  const entryDisabled = importing || checkingAssets || readiness === "insecure" || readiness === "no-xr" || viewingDisabled;
   const readinessClass =
     readiness === "insecure" || readiness === "no-xr"
       ? "is-error"
@@ -277,6 +277,7 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
         : readiness === "ready"
           ? t("mmdVrPrepReady")
           : t("mmdVrPrepReadyPending");
+  const requestedRefresh = prefs.frameRatePref === "auto" ? t("prepQualityDeviceDefault") : `${prefs.frameRatePref} Hz`;
 
   return (
     <><div className="stage-app" inert={floor.phase!==null}>
@@ -298,45 +299,53 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
               {phase === "entering" ? t("mmdVrPrepEntering") : readinessMessage}{candidate() ? ' · WebGPU' : ''}
             </span>
           </div>
-
-          {(files.length > 0 || savedStage) && (
-            <button
-              type="button"
-              className="stage-btn stage-btn-ghost stage-btn-sm"
-              disabled={phase === "entering" || phase === "active"}
-              onClick={clearImports}
-            >
-               <PrepIcon name="trash" size={15} />
-              <span>{t("importClear")}</span>
-            </button>
-          )}
         </div>
       </header>
 
-      <main className="stage-main">
-        <div className="stage-intro">
-          <h1 className="stage-intro-title">{t("mmdVrPrepTitle")}</h1>
-          <p className="stage-intro-lead">{t("mmdVrPrepLead")}</p>
-          {screenFailed&&errorMessage&&<p role="alert">{t('screenWebgl')} <small>{errorMessage}</small></p>}
-          {supportsWebgpuRoom(prefs.scenery)&&floor.failed&&<p role="alert">{t('floorWebglFallback')} <small>{floor.failed}</small></p>}
-        </div>
+      <main className="stage-main stage-setup">
+        <section className="stage-intro" aria-labelledby="stage-intro-title">
+          <h1 className="stage-intro-title" id="stage-intro-title">{t("mmdVrPrepTitle")}</h1>
+          <SceneryLaunchPicker scenery={prefs.scenery} onChange={scenery => setPrefs({ scenery })} />
+          <div className="stage-launch-row">
+            <button type="button" className="stage-btn stage-btn-secondary stage-btn-lg" disabled={importing || checkingAssets || viewingDisabled} onClick={enterScreen}>
+              <PrepIcon name="screen" /><span>{t('screenWatch')}</span>
+            </button>
+            <button type="button" className="stage-btn stage-btn-primary stage-btn-lg" data-xr-backend={candidate()?'webgpu':'webgl'} disabled={entryDisabled||(candidate()&&floor.loading)} onClick={() => enterVr(false)}>
+              <PrepIcon name="headset" size={21} /><span>{phase === "entering" ? t("settingsMmdVrEntering") : t("stageRestart")}</span><PrepIcon name="arrow" size={17} />
+            </button>
+            {savedStage && <button type="button" className="stage-btn stage-btn-secondary stage-btn-lg stage-continue" data-xr-backend={candidate(true)?'webgpu':'webgl'} disabled={entryDisabled||(candidate(true)&&floor.loading)} aria-describedby="stage-resume-note" onClick={() => enterVr(true)}>
+              <PrepIcon name="play" /><span>{t("stageContinue")}</span>
+            </button>}
+          </div>
+          {savedStage && <p className="stage-launch-note" id="stage-resume-note">{t("stageResumeHint")} ({Math.floor(savedStage.time / 60)}:{String(Math.floor(savedStage.time % 60)).padStart(2, "0")})</p>}
+          {screenFailed && errorMessage && <div className="stage-alert stage-alert-danger" role="alert">
+            {t('screenWebgl')}
+            <details className="stage-details-inline"><summary>{t("loadDetails")}</summary><pre>{errorMessage}</pre></details>
+          </div>}
+          {supportsWebgpuRoom(prefs.scenery) && floor.failed && <div className="stage-alert stage-alert-warning" role="alert">
+            {t('floorWebglFallback')}
+            <details className="stage-details-inline"><summary>{t("loadDetails")}</summary><pre>{floor.failed}</pre></details>
+          </div>}
+        </section>
 
-        <div className="stage-setup">
+        <div className="stage-library">
+          <header className="stage-library-heading">
+            <PrepIcon name="bag" size={20} />
+            <h2 className="stage-section-title" id="backpack-heading">{t("mmdVrPrepBackpack")}</h2>
+            <span className="stage-count-badge">{entries.length}</span>
+            {(files.length > 0 || savedStage) && (
+              <button type="button" className="stage-btn stage-btn-ghost stage-btn-sm stage-backpack-clear" disabled={viewingDisabled} onClick={clearImports}>
+                <PrepIcon name="trash" size={15} /><span>{t("importClear")}</span>
+              </button>
+            )}
+          </header>
           <section
             className={`stage-drop-zone ${dragging ? "is-dragging" : ""}`}
+            aria-label={t("mmdVrPrepImport")}
             onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
             onDragLeave={() => setDragging(false)}
             onDrop={(e) => void onDrop(e)}
           >
-            <div className="stage-drop-body">
-              <div className="stage-drop-icon">
-                 <PrepIcon name="folder" size={27} />
-              </div>
-              <div className="stage-drop-meta">
-                 <h2 className="stage-drop-title">{t("mmdVrPrepImport")}</h2>
-                <p className="stage-drop-desc">{t("importHint")}</p>
-              </div>
-            </div>
             <div className="stage-drop-actions">
               <button
                 type="button"
@@ -356,47 +365,25 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
                  <PrepIcon name="archive" />
                 <span>{t("importZip")}</span>
               </button>
-               <label className="stage-encoding-picker">
-                <span className="stage-picker-label">{t("importEncoding")}</span>
-                <select
-                  className="stage-select-sm"
-                  value={encoding}
-                  onChange={(e) => setEncoding(e.target.value as ArchiveEncoding)}
-                  disabled={importing}
-                >
-                  <option value="auto">{t("importEncodingAuto")}</option>
-                  <option value="shift-jis">Shift-JIS</option>
-                  <option value="gbk">GBK</option>
-                </select>
-               </label>
             </div>
+            <p className="stage-drop-desc">{t("importHint")}</p>
+            <label className="stage-encoding-picker">
+              <span className="stage-picker-label">{t("importEncoding")}</span>
+              <select
+                className="stage-select-sm"
+                value={encoding}
+                onChange={(e) => setEncoding(e.target.value as ArchiveEncoding)}
+                disabled={importing}
+              >
+                <option value="auto">{t("importEncodingAuto")}</option>
+                <option value="shift-jis">Shift-JIS</option>
+                <option value="gbk">GBK</option>
+              </select>
+            </label>
             <input ref={folderInputRef} hidden type="file" multiple onChange={onFilesChange} />
             <input ref={fileInputRef} hidden type="file" multiple onChange={onFilesChange} />
           </section>
 
-          <div className="stage-launch-actions">
-            <label className="stage-field stage-first-room">
-              <span className="stage-field-label"><PrepIcon name="window" />{t("sceneryPicker")}</span>
-              <select className="stage-select" value={prefs.scenery} onChange={(event) => setPrefs({ scenery: resolveScenery(event.target.value) })}>
-                <SceneryOptions current={prefs.scenery}/>
-              </select>
-            </label>
-            <div className="stage-launch-row">
-              <button type="button" className="stage-btn stage-btn-secondary stage-btn-lg" disabled={importing || checkingAssets || phase === 'entering' || phase === 'active'} onClick={enterScreen}>
-                <PrepIcon name="screen"/><span>{t('screenWatch')}</span>
-              </button>
-              {savedStage && <button type="button" className="stage-btn stage-btn-secondary stage-btn-lg" data-xr-backend={candidate(true)?'webgpu':'webgl'} disabled={entryDisabled||(candidate(true)&&floor.loading)} onClick={() => enterVr(true)}>
-                <PrepIcon name="play" /><span>{t("stageContinue")}</span>
-              </button>}
-              <button type="button" className="stage-btn stage-btn-primary stage-btn-lg" data-xr-backend={candidate()?'webgpu':'webgl'} disabled={entryDisabled||(candidate()&&floor.loading)} onClick={() => enterVr(false)}>
-                <PrepIcon name="headset" size={21} /><span>{phase === "entering" ? t("settingsMmdVrEntering") : t("stageRestart")}</span><PrepIcon name="arrow" size={17} />
-              </button>
-            </div>
-            {savedStage && <p className="stage-launch-note">{t("stageResumeHint")} ({Math.floor(savedStage.time / 60)}:{String(Math.floor(savedStage.time % 60)).padStart(2, "0")})</p>}
-          </div>
-        </div>
-
-        <div className="stage-workspace"><div className="stage-library">
           {importing && (
             <div className="stage-alert stage-alert-info" role="status" aria-live="polite">
                <PrepIcon name="refresh" className="stage-spin" />
@@ -502,8 +489,7 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
           )}
           <input ref={repairInputRef} type="file" hidden onChange={repairResource} />
 
-          <section className="stage-section" aria-labelledby="backpack-heading">
-             <div className="stage-library-heading"><PrepIcon name="bag" /><h2 className="stage-section-title" id="backpack-heading">{t("mmdVrPrepBackpack")}</h2><span className="stage-count-badge">{entries.length}</span></div>
+          <section className="stage-file-list" aria-labelledby="backpack-heading">
             {entries.length === 0 ? (
               <p className="stage-section-sub">{t(files.length ? "mmdVrPrepNoCatalogFiles" : "mmdVrPrepEmptyBackpack")}</p>
             ) : catalog.map(({ label, items }) => items.length > 0 && (
@@ -527,16 +513,24 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
             ))}
           </section>
 
-        </div><aside className="stage-settings" aria-label={t("mmdVrPrepRuntimeConfig")}>
-            {loadFloorBackend && supportsWebgpuRoom(prefs.scenery) && <label className="stage-field">
-              <span className="stage-field-label">{t('floorXrRenderer')}</span>
-              <select className="stage-select" data-floor-renderer value={floor.failed?'webgl':floorRenderer} disabled={!!floor.failed||phase==='entering'||phase==='active'} onChange={e=>setFloorRenderer(e.target.value==='webgpu'?'webgpu':'webgl')}>
-                <option value="webgl">WebGL</option><option value="webgpu">WebGPU</option>
-              </select>
-            </label>}
-            <MusicPicker disabled={phase === 'entering' || phase === 'active'} />
-            <DeviceSettings disabled={phase==='entering'||phase==='active'}/>
-        </aside></div>
+          <details className="stage-settings">
+            <summary className="stage-settings-summary">
+              <span className="stage-settings-label"><PrepIcon name="tune" />{t("mmdVrPrepRuntimeConfig")}</span>
+              <span className="stage-settings-current">{candidate() ? 'WebGPU' : 'WebGL'} · <span title={t('prepQualityRefresh')}>{requestedRefresh}</span></span>
+              <PrepIcon name="down" size={16} className="stage-arrow-icon" />
+            </summary>
+            <div className="stage-settings-content">
+              {loadFloorBackend && supportsWebgpuRoom(prefs.scenery) && <label className="stage-field">
+                <span className="stage-field-label">{t('floorXrRenderer')}</span>
+                <select className="stage-select" data-floor-renderer value={floor.failed?'webgl':floorRenderer} disabled={!!floor.failed||viewingDisabled} onChange={e=>setFloorRenderer(e.target.value==='webgpu'?'webgpu':'webgl')}>
+                  <option value="webgl">WebGL</option><option value="webgpu">WebGPU</option>
+                </select>
+              </label>}
+              <DeviceSettings disabled={viewingDisabled} />
+              <MusicPicker disabled={viewingDisabled} />
+            </div>
+          </details>
+        </div>
       </main>
 
       <footer className="stage-records">

@@ -16,7 +16,7 @@
 |---|---|---|
 | 渲染器与帧循环 | [R3F Canvas](../src/mmdVrShowcase/xr/MmdVrScene.tsx) 创建 `WebGLRenderer`；Three 的 WebXRManager 绑定会话，R3F 驱动房间。 | [准备页入口](../src/main.tsx)按需加载[正式宿主 `startGameFloor`](../scripts/webgpu-actor/stage-host.jsx)。先启用 XR 再初始化原生 `WebGPURenderer`；Three 的 XRManager 持有唯一 XR 帧循环，只在有效跟踪帧用秒数推进本场 Fiber 根。首帧先画环境，不等演员。 |
 | 布景与物件 | 标准材质、实例化批次、烘焙贴图；[自定义布景](../src/mmdVrShowcase/scenery/daylightMaterials.tsx)用 GLSL `ShaderMaterial` 或 `onBeforeCompile`。 | 同几何、贴图和[实例批次](../src/mmdVrShowcase/scenery/SceneryBatch.tsx)。教室日光等用[手写节点材质](../scripts/webgpu-actor/classroomMaterials.jsx)；水面、星空等已登记的 GLSL 程序[离线生成 TSL](../scripts/build-room-nodes.mjs)，运行时编译为 WGSL。普通材质的 WebGL 私有修饰不会自动移植。 |
-| 演员表面与画风 | 原 MMD toon、球面贴图、作者描边；[材质增强](../src/mmdVrShowcase/mmdRuntime/mmdRuntimeMaterials.ts)处理亮部、AO、遮罩与发光等。屏幕和默认 VR 可按演员切换原 MMD 或[仿蓝原](./scenery/azur-promilia-render-study.md#屏幕和默认-webgl-vr)。 | 同一 loader 的 [`createMmdTslPipeline`](../scripts/webgpu-actor/materialAdapter.js) 替换表面并为启用的描边追加绘制组。支持衣柜显隐、换底图、透明度、发光和平衡／明亮色；可按演员选择原 MMD、仿终末地、[仿卡拉彼丘](./scenery/strinova-render-study.md#在舞台上切换)或[仿蓝原](./scenery/azur-promilia-render-study.md)。 |
+| 演员表面与画风 | 原 MMD toon、球面贴图、作者描边；[材质增强](../src/mmdVrShowcase/mmdRuntime/mmdRuntimeMaterials.ts)处理亮部、AO、遮罩与发光等。屏幕和默认 VR 可按演员切换原 MMD、仿蓝原、仿卡拉彼丘和仿终末地。三档接入现有 GLSL 渲染，仿终末地沿用原 PMX 描边。 | 同一 loader 的 [`createMmdTslPipeline`](../scripts/webgpu-actor/materialAdapter.js) 替换表面并为启用的描边追加绘制组。支持衣柜显隐、换底图、透明度、发光和平衡／明亮色，沿用同一组画风选择。仿终末地的额外脸部投影、薄皮透光和平滑描边由 WebGPU 提供。 |
 | 蒙皮与形态存储 | 骨矩阵用骨骼纹理，顶点形态用 Three 数组纹理；材质／描边代理[共享几何](./performance/model-memory.md)，避免按代理重复分配。SDEF/QDEF 在[骨架空间](../src/mmdVrShowcase/stage/loading/rigSpaceSkinning.ts)处理摆放缩放。 | 同一网格的表面与描边在各自渲染上下文[共享骨缓冲](./performance/quest-harbour-2026-11-28.md#表面与描边共享骨矩阵缓冲)。超出设备上限时仍用 Three r187 [骨骼纹理](./performance/model-feature-coverage.md#webgpu-xr-大骨架纹理)，保留原骨编号。表面、轮廓与阴影共用[骨架空间 SDEF](./performance/model-feature-coverage.md#webgpu-xr-的-sdef)；QDEF 仍走线性路径。位置和 UV 形态可由 compute 写回；房间[每个跟踪帧最多准备一次所有演员](../scripts/webgpu-actor/stageActorBackend.js)，供双眼复用。 |
 | 裙摆与接触 | 作者裙刚体、关节、身体和手部／道具代理走 Bullet，固定步长 1/60 秒。手动摆姿另有[裙片显示修正](../src/mmdVrShowcase/mmdRuntime/poseSkirtClearance.ts)。 | 物理开启且该演员的[裙摆驱动就绪](../scripts/webgpu-actor/roomCloth.js)后，只从 Bullet 滤出匹配的作者裙链，再追加手柄、手追和道具槽；其余身体仍走 Bullet。未匹配或初始化失败保留完整作者物理。[WGSL 求解](../experiments/gpu-cloth/clothKernel.js)按 1/72 秒预测、五轮距离约束，并用身体碰撞许可与掌面采样处理接触。手动摆姿的[顶点修正](../scripts/webgpu-actor/poseSkirtDisplay.js)是另一路。 |
 | 裙摆怎样显示 | Bullet 的骨变换进入角色蒙皮，继续绘制原衣和描边。没有 WebGPU compute 或 storage buffer。 | [驱动](../scripts/webgpu-actor/clothDriver.js)上传目标、碰撞体及手部采样所用骨矩阵；借用 [Three 分配的两份 `vec4` 缓冲](../scripts/webgpu-actor/clothSurface.js)传递节点位置与目标。原衣和对应描边按原权重读位移，两眼不重算，显示路径无逐帧 GPU→CPU 回读。原生句柄访问依赖 r187 的内部后端，升级时需复查。 |
@@ -67,12 +67,12 @@
 
 ## 下一轮画风计划
 
-**仿蓝原先完成日光半身精修和 WebGL 接入。** 屏幕与默认 WebGL VR 的演员工具可切这档；另两档仍从 WebGPU XR 选择。[海站稳态归因](./performance/README.md#下一轮海站稳态对照)独立做配对。
+**三档仿画风均可在屏幕观看、默认 WebGL VR 和可选 WebGPU XR 按演员切换。** 附图只绑定明确的原槽和同包底图；换底图后退回无图效果。[海站稳态归因](./performance/README.md#下一轮海站稳态对照)独立做配对。
 
 | 顺序 | 项目 | 改动与验收 |
 |---|---|---|
-| 后续试样 | [仿蓝原衣料](./scenery/azur-promilia-render-study.md) | 脸影、眼线及发束见日光半身对照。另按同光转头和浅布褶皱重看布料法线与 `_ilm_` 通道。 |
+| 本机试样 | [仿蓝原衣料](./scenery/azur-promilia-render-study.md) | 转灯确认配套法线作用于局部浅布，变化较轻，生产沿用当前衣料着色。`_ilm_` 通道含义仍待确认。 |
 | 已精修发束 | [仿卡拉彼丘](./scenery/strinova-render-study.md) | 有可信遮罩时，短亮片留在作者标出的发束里。桌面双眼以三片错高的刘海做转灯和转头对照；缺图仍沿用原有发纹。 |
-| 已精修侧发 | [仿终末地](./scenery/character-toon-references.md#终末地参照同一束光照到白球和角色) | 洛茜受光侧的金色亮面加宽，背光褶面和半透明发梢保留原响应。披肩内衬和金属饰件仍可另做[转灯反光对照](./scenery/endfield-material-study.md#最小实绘与停线标准待做)。 |
+| 已精修侧发和复核反光 | [仿终末地](./scenery/character-toon-references.md#终末地参照同一束光照到白球和角色) | 洛茜受光侧的金色亮面加宽，背光褶面和半透明发梢保留原响应。[转灯实绘](./scenery/endfield-material-study.md#正式管线的实绘复核)确认现行 R/A 的金属亮带随光移动，邻近内衬保住原褶。 |
 
-默认观看使用 [WebGL 材质](../src/mmdVrShowcase/mmdRuntime/webGlActorStyle.ts)、[屏幕演员工具](../src/mmdVrShowcase/screen/ScreenLibrary.tsx)和 [XR 演员工具](../src/mmdVrShowcase/backpack/BackpackWorldTools.tsx)。两端共用[蓝原选槽](../src/mmdVrShowcase/mmdRuntime/azurPromiliaSlots.js)、骨架基准与贴图解码；WebGPU 节点仍随该后端加载。实模对照、原始报告和本机参考图留 `local-review/`。仿卡拉彼丘、仿终末地的 WebGL 移植仍未排期。
+默认观看使用 [WebGL 材质](../src/mmdVrShowcase/mmdRuntime/webGlActorStyle.ts)、[屏幕演员工具](../src/mmdVrShowcase/screen/ScreenLibrary.tsx)和 [XR 演员工具](../src/mmdVrShowcase/backpack/BackpackWorldTools.tsx)。两端共用[选槽](../src/mmdVrShowcase/mmdRuntime/actorStyleSlots.js)、骨架基准与贴图解码；WebGPU 节点仍随该后端加载。实模对照、原始报告和本机参考图留 `local-review/`。

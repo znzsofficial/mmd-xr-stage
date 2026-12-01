@@ -18,7 +18,7 @@ import {actorActions,ActorActivities,type ActivityEntry} from '../interaction/Ac
 import {PoseHudControls} from '../pose/PoseHudControls';
 import {bindRemoteEgg,useRemoteEgg} from '../play/remoteEgg';
 import type {RoomActorStyles} from '../mmdRuntime/roomActorBackend';
-import {actorStyleChoices,actorStyleHint,canChooseActorStyle,webglStyleChoices} from './actorStyleChoices';
+import {actorStyleChoices,actorStyleHint,canChooseActorStyle} from './actorStyleChoices';
 
 const actorStyleRowSpacing = .18;
 
@@ -52,13 +52,11 @@ export function BackpackWorldTools({styles}:{styles?:RoomActorStyles} = {}) {
   const runtimeStyles = useMmdVrStore(s => s.runtimeRef?.styles);
   if (!entry || !instance || draft || (blocked&&!preview) || recovery) return null;
   return <SelectedTools key={`${entry.id}:${instance.runtimeId}`} entry={entry} instance={instance} blocked={blocked} preview={preview}
-    styles={styles ?? runtimeStyles} styleChoices={styles ? actorStyleChoices : webglStyleChoices}/>;
+    styles={styles ?? runtimeStyles}/>;
 }
 
-type StyleChoices = ReadonlyArray<(typeof actorStyleChoices)[number]>;
-
-function SelectedTools({ entry, instance, blocked, preview, styles, styleChoices }: {
-  entry: BackpackEntry; instance: BackpackLive; blocked:boolean; preview:boolean; styles?:RoomActorStyles; styleChoices:StyleChoices;
+function SelectedTools({ entry, instance, blocked, preview, styles }: {
+  entry: BackpackEntry; instance: BackpackLive; blocked:boolean; preview:boolean; styles?:RoomActorStyles;
 }) {
   const t = useLanguageStore(s => s.t);
   const transform = useMmdVrStore(s => (entry.kind === "model" ? s.models : s.objects).find(e => e.id === instance.runtimeId));
@@ -91,7 +89,7 @@ function SelectedTools({ entry, instance, blocked, preview, styles, styleChoices
   const tallDetail=cues||eggPage||page==='wand'||page==='motions';
   const propRow = holding || carries || wandOut;
   const actorStyles = page === 'tools' && entry.kind === 'model' ? styles : undefined;
-  const styleHeight = .32 + (Math.ceil(styleChoices.length / 2) - 1) * actorStyleRowSpacing;
+  const styleHeight = .32 + (Math.ceil(actorStyleChoices.length / 2) - 1) * actorStyleRowSpacing;
   const toolsHeight = (propRow ? 1.2 : .98) + (actorStyles ? styleHeight : 0);
   return <group ref={group} name="backpack-world-tools" scale={0.86} pointerEventsOrder={1} pointerEventsType={{ deny: ["touch", "grab"] }}>
     <group position-y={page==='tools' ? .48-toolsHeight/2 : tallDetail ? -.10 : 0}><HudSheet size={[1.34, page==='tools' ? toolsHeight : tallDetail ? 1.20 : 1.0]} /></group>
@@ -105,7 +103,7 @@ function SelectedTools({ entry, instance, blocked, preview, styles, styleChoices
       {([['body','actorBodyState'],['motions','hudChangeMotion'],['arrange','watchArrange']] as const).map(([id,key],i)=><HudButton key={id} position={[(i-1)*.418,-.325,0]} size={[.39,.15]} variant="quiet" label={t(key)} disabled={id==='body'?actorLocked:locked} onPress={()=>setPage(id)}/>)}
       {(holding||carries)&&<HudButton position={[wandOut ? -.315 : 0,-.55,0]} size={[wandOut ? .59 : 1.22,.14]} label={t(held==='remoteEgg'?(wearer===entry.id?'eggControls':wearer?'eggTransfer':'eggWear'):carries?'propGrip':'propGive')} disabled={locked||(!instance.visible&&held==='remoteEgg')} onPress={()=>{if(held==='remoteEgg'&&wearer!==entry.id)bindRemoteEgg(entry.id);setPage('prop');}}/>}
       {wandOut&&<HudButton position={[(holding||carries) ? .315 : 0,-.55,0]} size={[(holding||carries) ? .59 : 1.22,.14]} label={t('wandResponse')} disabled={locked||!instance.visible} onPress={()=>setPage('wand')}/>}
-      {actorStyles&&<ActorStyleChoice styles={actorStyles} choices={styleChoices} file={entry.file} id={instance.runtimeId} y={propRow ? -.85 : -.635} locked={actorLocked}/>}
+      {actorStyles&&<ActorStyleChoice styles={actorStyles} file={entry.file} id={instance.runtimeId} y={propRow ? -.85 : -.635} locked={actorLocked}/>}
     </>:<>
       <HudLine position={[0, 0.225, 0]} width={1.24} role="muted" text={busy ? t("hudWorking") : `${t(instance.visible ? "hudOnStage" : "hudOnStageHidden")} · ${Math.round(rotation)}° · ${formatMmdVrModelScale(scale)}`} />
       <HudButton position={[-0.315, 0.06, 0]} label={t("hudMove")} size={[0.59, 0.15]} disabled={locked} onPress={() => useBackpack.getState().beginPlace(entry.id)} />
@@ -120,13 +118,13 @@ function SelectedTools({ entry, instance, blocked, preview, styles, styleChoices
   </group>;
 }
 
-function ActorStyleChoice({styles,choices,file,id,y,locked}:{styles:RoomActorStyles;choices:StyleChoices;file:File;id:string;y:number;locked:boolean}) {
+function ActorStyleChoice({styles,file,id,y,locked}:{styles:RoomActorStyles;file:File;id:string;y:number;locked:boolean}) {
   const t=useLanguageStore(s=>s.t);
   const state=useSyncExternalStore(styles.subscribe,()=>styles.read(id,file));
   const hint = actorStyleHint(state);
   return <group name="actor-style-choice" position-y={y}>
     <HudLine position={[0,.15,0]} width={1.22} role="muted" text={hint?`${t('actorStyle')} · ${t(hint)}`:t('actorStyle')}/>
-    {choices.map(([mode, key], i) => <HudButton key={mode} position={[(i % 2 - .5) * .63, -Math.floor(i / 2) * actorStyleRowSpacing, 0]} size={[.59,.15]} variant="tab"
+    {actorStyleChoices.map(([mode, key], i) => <HudButton key={mode} position={[(i % 2 - .5) * .63, -Math.floor(i / 2) * actorStyleRowSpacing, 0]} size={[.59,.15]} variant="tab"
       label={t(key)} active={mode === state?.mode} disabled={locked || !canChooseActorStyle(state, mode)}
       onPress={() => styles.choose(id, file, mode)}/>)}
   </group>;

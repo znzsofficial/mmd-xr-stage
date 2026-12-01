@@ -1,18 +1,26 @@
 import type { TextureResolver, ThreeMmdModel } from '@yohawing/three-mmd-loader';
 import type { Texture } from 'three';
+import type { ActorStyleInput, HybridStyleRole } from './actorStyleSlots.js';
 import type { AzurFaceInput, AzurRole } from './azurPromiliaSlots.js';
 import type { ActorStyleMode, ActorStyleState } from './roomActorBackend';
 
 export type ActorStyleSource = { file: File; resolver: TextureResolver; companionFiles: readonly File[] };
-type StyleMaps = { face: Map<number, { field: Texture }> };
+export type StyledMode = Exclude<ActorStyleMode, 'mmd'>;
+export type ActorStyleMaps = {
+  face: ReadonlyMap<number, { field: Texture; ramp?: Texture }>;
+  cloth: ReadonlyMap<number, Texture>;
+  hair: ReadonlyMap<number, Texture>;
+};
 type StylePlan = {
-  hasBase: false;
-  hybridSlots: Partial<Record<AzurRole, number[]>>;
+  hasBase: boolean;
+  hybridSlots: Partial<Record<AzurRole | HybridStyleRole, readonly number[]>>;
+  inputs: readonly ActorStyleInput[];
+  hairInputs: readonly ActorStyleInput[];
   azur: { slots: ReadonlyMap<number, AzurRole>; faceInputs: readonly AzurFaceInput[] };
 };
 
 export function createActorStyle(model: ThreeMmdModel, source: ActorStyleSource, plan: StylePlan, adapter: {
-  prepareStyle(model: ThreeMmdModel, maps: StyleMaps | undefined, mode: ActorStyleMode): boolean;
+  prepareStyle(model: ThreeMmdModel, maps: ActorStyleMaps | undefined, mode: StyledMode): boolean;
   setStyle(model: ThreeMmdModel, mode: ActorStyleMode): boolean;
 }, notify: () => void): {
   readonly snapshot: ActorStyleState;

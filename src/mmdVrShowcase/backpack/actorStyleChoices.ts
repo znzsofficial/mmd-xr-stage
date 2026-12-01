@@ -5,8 +5,6 @@ export const actorStyleChoices = [
   ['strinova', 'actorStyleStrinova'], ['azurPromilia', 'actorStyleAzurPromilia'],
 ] as const;
 
-export const webglStyleChoices = [actorStyleChoices[0], actorStyleChoices[3]] as const;
-
 export function actorStyleHint(state: Readonly<ActorStyleState> | null) {
   const hasAlternatives = state?.availableModes?.some(mode => mode !== 'mmd');
   if (hasAlternatives === false || state?.phase === 'unavailable') return 'actorStyleNoMaps';

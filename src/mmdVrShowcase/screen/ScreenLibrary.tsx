@@ -14,7 +14,7 @@ import {useRemoteEgg} from '../play/remoteEgg';
 import {actorActions,ActorActivities,type ActivityEntry} from '../interaction/ActorActivities';
 import {PoseScreenControls} from '../pose/PoseControls';
 import type {ScreenCloseUp} from './upperBodyView';
-import { actorStyleHint, canChooseActorStyle, webglStyleChoices } from '../backpack/actorStyleChoices';
+import { actorStyleChoices, actorStyleHint, canChooseActorStyle } from '../backpack/actorStyleChoices';
 import type { RoomActorStyles } from '../mmdRuntime/roomActorBackend';
 
 function give(id:string,toy:Toy,hand:Hand,room:SceneryId){
@@ -160,7 +160,7 @@ function ScreenActorStyle({styles,file,id,locked}:{styles:RoomActorStyles;file:F
   const hint=actorStyleHint(state);
   return <fieldset className="screen-actor-style">
     <legend>{t('actorStyle')}</legend>
-    <div>{webglStyleChoices.map(([mode,key])=><button key={mode} aria-pressed={state?.mode===mode}
+    <div>{actorStyleChoices.map(([mode,key])=><button key={mode} aria-pressed={state?.mode===mode}
       disabled={locked||!canChooseActorStyle(state,mode)} onClick={()=>styles.choose(id,file,mode)}>{t(key)}</button>)}</div>
     <small role="status">{hint?t(hint):null}</small>
   </fieldset>;
