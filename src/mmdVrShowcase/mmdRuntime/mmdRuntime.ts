@@ -12,7 +12,8 @@ import * as THREE from "three";
 import { placementLoaderProfile } from '../diagnostics/placementWork';
 import {mountedModelBytePool, type ModelByteLease} from './mountedModelBytes';
 import { PhysicsPoseDisplay } from "./physicsPoseDisplay";
-import type { ModelLoadTiming, RoomActorBackend, RoomActorBinding } from './roomActorBackend';
+import type { ModelLoadTiming, RoomActorBackend, RoomActorBinding, RoomActorStyles } from './roomActorBackend';
+import { createWebGlActorStyle, createWebGlStyleKey } from './webGlActorStyle';
 import {
   bodyDisplay, clearPoseForRebind, presentEvaluatedPose, releaseRemovedPose, restoreHiddenPose,
   restorePoseBeforeFrame, seedEditedSkirt, type ActorDisplayEntry,
@@ -100,6 +101,9 @@ export type MmdAddModelOptions = {
 };
 
 export type MmdRuntimeHandle = {
+  readonly styles?: RoomActorStyles;
+  /** Submit finished style work after the displayed pose, including a held frame. */
+  prepareActorStyles?: () => void;
   hasCameraTrack: boolean;
   duration: number;
   selectedId: string | null;
@@ -151,6 +155,7 @@ export type MmdRuntimeHandle = {
 };
 
 type RuntimeEntryWithPhysics = ActorDisplayEntry & {
+  webGlStyle?: ReturnType<typeof createWebGlActorStyle>;
   manualMorphs?: ReturnType<typeof packMorphOverrides>;
   manualRestBound?: boolean;
   modelBytes?: ModelByteLease;
@@ -330,6 +335,25 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
     if (disposed) throw new DOMException("MMD runtime disposed", "AbortError");
   };
   const entries = new Map<string, RuntimeEntryWithPhysics>();
+  const webGlStyleKey = actorBackend ? undefined : createWebGlStyleKey();
+  const styledEntries = new Set<RuntimeEntryWithPhysics>();
+  const styleListeners = new Set<() => void>();
+  const notifyStyles = () => { for (const listener of styleListeners) listener(); };
+  function styleEntry(id: string, file: File) {
+    const entry = entries.get(id);
+    return !disposed && entry?.modelFile === file ? entry : undefined;
+  }
+  const styles: RoomActorStyles | undefined = webGlStyleKey ? {
+    subscribe(listener) { styleListeners.add(listener); return () => { styleListeners.delete(listener); }; },
+    read: (id, file) => styleEntry(id, file)?.webGlStyle?.snapshot ?? null,
+    choose(id, file, mode) {
+      const entry = styleEntry(id, file);
+      const style = entry?.webGlStyle;
+      if (!entry || !style) return;
+      style.choose(mode);
+      if (entries.get(id) === entry && (style.snapshot.requested !== 'mmd' || style.snapshot.mode !== 'mmd')) styledEntries.add(entry);
+    },
+  } : actorBackend?.styles;
   const byteLeases = new Set<ModelByteLease>(); // includes loads not published to entries yet
   function releaseBytes(lease?: ModelByteLease) {
     if (lease) { lease.release(); byteLeases.delete(lease); }
@@ -443,17 +467,22 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
   function removeEntry(id: string) {
     const entry = entries.get(id);
     if (!entry) return;
+    styledEntries.delete(entry);
     releaseBytes(entry.modelBytes);
     endPose(id);scene.remove(entry.model.root);
     releaseRemovedPose(entry);
     disposeEntryPhysics(entry);
-    try { entry.actorBinding?.dispose(); }
+    try {
+      entry.webGlStyle?.dispose();
+      entry.actorBinding?.dispose();
+    }
     finally {
       entries.delete(id);
       lastPhysicsSeconds.delete(id);
       if (selectedId === id) selectedId = entries.keys().next().value ?? null;
       recomputeGlobal();
       disposeModelObject(entry);
+      if (entry.webGlStyle) notifyStyles();
     }
   }
 
@@ -686,6 +715,10 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
       bindPose, milkOutlet, createWorld, displayHands,
     };
     try {
+      // Capture the shared authored texture before wardrobe can replace it.
+      // The normal WebGL model/GPU preparation and Bullet world stay in use.
+      if (webGlStyleKey) entry.webGlStyle = createWebGlActorStyle(model,
+        { file:modelFile, resolver:textureResolver, companionFiles }, webGlStyleKey, notifyStyles);
       entry.wardrobe = resumeWardrobeModel(model.mesh,modelFile,model);
       model.root.userData.mmdVisualScale = entry.transform.scale;
       // Tag root + meshes so post FX (DOF lock / selective bloom) can target a model id.
@@ -702,13 +735,17 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
       assertCurrent();
     } catch (error) {
       disposeEntryPhysics(entry);
-      try { actorBinding?.dispose(); }
+      try {
+        entry.webGlStyle?.dispose();
+        actorBinding?.dispose();
+      }
       finally { disposeModelObject(entry); }
       throw error;
     }
     scene.add(model.root);
     entries.set(id, entry);
     refreshMaterialTextures(entry);
+    if (entry.webGlStyle) notifyStyles();
 
     return {
       entry,
@@ -730,6 +767,7 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
     const assertCurrent = () => { if (stale()) throw new DOMException('Stage changed', 'AbortError'); };
     const snapshots = [...entries.values()].map((entry) => ({
       id: entry.id,
+      style: entry.webGlStyle?.snapshot.requested,
       bodyAnimation: entry.bodyAnimation,
       bodyProfile: entry.bodyProfile,
       faceAnimation: entry.faceAnimation,
@@ -775,6 +813,7 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
         applyMaterialVisibility(entry);
         applyMaterialOverrides(entry, lightingContext());
         refreshMaterialTextures(entry);
+        if (snap.style && snap.style !== 'mmd') styles?.choose(entry.id, entry.modelFile, snap.style);
       }
       selectedId = previousSelected && entries.has(previousSelected)
         ? previousSelected
@@ -860,6 +899,23 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
   }
 
   return {
+    styles,
+    prepareActorStyles() {
+      if (disposed || !webGlStyleKey || !styledEntries.size) return;
+      let keyReady = false;
+      for (const entry of styledEntries) {
+        const style = entry.webGlStyle;
+        if (!style || !entry.visible || !entry.model.root.visible || !entry.model.root.parent) continue;
+        if (!style.frame()) {
+          if (style.snapshot.requested === 'mmd') styledEntries.delete(entry);
+          continue;
+        }
+        if (!keyReady) {
+          webGlStyleKey.read(directionalLight);
+          keyReady = true;
+        }
+      }
+    },
     get hasCameraTrack() {
       return hasCameraTrack;
     },
@@ -1250,6 +1306,7 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
       disposed = true;
       for (const lease of byteLeases) releaseBytes(lease);
       for (const id of [...entries.keys()]) removeEntry(id);
+      styleListeners.clear();
       lastPhysicsSeconds.clear();
       selectedId = null;
       duration = 0;

@@ -8,6 +8,7 @@ import { resetMmdVrClock } from "./stage/mmdVrClock";
 import { resetViewOnMenuSwitch } from "./scenery/catalog";
 import {fitsWebgpuRoom,supportsWebgpuRoom} from './xr/floorBackend';
 import { normalizeMmdVrModelScale } from "./settings/mmdVrAdjustments";
+import type { RoomActorStyles } from './mmdRuntime/roomActorBackend';
 
 export { normalizeMmdVrHeightOffset, normalizeMmdVrModelScale } from "./settings/mmdVrAdjustments";
 
@@ -41,6 +42,7 @@ export type MmdVrMaterialState = {
 };
 
 export type MmdVrRuntimeRef = {
+  readonly styles?: RoomActorStyles;
   getWardrobe?: (id:string,file:File)=>import('./wardrobe/model').WardrobeModel|null;
   invalidateWardrobe?: ()=>void;
   setMaterialVisible: (modelId: string, materialName: string, visible: boolean) => void;

@@ -2,7 +2,7 @@ import { useLanguageStore } from '../../languageStore';
 import { useBackpack, type BackpackEntry } from '../backpack/store';
 import { nextMmdVrModelScale, previousMmdVrModelScale } from '../settings/mmdVrAdjustments';
 import { useMmdVrStore } from '../mmdVrStore';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { hasToyStation, isStoryRoom, shelfToys, STORIES, TOYS, toyLabel, type Hand, type Toy, type StoryRoom } from '../play/propCatalog';
 import { canGiveTo, giveScreenToy, ownerOf, requestScreenWristUse, useStagePlay } from '../play/stagePlay';
 import type { SceneryId } from '../scenery/catalog';
@@ -14,6 +14,8 @@ import {useRemoteEgg} from '../play/remoteEgg';
 import {actorActions,ActorActivities,type ActivityEntry} from '../interaction/ActorActivities';
 import {PoseScreenControls} from '../pose/PoseControls';
 import type {ScreenCloseUp} from './upperBodyView';
+import { actorStyleHint, canChooseActorStyle, webglStyleChoices } from '../backpack/actorStyleChoices';
+import type { RoomActorStyles } from '../mmdRuntime/roomActorBackend';
 
 function give(id:string,toy:Toy,hand:Hand,room:SceneryId){
   if(canGiveTo(useBackpack.getState().live[id],hand))giveScreenToy(id,toy,hand,room);
@@ -86,6 +88,7 @@ function ScreenCues({room,locked,view}:{room:StoryRoom;locked:boolean;view?:()=>
 function SelectedItem({entry,locked,frame,closeUp,move,choice,setChoice,suspended,close,openBackpack}:{entry:BackpackEntry;locked:boolean;frame:()=>void;closeUp?:ScreenCloseUp;move:()=>void;choice:Toy|null;setChoice:(toy:Toy)=>void;suspended:boolean;close:()=>void;openBackpack:()=>void}) {
   const t=useLanguageStore(s=>s.t),b=useBackpack(),live=b.live[entry.id];
   const transform=useMmdVrStore(s=>(entry.kind==='model'?s.models:s.objects).find(e=>e.id===live?.runtimeId));
+  const styles=useMmdVrStore(s=>s.runtimeRef?.styles);
   const stage=useMmdVrStore.getState(), prop=useStagePlay(s=>s.character), motions=b.entries.filter(e=>e.kind==='motion');
   const room=useMmdVrStore(s=>s.prefs.scenery),localToy=isStoryRoom(room)?STORIES[room].toy:null;
   const wearing=useRemoteEgg(s=>s.assetId===entry.id);
@@ -135,7 +138,7 @@ function SelectedItem({entry,locked,frame,closeUp,move,choice,setChoice,suspende
       {([['wardrobe','actorWardrobe'],['pose','actorPose'],['observe','actorObservation']] as const).map(([id,key])=><button key={id} disabled={locked||!live.visible} onClick={()=>setEditor(id)}>{t(key)}</button>)}
       <button disabled={locked||!live.visible} onClick={()=>setEditor('body')}>{t('actorBodyState')}</button>
       <button disabled={locked||!transform} onClick={()=>setEditor('position')}>{t('watchArrange')}</button><button disabled={locked} onClick={()=>setEditor('motion')}>{t('hudMotions')}</button>
-    </div></>:positioning}
+    </div>{styles&&<ScreenActorStyle styles={styles} file={entry.file} id={live.runtimeId} locked={locked||!live.visible}/>}</>:positioning}
     <div className="screen-buttons"><button onClick={frame}>{t('screenFit')}</button><button disabled={locked} onClick={()=>stage.enqueueVisibilityToggle(live.runtimeId)}>{t(live.visible?'screenHideAsset':'screenShowAsset')}</button></div>
     {entry.kind==='model'&&<fieldset className="screen-props"><legend>{t('storyProp')}</legend>
       <select disabled={locked} aria-label={t('storyProp')} value={toy} onChange={e=>{const item=shelfToys.find(v=>v===e.target.value);if(item)setChoice(item);}}>{shelfToys.map(v=><option value={v} key={v}>{t(toyLabel(v,room))}</option>)}</select>
@@ -149,4 +152,16 @@ function SelectedItem({entry,locked,frame,closeUp,move,choice,setChoice,suspende
     </fieldset>}
     <button disabled={locked} onClick={()=>b.putAway(entry.id)}>{t('hudPutAway')}</button>
   </section>}</aside>;
+}
+
+function ScreenActorStyle({styles,file,id,locked}:{styles:RoomActorStyles;file:File;id:string;locked:boolean}) {
+  const t=useLanguageStore(s=>s.t);
+  const state=useSyncExternalStore(styles.subscribe,()=>styles.read(id,file));
+  const hint=actorStyleHint(state);
+  return <fieldset className="screen-actor-style">
+    <legend>{t('actorStyle')}</legend>
+    <div>{webglStyleChoices.map(([mode,key])=><button key={mode} aria-pressed={state?.mode===mode}
+      disabled={locked||!canChooseActorStyle(state,mode)} onClick={()=>styles.choose(id,file,mode)}>{t(key)}</button>)}</div>
+    <small role="status">{hint?t(hint):null}</small>
+  </fieldset>;
 }

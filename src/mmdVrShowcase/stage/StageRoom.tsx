@@ -285,6 +285,7 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
     const handle = runtimeRef.current;
     if (!handle) return;
     setRuntimeRef({
+      styles: handle.styles,
       getWardrobe: (id,file) => {
         const wardrobe = isRoomStale() ? null : handle.getWardrobe?.(id,file) ?? null;
         if (wardrobe) floorShadow?.observeWardrobe(wardrobe);
@@ -743,6 +744,7 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
     // layers, without re-evaluating VMD or dispatching idle GPU pose work.
     const propMorphChanged=propDisplay.consumeMorphChange();
     backend?.prepareRender(evaluate||propMorphChanged);
+    if (!inXR || frame?.session.visibilityState === 'visible') rt.prepareActorStyles?.();
     stockingRoom.current?.advance(evaluate||propMorphChanged);
     milkRoom.current?.advance(delta,frame);
     if (floorShadow && sunRef.current) {

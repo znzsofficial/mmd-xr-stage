@@ -1,6 +1,6 @@
 import { loadAzurFaceMaps } from './azurFaceMaps.js';
-import { loadClothDetails } from './endfieldCloth.js';
-import { loadFaceDetails } from './endfieldFace.js';
+import { loadClothDetails } from './endfieldClothMaps.js';
+import { loadFaceDetails } from './endfieldFaceMaps.js';
 import { loadStrandMasks } from './strandMasks.js';
 
 // Inflate and validate optional data on a disposable worker, not on the XR

@@ -1,0 +1,15 @@
+{
+  "revision": "4538713331350853902c8b30e1e14fe2f9cd1a24",
+  "dist": {
+    "files": 590,
+    "sha256": "405f4ba86e7b1d787658b718f9eaba7c17597685368dac58c9a8fe2798028f76"
+  },
+  "assets": {
+    "assets/PlanetPhysics-C37RrZq2.js": "9001f85f849480ff4491815da24597d21c5a3a17a325cbed616bfb1c9f4543f7",
+    "assets/actorStyleMaps.worker-NkpYEUYA.js": "b477ad200959b3b84ac37814130685e431ff8bb4ff22bfa9b149e4b08a619646",
+    "assets/emulate-arA214vS.js": "5ea99ec4ea6451366384bcb6ab472ab437d2b68078f6de26cfdbb9ca332adbdb",
+    "assets/index-1gBenG-Z.js": "c6aacb1793f9e5f356992c01c7552db656997facb8baccac7e7b8861452e3e2e",
+    "assets/rapier-BnHEg1-m.js": "fe98a502b4515bc0d4f18a42d4ca64051de3f1f6bb50a9deab79cc3842ce645b",
+    "assets/stage-host-iRBwnuXY.js": "f8da060206445f6c0cf7237a23afffa8e64ccf7987b6a6f1ff553f7d65082fc2"
+  }
+}

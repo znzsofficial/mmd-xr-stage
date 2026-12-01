@@ -1,20 +1,12 @@
 import { DataTexture } from 'three';
-import { azurFaceStem } from './azurPromiliaSlots.js';
-import { attachClothNormalVariance } from './endfieldCloth.js';
+import { azurFaceStem } from '../../src/mmdVrShowcase/mmdRuntime/azurPromiliaSlots.js';
+import { attachClothNormalVariance } from './endfieldClothMaps.js';
+
+export { disposeActorStyleMaps } from '../../src/mmdVrShowcase/mmdRuntime/disposeActorStyleMaps.js';
 
 const folder = f => (f.webkitRelativePath || f.name).replaceAll('\\','/').split('/').slice(0,-1).join('/');
 const factory = () => new Worker(new URL('./actorStyleMaps.worker.js',import.meta.url),{type:'module'});
 const emptyMaps = () => ({cloth:new Map(),face:new Map(),hair:new Map()});
-
-// Decoders can share one atlas across several draws. Dispose each owned
-// texture once, after the adapter has retired everything that samples it.
-export function disposeActorStyleMaps(maps) {
-  if (!maps) return;
-  const textures = new Set(maps.cloth.values());
-  for (const t of maps.hair?.values() ?? []) textures.add(t);
-  for (const {field,ramp} of maps.face.values()) { textures.add(field); if (ramp) textures.add(ramp); }
-  for (const t of textures) t.dispose();
-}
 
 function textures(result) {
   const made = new Map();

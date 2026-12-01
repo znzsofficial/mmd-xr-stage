@@ -1,5 +1,6 @@
 import { mix, normalView, positionViewDirection, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
 import { actorHeadFrame } from './actorHeadFrame.js';
+import { azurFaceProfile } from '../../src/mmdVrShowcase/mmdRuntime/azurFaceProfile.js';
 import { actorKeyLight } from './hybridToon.js';
 import { mmdStylePigment } from './mmdStylePigment.js';
 import { toonBand } from './toonBand.js';
@@ -18,7 +19,7 @@ function faceLighting(mesh, light, surface, field, originalDiffuse) {
   // A rounded cheek envelope in interocular units keeps the nose triangles
   // from splitting the terminator. Ease back to surface light behind the eyes.
   const portrait = smoothstep(.03, .42, offset.dot(forward));
-  const jaw = smoothstep(.15, 1, down);
+  const jaw = smoothstep(azurFaceProfile.jawBegin, azurFaceProfile.jawEnd, down);
   const cheek = x.mul(jaw.mul(.28).add(.82)).clamp(-.98, .98);
   const cheekNormal = vec2(cheek, cheek.pow2().oneMinus().sqrt());
   let lit = mix(.74, toonBand(-.22, .30, cheekNormal.dot(direction)), horizontalWeight);
@@ -28,10 +29,11 @@ function faceLighting(mesh, light, surface, field, originalDiffuse) {
     const st = uv(), u = direction.x.lessThan(0).select(st.x.oneMinus(), st.x);
     const arrival = texture(field).sample(vec2(u, st.y)).r;
     const azimuth = direction.y.clamp(-1, 1).acos().div(Math.PI);
-    const mapped = toonBand(-.085, .10, arrival.sub(azimuth));
+    const mapped = toonBand(azurFaceProfile.fieldBandLow, azurFaceProfile.fieldBandHigh, arrival.sub(azimuth));
     // Ease through the atlas mirror at front/back and through a light overhead.
     const sideWeight = smoothstep(.06, .28, direction.x.abs());
-    lit = mix(lit, mapped, sideWeight.mul(horizontalWeight).mul(originalDiffuse));
+    const fieldWeight = mix(azurFaceProfile.fieldAtCheek, azurFaceProfile.fieldAtChin, jaw);
+    lit = mix(lit, mapped, fieldWeight.mul(sideWeight).mul(horizontalWeight).mul(originalDiffuse));
   }
 
   // A low-amplitude tint under each eye keeps the authored cheek paint visible.

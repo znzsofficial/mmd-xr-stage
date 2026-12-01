@@ -1,6 +1,6 @@
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RedFormat } from 'three';
-import { azurFaceStem } from './azurPromiliaSlots.js';
-import { mapDirectory, matchingPack, stylePngRows } from './endfieldCloth.js';
+import { azurFaceStem } from '../../src/mmdVrShowcase/mmdRuntime/azurPromiliaSlots.js';
+import { mapDirectory, matchingPack, stylePngRows } from './endfieldClothMaps.js';
 
 async function faceFile(diffuse, stem, files) {
   const matches = files.filter(f => azurFaceStem(f.name, 'sdf__r0y0') === stem);

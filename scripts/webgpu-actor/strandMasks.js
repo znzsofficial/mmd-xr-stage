@@ -1,5 +1,5 @@
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RedFormat } from 'three';
-import { mapDirectory, rgba8 } from './endfieldCloth.js';
+import { mapDirectory, rgba8 } from './endfieldClothMaps.js';
 
 // An explicitly painted accessory to the *actual diffuse*; a generic _Mask,
 // matcap or bright diffuse texel does not identify a strand highlight.

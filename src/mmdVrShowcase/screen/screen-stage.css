@@ -61,6 +61,10 @@
 .screen-actor-activities{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem;margin:0 0 .75rem}
 .screen-actor-activities button{min-width:0;min-height:2.75rem;padding-inline:.25rem}
 .screen-stage .screen-actor-primary button{padding:.55rem .65rem;min-height:2.75rem;text-align:left}
+.screen-actor-style{min-width:0;border:0;padding:0;margin:0 0 .85rem;color:var(--quiet)}
+.screen-actor-style legend{padding:0;margin-bottom:.32rem}
+.screen-actor-style>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem}
+.screen-actor-style small:not(:empty){display:block;margin-top:.28rem}
 .screen-actor-home > .screen-buttons{border-top:1px solid var(--line);padding-top:.75rem}
 .screen-actor-sheet > .screen-actor-home{border:0;padding:0}
 .screen-motion-list{margin:.8rem 0}.screen-motion-list summary{cursor:pointer;font-weight:600}
