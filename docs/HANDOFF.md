@@ -2,19 +2,19 @@
 
 **当前正式版 [`b67d762`](https://793d7c44.mmd-xr-stage.pages.dev)。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [发布记录](./release-history.md#发布记录)。本机 `dist/` 与 `stage-release.local` 仍是这份制品，入口 `assets/index-BxUqQdlf.js`。覆盖前按[发布流程](./deployment.md#从上一版制品生成旧标签页清单)登记固定部署 `793d7c44`。
 
-## 本轮已完成
+## 当前性能主线
+
+**主线：角色放下后，开物理持续播舞少掉帧。** 从[海站稳态对照](./performance/README.md#下一轮海站稳态对照)接，先用默认 WebGL 和已知重衣样本复现同一舞段的反复慢帧，普通演员作对照。分开量演员 CPU、Bullet／触觉和双眼 GPU；改动须让同段慢帧反复减少，原衣、动作和接触维持原样。放置、编译及切换帧另计；[冷首帧异步准备与上传重叠](./performance/README.md#冷首帧接续实验)暂缓。
+
+**当前基线。** 正式版已走通海站重角色的两后端同段播舞，WebGPU 接管下摆后留在 Bullet 的作者刚体 **623→348**；这趟只核对工作量，帧时待同档复测。Quest 3S 仍缺[实得 72 Hz 两后端短配对](./performance/next-quest-export.md#海站72-hz-两后端短对照)及 [WebGPU 周边细节单变量对照](./performance/next-quest-export.md#海站长椅72-hz-周边细节对照)；按短测结果决定长测和进程内存回访。
+
+**暂缓。** WebGL 首次切画风仍需编译；暂停物理已量步进与触觉查询，休眠／首次接触恢复还没做。KTX2 与 SMAA 有桌面试样，保留 WebP 和现有 MSAA；Compute 蒙皮、TAAU 未做原型，Render Bundles／单遍双眼等 Three 升级再看。[取舍与证据](./performance/README.md#当前版本与回访条件)
+
+## 近期已完成
 
 - **WebGPU 放人贴图上传已优化。** [大 PNG 后台准备](./performance/README.md#12-月-2-日大-png-的后台准备)已上线。海站四张 2048² 底图的单张上传调用由约 **27–35 ms 降到 1.0–1.7 ms**，贴图阶段超过 20.83 ms 的回调间隔每趟 **4→0**。桌面模拟双眼基本逐像素一致；从确认到出画的总等待未见稳定缩短。1,228 项舞台＋60 项工具测试、589 个旧 URL 通过。当前版未测 Quest。
 - **冷首帧等待已定位。** 双眼绘制约 **1.3 ms**，同步首帧的队列回执约 **546–548 ms**。实绘上下文的 [8 条管线异步对照](./performance/README.md#12-月-2-日冷首帧异步管线对照)把提交后等待降到 **5.5–11.8 ms**，整体等待未稳定改善；正式版保留同步。此前[直接预编译、分帧预建节点](./performance/README.md#12-月-2-日首绘预热试验)也已实测并搁置。
 - **上一轮已上线。** 准备页启动台带 13 张空场预览；[三档仿画风](./xr-rendering-stack.md#下一轮画风计划)覆盖屏幕和两种 VR 后端，WebGL 两档复切程序链接 **7／6→0／0**。[长袖局部修正](./performance/gpu-cloth-lab.md#上衣穿过长袖的显示修正)盖回胸前露片，挂臂袖链在 Bullet，腰裙走 GPU；部分边缘仍有几何交线。蓝原浅布试样改善轻微，终末地现有内衬／腕环反光已复核。
-
-## 压缩后从这里接
-
-**主线：海站点地放人，尽早看到完整双眼。** 下一项是[试把原 MMD 颜色管线的异步准备与贴图上传重叠](./performance/README.md#冷首帧接续实验)。还没做重叠原型。用同一原衣、同机位和同实际电源档交替比较冷首放／复放；以确认到完整双眼提交、到队列回执、整段最长间隔为准。像素、裙摆接管、另一演员与退场验证一并过关后再上线。
-
-**设备待验。** 海站桌面稳态 9,861 个回调未见持续慢帧。Quest 3S 仍缺[实得 72 Hz 两后端短配对](./performance/next-quest-export.md#海站72-hz-两后端短对照)及 [WebGPU 周边细节单变量对照](./performance/next-quest-export.md#海站长椅72-hz-周边细节对照)；按短测结果决定长测和进程内存回访。桌面时间与头显呈现单列。
-
-**暂缓。** WebGL 首次切画风仍需编译；暂停物理已量步进与触觉查询，休眠／首次接触恢复还没做。KTX2 与 SMAA 有桌面试样，保留 WebP 和现有 MSAA；Compute 蒙皮、TAAU 未做原型，Render Bundles／单遍双眼等 Three 升级再看。[取舍与证据](./performance/README.md#当前版本与回访条件)
 
 ## 正式站能做什么
 

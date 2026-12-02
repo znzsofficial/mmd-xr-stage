@@ -61,7 +61,7 @@ WebGPU 沿用上述混合布局。每个加载的 PMX 对象各自持有布料�
 | 多景共用的天空、灯、网格和地台 | [`stage/StageEnvironment.tsx`](../src/mmdVrShowcase/stage/StageEnvironment.tsx) 只按当前房间的配置和画质绘制布景。新放置与移动已有资产都由 [`BackpackPlacement.tsx`](../src/mmdVrShowcase/backpack/BackpackPlacement.tsx) 拾取和校验：按下预览，松开有效落点才提交。 |
 | 共用灯光预设或布景的灯光覆盖值 | 六套预设在 [`stage/lighting.ts`](../src/mmdVrShowcase/stage/lighting.ts)，单景覆盖值在 [`scenery/roomSets.tsx`](../src/mmdVrShowcase/scenery/roomSets.tsx)。房间求值一次，让布景与 MMD 角色共用同一个主光源。 |
 | 摄影棚实景灯控 | [`velvetLight.ts`](../src/mmdVrShowcase/scenery/velvet/velvetLight.ts) 保存本页灯轨和强度。只有私摄棚订阅调节，`StageRoom` 将同一组灯光参数同时交给布景和 PMX；换档不重建房间。 |
-| 增加能用射线点击的场内机关 | [`useSceneAction`](../src/mmdVrShowcase/scenery/input/useSceneAction.ts) 管鼠标点选、XR 按下归属、松开复验及输入中断。喜房帘绳和灯台共用它；遮挡、动画、改变哪盏灯及是否跨房保留仍归各自布景。[两种拟议的接入例子](./gameplay/interactive-scene-studies.md) |
+| 增加能用射线点击的场内机关 | [`useSceneAction`](../src/mmdVrShowcase/scenery/input/useSceneAction.ts) 管鼠标点选、XR 按下归属、松开复验及输入中断。喜房帘绳和灯台共用它；遮挡、动画、改变哪盏灯及是否跨房保留仍归各自布景。[霜岬回波接入提案](./gameplay/interactive-scene-studies.md) |
 | 星球的测站、风口、到站镜头 | [`windAtlas.ts`](../src/mmdVrShowcase/scenery/planet/windAtlas.ts) 每个目的地持有自己的测站、设备类型与机位键，屏幕到站、阴影和碰撞均引用同一测站；[`moonSurface.ts`](../src/mmdVrShowcase/scenery/planet/moonSurface.ts) 提供径向地形和对应网格，无需挂载 React 组件即可检查脚底与壳面。 |
 | 母星航向盘与仪表底座 | [航向刻度](../src/mmdVrShowcase/scenery/planet/departureDial.ts)按每条风道的真实出发点生成。航线牌用[固定安装坐标与分段实体盒](../src/mmdVrShowcase/scenery/planet/windTerminalLayout.ts)，喷嘴经[实际壳面三角形](../src/mmdVrShowcase/scenery/planet/windCollarBed.ts)贴地；采谱读头的[背板和支架](../src/mmdVrShowcase/scenery/planet/surveyHardware.ts)也供碰撞与视线复用。 |
 | 恢复旧星系摆位 | 屏幕和 XR 共用的房间入口在加载演员前调用 [`restoreNorthDeck.ts`](../src/mmdVrShowcase/scenery/planet/restoreNorthDeck.ts)。旧 07 干台上的角色和物件避开北台已有落点，继续使用原布局的动作绑定和播放进度。 |
