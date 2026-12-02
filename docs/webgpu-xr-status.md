@@ -4,7 +4,7 @@
 
 **[正式 WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [固定版本记录](./release-history.md)。** 默认 XR 和屏幕观看用 WebGL；在准备页的「观看设置」可改选 WebGPU XR。两端沿用同一背包与 3 人＋3 物布局，可按演员切换原 MMD、[仿蓝原](./scenery/azur-promilia-render-study.md)、[仿卡拉彼丘](./scenery/strinova-render-study.md#在舞台上切换)及仿终末地。[两端画风差别](./xr-rendering-stack.md#画面材质与计算) · [站前公园至四馆门前](./scenery/harbour-city.md)。
 
-两端共用[可撕丝袜](./performance/actor-tools-regression.md#外置丝袜的裂口与覆盖)和[半透明搭档换姿](./performance/actor-tools-regression.md#搭档姿势单腿编辑与重新跨入)。当前固定制品 [`1d3806a`](https://5f1b67e1.mmd-xr-stage.pages.dev) 修正[授权后取消与恢复布局](./architecture/maintenance.md#当前维护顺序)，保留[大 PNG 后台准备](./performance/README.md#12-月-2-日大-png-的后台准备)。接下来优先[角色在场后的持续帧率](./performance/README.md#下一轮海站稳态对照)。当前版未测 Quest 实戴帧率；上线检查按[功能提交](./release-history.md#发布记录)查。
+两端共用[可撕丝袜](./performance/actor-tools-regression.md#外置丝袜的裂口与覆盖)和[半透明搭档换姿](./performance/actor-tools-regression.md#搭档姿势单腿编辑与重新跨入)。当前固定制品 [`a90e384`](https://33283e0b.mmd-xr-stage.pages.dev) 延续 `1d3806a` 的[授权后取消与恢复布局](./architecture/maintenance.md#当前维护顺序)；WebGPU 放人沿用[大 PNG 后台准备](./performance/README.md#12-月-2-日大-png-的后台准备)。[角色在场后的持续帧率](./performance/README.md#下一轮海站稳态对照)仍是主线，当前版未测 Quest 实戴帧率。[上线检查](./release-history.md#发布记录)
 
 [两端正式生产栈并排矩阵](./xr-rendering-stack.md)：共享求值器、材质与裙摆分工、XR 眼图输出和性能报告的测量范围。
 

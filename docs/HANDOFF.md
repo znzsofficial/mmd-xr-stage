@@ -1,12 +1,12 @@
 # 会话交接｜2026-12-02
 
-**当前正式版 [`1d3806a`](https://5f1b67e1.mmd-xr-stage.pages.dev)。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [发布记录](./release-history.md#发布记录)。本机 `dist/` 与 `stage-release.local` 是这份制品，入口 `assets/index-BP873AGJ.js`。覆盖前按[发布流程](./deployment.md#从上一版制品生成旧标签页清单)登记固定部署 `5f1b67e1`。
+**当前正式版 [`a90e384`](https://33283e0b.mmd-xr-stage.pages.dev)。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [发布记录](./release-history.md#发布记录)。本机 `dist/` 与 `stage-release.local` 是这份制品，入口 `assets/index-B6cnay8Y.js`。覆盖前按[发布流程](./deployment.md#从上一版制品生成旧标签页清单)登记固定部署 `33283e0b`。
 
 ## 当前性能主线
 
-**下一轮回到角色在场后的持续帧率。** 从[海站稳态对照](./performance/README.md#下一轮海站稳态对照)接，先用默认 WebGL 和已知重衣样本复现同一舞段的反复慢帧，普通演员作对照。分开量演员 CPU、Bullet／触觉和双眼 GPU，改动须让同段慢帧反复减少、原衣和接触保持。放置、编译及切换帧另计。
+**主线：角色在场后开物理持续播舞。** 默认 WebGL 的[空范围绘制准备](./performance/README.md#12-月-2-日webgl-跳过没有索引的演员源网格)已减少：两份原衣每个双眼帧省 **48／42** 次准备，定格原衣与实时投影对照通过。重衣两组绘制 CPU P95 **1.4→1.2、1.4→1.1 ms**；没有证实持续慢帧已减少。
 
-**当前基线。** 正式版已走通海站重角色的两后端同段播舞，WebGPU 接管下摆后留在 Bullet 的作者刚体 **623→348**；这趟只核对工作量，帧时待同档复测。Quest 3S 仍缺[实得 72 Hz 两后端短配对](./performance/next-quest-export.md#海站72-hz-两后端短对照)及 [WebGPU 周边细节单变量对照](./performance/next-quest-export.md#海站长椅72-hz-周边细节对照)；按短测结果决定长测和进程内存回访。
+**接下来查原生物理。** [正式 `1d3806a` 的海站重衣](./performance/README.md#下一轮海站稳态对照)两趟开物理才出现 **14／36** 个慢间隔，单次 Bullet 约半数演员更新时间。随包 0.9.1 的[原生分账](./performance/bullet-step-profile.md#091-海站重衣实模复测)里约束和窄相最大；下一项在同舞段真实帧时按子步分开量，找到等价候选再做正反对照。一次骨矩阵写入试样无复现收益，保留 loader。Quest 3S 的[实得 72 Hz 两后端短配对](./performance/next-quest-export.md#海站72-hz-两后端短对照)及[周边细节对照](./performance/next-quest-export.md#海站长椅72-hz-周边细节对照)仍单列。
 
 **试过并保留现行路径。** [WebGPU 首放管线与上传重叠](./performance/README.md#冷首帧接续实验)未过首帧像素；[暂停物理休眠](./performance/README.md#画风切换与暂停物理短对照)通过夹具唤醒测试，五组原衣实模对照未减少调用；[长袖近景回访](./performance/gpu-cloth-lab.md#上衣穿过长袖的显示修正)确认短边来自里衬。KTX2、SMAA、Compute 蒙皮、TAAU、Render Bundles 与单遍双眼见[历次取舍](./performance/README.md#当前版本与回访条件)。
 
