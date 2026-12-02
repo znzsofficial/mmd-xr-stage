@@ -203,8 +203,8 @@ export const useMmdVrStore = create<MmdVrStore>((set, get) => ({
   setAssetLoad: (assetLoad) => set({ assetLoad }),
   assetRetryEpoch: 0,
   retryFailedAssets: () => {
-    const { assetLoad, physicsBusy } = get();
-    if (assetLoad.running || !assetLoad.failures.length || physicsBusy) return;
+    const { overlayOpen, assetLoad, physicsBusy, physicsFatal } = get();
+    if (!overlayOpen || assetLoad.running || !assetLoad.failures.length || physicsBusy || physicsFatal || useBackpack.getState().busy) return;
     set((state) => ({ assetRetryEpoch: state.assetRetryEpoch + 1, assetLoad: { ...state.assetLoad, running: true } }));
   },
   prefs: initialPrefs,

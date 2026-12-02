@@ -37,11 +37,14 @@ function fileId(file: File) {
   if (!id) { id = `asset-${++sequence}`; identities.set(file, id); }
   return id;
 }
+export function stageFullMessage() {
+  return useLanguageStore.getState().language === "zh" ? "舞台位置已满，请先收回一个同类资产。" : "Stage is full. Put away an item of the same type first.";
+}
 function capacityError(s: State, entry: BackpackEntry) {
   if (s.live[entry.id]) return null;
   const limit = stageAssetLimit(entry.kind === 'model' ? 'model' : 'object');
   if (s.entries.filter(e => e.kind === entry.kind && s.live[e.id]).length < limit) return null;
-  return useLanguageStore.getState().language === "zh" ? "舞台位置已满，请先收回一个同类资产。" : "Stage is full. Put away an item of the same type first.";
+  return stageFullMessage();
 }
 const transient = () => ({ live: {}, selected: null, draft: null, draftStartedAt: null, previewDelayMs: null, command: null, busy: false, error: null, placement: null, lastCompletedPlacement: null });
 export const useBackpack = create<State>((set, get) => ({

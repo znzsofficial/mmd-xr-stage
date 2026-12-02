@@ -18,21 +18,26 @@ it('reports mounted assets, visible actor modes and actual WebGPU samples indepe
   const actors=[{id:'A',mode:'gpu',style:'endfield',visible:true},{id:'B',mode:'bullet',style:'mmd',visible:true}];
   const backend={status:{actors}};
   const live=actors.map(a=>({...a,name:a.id,scale:1,rotationY:0}));
+  const draw=(time:number,mounted:typeof backend|null,gpuPasses?:object)=>{
+    const cadence=recording.frame(time,frame.session);
+    recording.draw(time,frame,views,renderer,mounted,'floor',cadence,gpuPasses);
+    return cadence;
+  };
   try{
     useMmdVrStore.setState({models:live,modelCount:2,objects:[{...live[0],id:'chair'}],prefs:{...prior.prefs,scenery:'liveHouse'}});
-    recording.begin();recording.draw(1,frame,views,renderer,null,'floor');
+    recording.begin();draw(1,null);
     const gpuPasses={status:'pending',stereoSceneMs:null as number|null};
-    expect(recording.sampleDue(600)).toBe(false);expect(recording.sampleDue(1100)).toBe(true);
-    recording.draw(1100,frame,views,renderer,backend,'floor',gpuPasses);
+    expect(draw(600,null)).toBeNull();
+    expect(draw(1100,backend,gpuPasses)).toMatchObject({refreshRate:72,frameIntervalMs:549.5});
     expect(useRenderDiagnostics.getState().current).toMatchObject({requested,refreshRate:72,width:400,height:400,foveation:null,targetSamples:4,
       layerAntialias:null,contextAntialias:null});
     actors[0].visible=false;live[0].visible=false;colors.msaaTextures[0].sampleCount=1;
     // A pending repair may already own an attachment before the room publishes it.
     actors.push({id:'pending',mode:'gpu',style:'endfield',visible:true});
-    recording.draw(2300,frame,views,renderer,backend,'floor');
+    draw(2300,backend);
     Object.assign(gpuPasses,{status:'read',stereoSceneMs:2.4}); // late map belongs to the earlier mixed cast
     expect(useRenderDiagnostics.getState().current?.targetSamples).toBeNull();
-    actors[1].visible=false;live[1].visible=false;recording.draw(3400,frame,views,renderer,backend,'floor');
+    actors[1].visible=false;live[1].visible=false;draw(3400,backend);
     recording.finish();const report=useLastPerformanceReport.getState().report!;
     expect(report).not.toHaveProperty('webgpuFirstUse');
     expect(report.eyeViewports.map(v=>[v.width,v.height])).toEqual([[386,384],[386,384]]);
@@ -45,9 +50,40 @@ it('reports mounted assets, visible actor modes and actual WebGPU samples indepe
     const next=recordFloorPerformance(5000,requested);
     try {
       next.begin();expect(useLastPerformanceReport.getState().report).toBeNull();
-      next.draw(5010,frame,views,renderer,null,'floor');next.draw(5030,frame,views,renderer,null,'floor');
+      for(const time of [5010,5030])next.draw(time,frame,views,renderer,null,'floor',next.frame(time,frame.session));
       const events=[{kind:'entry',startMs:0,toStereoSubmitWallMs:10,maxTrackedIntervalMs:20,threePipelineRequests:2,threePipelineCallWallMs:1}];
       next.finish({snapshot:()=>events});expect(useLastPerformanceReport.getState().report?.webgpuFirstUse).toEqual(events);
     } finally {next.dispose();}
   }finally{recording.dispose();beginPerformanceAttempt('webgpu');useMmdVrStore.setState(prior);}
+});
+
+it('leaves unavailable or throwing display reads blank and continues sampling',()=>{
+  const requested={frameRate:'120 Hz',antialias:true,framebufferScale:1,foveation:0};
+  const recording=recordFloorPerformance(0,requested);
+  const unavailable=()=>{throw Error('display data unavailable');};
+  const layer={textureWidth:400,get textureHeight(){return unavailable();},get fixedFoveation(){return unavailable();}};
+  const session={renderState:{layers:[layer]},frameRate:72};
+  const texture={},output={texture},views=[{eye:'left'},{eye:'right'}];
+  const renderer={getOutputRenderTarget:()=>output,needsFrameBufferTarget:true,
+    backend:{has:()=>true,get:()=>({texture:{sampleCount:1}})},xr:{getCamera:unavailable},info:{render:{},memory:{}},shadowMap:{enabled:false}};
+  const draw=(time:number)=>recording.draw(time,{session},views,renderer,null,'floor',recording.frame(time,session));
+  try{
+    recording.begin();draw(100);
+    expect(useRenderDiagnostics.getState().current).toMatchObject({width:400,height:null,foveation:null,targetSamples:null});
+    Object.defineProperties(renderer,{
+      _frameBufferTargets:{get:unavailable,configurable:true},
+      getOutputRenderTarget:{value:unavailable,configurable:true},
+    });
+    Object.defineProperty(session,'frameRate',{get:unavailable,configurable:true});
+    draw(1200);
+    expect(useRenderDiagnostics.getState().current).toMatchObject({refreshRate:null,targetSamples:null});
+    Object.defineProperty(renderer,'getOutputRenderTarget',{value:()=>output});
+    draw(2300); // projection still has 1x; the conversion target read failed
+    expect(useRenderDiagnostics.getState().current?.targetSamples).toBeNull();
+    renderer.needsFrameBufferTarget=false;
+    draw(3400);
+    expect(useRenderDiagnostics.getState().current?.targetSamples).toBe(1);
+    recording.finish();
+    expect(useLastPerformanceReport.getState().report).toMatchObject({intervalCount:3,eyeViewports:[],reportedRefreshRates:{}});
+  }finally{recording.dispose();beginPerformanceAttempt('webgpu');}
 });

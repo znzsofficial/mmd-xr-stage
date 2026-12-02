@@ -21,6 +21,8 @@ type StylePlan = {
 
 export function createActorStyle(model: ThreeMmdModel, source: ActorStyleSource, plan: StylePlan, adapter: {
   prepareStyle(model: ThreeMmdModel, maps: ActorStyleMaps | undefined, mode: StyledMode): boolean;
+  // null while the renderer is linking; false retains the displayed cut on failure.
+  prepareStylePrograms?(mode: StyledMode): boolean | null;
   setStyle(model: ThreeMmdModel, mode: ActorStyleMode): boolean;
 }, notify: () => void): {
   readonly snapshot: ActorStyleState;

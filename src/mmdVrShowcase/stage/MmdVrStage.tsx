@@ -42,6 +42,12 @@ export function MmdVrStageContent({backend}:{backend?:RoomActorBackend} = {}) {
   }), []);
 
   const initial = useRef({ scenery, saved: useMmdVrStore.getState().resumeStage, slots: getMmdVrSessionAssets() });
+  useLayoutEffect(() => {
+    const { scenery, saved } = initial.current;
+    const bag = useBackpack.getState();
+    // Keep the original entry layout if restore stays partial and the player leaves for another room.
+    if (saved && !bag.layouts[scenery]) useBackpack.setState({ layouts: { ...bag.layouts, [scenery]: saved } });
+  }, []);
   const entry = initial.current.scenery === scenery ? initial.current : null;
   const layout = useBackpack.getState().layouts[scenery] ?? entry?.saved ?? null;
   const saved = useMemo(() => scenery === 'glassPlanet' && layout ? restoreNorthDeck(layout) : layout, [scenery,layout]);

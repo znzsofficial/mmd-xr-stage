@@ -14,6 +14,7 @@ export function fitsWebgpuRoom(layout:StageSnapshot|null|undefined){
  * its XR session lifetime. start must request XR in the original click. */
 export type FloorSession = {
   readonly status: {phase:string;error?:string};
+  /** The host has returned control to prep. Its own renderer may still be retiring. */
   done:Promise<void>;
   stop():void;
 };

@@ -255,13 +255,13 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
 
   const candidate=(resume=false)=>floorRenderer==='webgpu'&&floor.enabled&&usesFloorBackend(prefs.scenery,resume,savedStage?.scenery);
   function enterVr(resume = false) {
-    if(floor.phase)return;
+    if(floor.phase||floor.retiring)return;
     if(candidate(resume)){floor.enter(resume);return;}
     void requestMmdVrEnter({ t, assets: [], resume });
   }
 
   const viewingDisabled = phase === "entering" || phase === "active";
-  const entryDisabled = importing || checkingAssets || readiness === "insecure" || readiness === "no-xr" || viewingDisabled;
+  const entryDisabled = importing || checkingAssets || readiness === "insecure" || readiness === "no-xr" || viewingDisabled || floor.retiring;
   const readinessClass =
     readiness === "insecure" || readiness === "no-xr"
       ? "is-error"
@@ -522,7 +522,11 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
             <div className="stage-settings-content">
               {loadFloorBackend && supportsWebgpuRoom(prefs.scenery) && <label className="stage-field">
                 <span className="stage-field-label">{t('floorXrRenderer')}</span>
-                <select className="stage-select" data-floor-renderer value={floor.failed?'webgl':floorRenderer} disabled={!!floor.failed||viewingDisabled} onChange={e=>setFloorRenderer(e.target.value==='webgpu'?'webgpu':'webgl')}>
+                <select className="stage-select" data-floor-renderer value={floor.failed?'webgl':floorRenderer} disabled={!!floor.failed&&!floor.canRetry||viewingDisabled} onChange={e=>{
+                  const next=e.target.value==='webgpu'?'webgpu':'webgl';
+                  if(next==='webgpu')floor.retry();
+                  setFloorRenderer(next);
+                }}>
                   <option value="webgl">WebGL</option><option value="webgpu">WebGPU</option>
                 </select>
               </label>}

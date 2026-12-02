@@ -404,7 +404,7 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
 
   function syncModelList() {
     floorShadow?.invalidate();
-    const list = runtime.listModels().map((m) => ({
+    const list = actors.listModels().map((m) => ({
       id: m.id,
       name: m.name,
       visible: m.visible,
@@ -418,7 +418,7 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
   }
 
   function syncMaterialModels() {
-    const assets = runtime.exportProjectModels();
+    const assets = actors.models();
     if (floorShadow) {
       savedSkinActors.current = assets.filter(asset => hasSavedSkins(asset.modelFile));
       observeSavedSkins();
@@ -486,8 +486,7 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
 
   // Preserve ordinary decode failures while adding/removing a particular
   // actor's repair ticket. A warning lets the actor render, but isn't a clean save.
-  function updateProgress(progress: AssetLoadProgress, restoring = false) {
-    if (restoring) restoreFailures.current = progress.failures;
+  function updateProgress(progress: AssetLoadProgress) {
     const failures = [...restoreFailures.current, ...actors.repairFailures()];
     useMmdVrStore.getState().setAssetLoad({ ...progress, failures });
     const prefix = `${labelsRef.current.loading} ${progress.completed + 1}/${progress.total}`;
@@ -507,7 +506,7 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
   useEffect(() => {
     const { saved, slots } = initialAssets.current;
     const repairs = actors.repairTasks(isRoomStale);
-    if (!slots.length && !repairs.length) {
+    if (!slots.length && !repairs.length && !useMmdVrStore.getState().assetLoad.running) {
       readyToSaveRef.current = true;
       initialLoad.current = false;
       useMmdVrStore.getState().setAssetLoad(emptyAssetLoadProgress());
@@ -533,13 +532,23 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
     setStatusLine(labelsRef.current.loading);
     queueMicrotask(() => void (async () => {
       if (isStale()) return;
+      let progress = emptyAssetLoadProgress();
+      const report = (next: AssetLoadProgress) => {
+        progress = next;
+        // The restore queue and texture repairs share one busy interval.
+        if (next.running) updateProgress(next);
+      };
       try {
-        if (slots.length) await loadQueueRef.current!.run(progress => updateProgress(progress, true), isStale);
-        if (!isStale() && repairs.length) {
-          await createAssetLoadQueue(repairs).run(progress => updateProgress(progress), isStale);
-          if (!isStale() && !actors.repairFailures().length) useBackpack.getState().dismissError();
+        if (slots.length) {
+          await loadQueueRef.current!.run(report, isStale);
+          if (isStale()) return;
+          restoreFailures.current = progress.failures;
         }
-        if (isStale()) return;
+        if (repairs.length) {
+          await createAssetLoadQueue(repairs).run(report, isStale);
+          if (isStale()) return;
+          if (!actors.repairFailures().length) useBackpack.getState().dismissError();
+        }
         if (initialLoad.current) {
           timeRef.current = restoreStageTime(saved?.time ?? 0, runtime.duration);
           if (saved) {
@@ -556,6 +565,7 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
         readyToSaveRef.current = true;
         if (initialLoad.current && runtime.duration > 0) setPlaying(saved?.playing ?? true);
         initialLoad.current = false;
+        updateProgress(progress);
         saveRoom();
         trace?.ready(!useMmdVrStore.getState().assetLoad.failures.length);
       } catch (err) {

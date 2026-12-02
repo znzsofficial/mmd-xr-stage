@@ -8,8 +8,9 @@ describe("completed XR performance report", () => {
   it.each(['webgl', 'webgpu'] as const)('exports the single-actor stage clock independently of visible time (%s)', backend => {
     const recording = createPerformanceRecording(request, null, backend);
     const metrics = { requested: request, active: true } as RenderDiagnostics;
+    let time=0;
     const sample = (models: number, playing: boolean) => {
-      recording.interval(1, 120);
+      recording.frame(time, 120);time+=1000;
       recording.sample(metrics, { models, objects: 0, playing, physics: true, liveHouse: false, shadows: false });
     };
     resetMmdVrClock();
@@ -32,11 +33,11 @@ describe("completed XR performance report", () => {
   it('compares only matching single-room runs, retaining a visible stall but not a tracking gap or an invented Hz',()=>{
     const run=(backend:'webgl'|'webgpu',scenes:string[])=>{
       const r=createPerformanceRecording(request,null,backend);scenes.forEach(s=>r.scene(s));
-      r.timestamp(100,90);r.timestamp(420,90);r.interrupt();r.timestamp(2600,90);r.timestamp(2610);
+      r.frame(100,90);r.frame(420,90);r.interrupt();r.frame(2600,90);r.frame(2610);
       return r.finish()!;
     };
     const gpu=run('webgpu',['floor']);publishPerformanceReport(gpu);
-    expect(gpu).toMatchObject({backend:'webgpu',visibleIntervalMs:330,intervalCount:2,reportedRefreshRates:{90:1},overOneAndHalfBudgetsFraction:1});
+    expect(gpu).toMatchObject({schemaVersion:1,backend:'webgpu',callbackIntervalSource:'xr-animation-frame-timestamp',visibleIntervalMs:330,intervalCount:2,reportedRefreshRates:{90:1},overOneAndHalfBudgetsFraction:1});
     const gl=run('webgl',['floor']);publishPerformanceReport(gl);expect(samePagePair()).toEqual({webgpu:gpu,webgl:gl});
     beginPerformanceAttempt('webgpu');expect(samePagePair()).toBeNull();expect(useLastPerformanceReport.getState().report).toBe(gl);
     publishPerformanceReport(gpu);expect(samePagePair()).toEqual({webgpu:gpu,webgl:gl});
@@ -46,7 +47,7 @@ describe("completed XR performance report", () => {
   });
   it('measures finished rebuilds on a wall clock independent of visible callback gaps, omitting abandoned rooms',()=>{
     const clock=vi.spyOn(performance,'now');try{
-      clock.mockReturnValue(1000);const rec=createPerformanceRecording(request);rec.interval(.01,120);rec.interval(.02,120);
+      clock.mockReturnValue(1000);const rec=createPerformanceRecording(request);rec.frame(10,120);rec.frame(30,120);
       clock.mockReturnValue(2200);rec.beginRebuild('floor',false);rec.abandonRebuild();rec.endRebuild(false);
       clock.mockReturnValue(4000);rec.beginRebuild('astralCourt',true);
       clock.mockReturnValue(8750);rec.endRebuild(true);rec.endRebuild(true);
@@ -58,7 +59,7 @@ describe("completed XR performance report", () => {
     session.startupFrame(false);
     const placement = { token: 3, wasMove:false, kind:'model' as const, confirmedAt:performance.now()-250, previewDelayMs:185 };
     session.placementFrame(placement); session.startupFrame(true); session.placementFrame(placement);
-    session.interval(.012,72); session.interval(.012,72);
+    session.frame(12,72); session.frame(24,72);
     const report = session.finish()!;
     expect(report.placements).toHaveLength(1);
     expect(report.placements[0]).toMatchObject({kind:'model',moved:false,selectToPointMs:185});
@@ -66,9 +67,9 @@ describe("completed XR performance report", () => {
   });
   it("uses actual Hz as the budget, includes visible stalls and excludes the gap across resume", () => {
     const session = createPerformanceRecording(request);
-    session.interval(2, 72); // first callback has no previous immersive frame
-    session.interval(.010, 72); session.interval(.012, 90); session.interval(.6, 90);
-    session.interrupt(); session.interval(4, 90); session.interval(.020);
+    session.frame(2000, 72); // first callback has no previous immersive frame
+    session.frame(2010, 72); session.frame(2022, 90); session.frame(2622, 90);
+    session.interrupt(); session.frame(6622, 90); session.frame(6642);
     const r = session.finish()!;
     expect(r.intervalCount).toBe(4); expect(r.visibleIntervalMs).toBe(642);
     expect(r.callbackIntervalMs).toMatchObject({ p50Upper: 12, p95Upper: 600, worst: 600 });
@@ -77,9 +78,9 @@ describe("completed XR performance report", () => {
   });
   it("retains a bounded, chronological window series but full-session aggregate and no invented rate", () => {
     const session = createPerformanceRecording(request);
-    expect(session.finish()).toBeNull(); session.interval(.01);
+    expect(session.finish()).toBeNull(); session.frame(0);
     for (let i=0; i<1803; i++) {
-      session.interval(.01);
+      session.frame((i+1)*10);
       session.sample({ modelUpdateCpuMs:i, requested:request, active:true } as RenderDiagnostics,
         { models:1, objects:0, physics:true, liveHouse:true, playing:true, shadows:false });
     }

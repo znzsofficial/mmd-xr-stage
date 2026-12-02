@@ -4,13 +4,13 @@
 
 ## 当前性能主线
 
-**主线：角色放下后，开物理持续播舞少掉帧。** 从[海站稳态对照](./performance/README.md#下一轮海站稳态对照)接，先用默认 WebGL 和已知重衣样本复现同一舞段的反复慢帧，普通演员作对照。分开量演员 CPU、Bullet／触觉和双眼 GPU；改动须让同段慢帧反复减少，原衣、动作和接触维持原样。放置、编译及切换帧另计；[冷首帧异步准备与上传重叠](./performance/README.md#冷首帧接续实验)暂缓。
+**本轮收尾后回到角色在场后的持续帧率。** 从[海站稳态对照](./performance/README.md#下一轮海站稳态对照)接，先用默认 WebGL 和已知重衣样本复现同一舞段的反复慢帧，普通演员作对照。分开量演员 CPU、Bullet／触觉和双眼 GPU，改动须让同段慢帧反复减少、原衣和接触保持。放置、编译及切换帧另计。
 
 **当前基线。** 正式版已走通海站重角色的两后端同段播舞，WebGPU 接管下摆后留在 Bullet 的作者刚体 **623→348**；这趟只核对工作量，帧时待同档复测。Quest 3S 仍缺[实得 72 Hz 两后端短配对](./performance/next-quest-export.md#海站72-hz-两后端短对照)及 [WebGPU 周边细节单变量对照](./performance/next-quest-export.md#海站长椅72-hz-周边细节对照)；按短测结果决定长测和进程内存回访。
 
-**暂缓。** WebGL 首次切画风仍需编译；暂停物理已量步进与触觉查询，休眠／首次接触恢复还没做。KTX2 与 SMAA 有桌面试样，保留 WebP 和现有 MSAA；Compute 蒙皮、TAAU 未做原型，Render Bundles／单遍双眼等 Three 升级再看。[取舍与证据](./performance/README.md#当前版本与回访条件)
+**试过并保留现行路径。** [WebGPU 首放管线与上传重叠](./performance/README.md#冷首帧接续实验)未过首帧像素；[暂停物理休眠](./performance/README.md#画风切换与暂停物理短对照)通过夹具唤醒测试，五份原衣实模未减少调用；[长袖近景回访](./performance/gpu-cloth-lab.md#上衣穿过长袖的显示修正)确认短边来自里衬。KTX2、SMAA、Compute 蒙皮、TAAU、Render Bundles 与单遍双眼见[历次取舍](./performance/README.md#当前版本与回访条件)。
 
-**维护跟进：**[当前维护顺序](./architecture/maintenance.md#当前维护顺序)记录同口径测慢帧、续场重试、进场取消及版本升级的条件和验收；继续工作时从这份记录接续。
+**结构和首切。** [续场重试、授权后退出和统一慢帧口径](./architecture/maintenance.md#当前维护顺序)已修。[WebGL 首次切画风](./performance/README.md#画风切换与暂停物理短对照)把独立的着色程序链接与附图准备重叠，沿用旧画风直到所选变体就绪。
 
 ## 近期已完成
 

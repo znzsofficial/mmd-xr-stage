@@ -15,8 +15,8 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const differences = (a, b, keys) => keys.filter(k => a?.[k] !== b?.[k]);
 const bool = x => typeof x === 'boolean';
 
-// createFrameCadence emits at >=1 second and resets for delta >0.5 seconds.
-// elapsedMs is rounded visible time, not wall time. A bigger gap may contain
+// Normal cadence windows end at or past one second. elapsedMs is rounded
+// visible time, not wall time. A bigger gap may contain
 // an unwindowed stall. Never credit it as a stable window or drop it as noise.
 const contiguous = ms => ms >= 999 && ms <= 1501;
 
@@ -32,7 +32,7 @@ function originProblem(r) {
 }
 
 function session(r) {
-  return { backend: r.backend, entryAsset: r.entryAsset, eyeViewports: r.eyeViewports,
+  return { backend: r.backend, entryAsset: r.entryAsset, eyeViewports: r.eyeViewports, callbackIntervalSource: r.callbackIntervalSource ?? null,
     startedAt: r.startedAt, visibleMs: r.visibleIntervalMs, intervalCount: r.intervalCount,
     reportedRefreshRates: r.reportedRefreshRates, intervalsWithReportedRate: r.intervalsWithReportedRate,
     requested: pick(r.requested, requestKeys), retainedWindows: r.windows.length, windowsOmitted: r.windowsOmitted ?? null,

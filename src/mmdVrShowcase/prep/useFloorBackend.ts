@@ -1,31 +1,44 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
+import {hasRetiringImmersiveSession,subscribeToImmersiveRetirement} from '../../xr/immersiveSessionRetirement';
 import type { FloorSession, LoadFloorBackend, StartFloorSession } from '../xr/floorBackend';
 
 /** Preload only for the selected WebGPU floor. Never await an import between the
  * user's click and requestSession. A failed session returns to this same prep
  * page; the original WebGL launch buttons can then use the retained files. */
 export function useFloorBackend(load?:LoadFloorBackend) {
-  const [start,setStart]=useState<StartFloorSession>(),[failed,setFailed]=useState<string|null>(null);
-  const current=useRef<FloorSession|null>(null), [phase,setPhase]=useState<string|null>(null);
+  const [loaded,setLoaded]=useState<{load:LoadFloorBackend;start?:StartFloorSession;error?:string}>();
+  const [attempt,setAttempt]=useState<{load:LoadFloorBackend;phase:string}|null>(null);
+  const current=useRef<FloorSession|null>(null);
+  const retiring=useSyncExternalStore(subscribeToImmersiveRetirement,hasRetiringImmersiveSession,hasRetiringImmersiveSession);
+  const selected=loaded?.load===load ? loaded : undefined;
+  const start=selected?.start,failed=selected?.error??null;
+  const phase=attempt && attempt.load===load ? attempt.phase : null;
   useEffect(()=>{
+    setAttempt(null);
     if(!load)return;
     let retired=false;
-    load().then(fn=>{if(!retired)setStart(()=>fn);},err=>{if(!retired)setFailed(String(err));});
+    const loadedFor=(result:{start?:StartFloorSession;error?:string})=>{
+      if(!retired)setLoaded(previous=>previous?.load===load ? previous : {load,...result});
+    };
+    load().then(start=>loadedFor({start}),err=>loadedFor({error:String(err)}));
     return ()=>{retired=true; const host=current.current; current.current=null;host?.stop();};
   },[load]);
   function enter(resume:boolean){
-    if(!start||current.current||failed)return;
+    if(!load||!start||current.current||failed||hasRetiringImmersiveSession())return;
     try {
       let host:FloorSession|undefined;
-      host=start({resume,onStatus:()=>{if(host && current.current===host)setPhase(host.status.phase);}});
-      current.current=host;setPhase(host.status.phase);
+      host=start({resume,onStatus:()=>{if(host && current.current===host)setAttempt({load,phase:host.status.phase});}});
+      current.current=host;setAttempt({load,phase:host.status.phase});
       const finish=(err?:unknown)=>{
         if(!host||current.current!==host)return;
-        current.current=null;setPhase(null);
-        const message=host.status.error??(err==null?null:String(err));if(message)setFailed(message);
+        current.current=null;setAttempt(null);
+        const error=host.status.error??(err==null?null:String(err));if(error)setLoaded({load,start,error});
       };
       void host.done.then(()=>finish(),finish);
-    } catch(error){setFailed(String(error));setPhase(null);}
+    } catch(error){setLoaded({load,start,error:String(error)});setAttempt(null);}
   }
-  return {enabled:!!load&&!failed,loading:!!load&&!failed&&!start,phase,failed,enter,stop:()=>current.current?.stop()};
+  return {enabled:!!load&&!failed,loading:!!load&&!failed&&!start,phase,failed,retiring,enter,
+    canRetry:!!start,
+    retry(){if(load&&start&&failed)setLoaded({load,start});},
+    stop:()=>current.current?.stop()};
 }

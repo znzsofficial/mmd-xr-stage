@@ -1,7 +1,7 @@
 import type { ThreeMmdModel } from '@yohawing/three-mmd-loader';
 import {
   Color, DataTexture, Matrix3, MeshToonMaterial, NoColorSpace, RedFormat, RGBAFormat, UnsignedByteType,
-  Vector2, Vector3, type DirectionalLight, type WebGLRenderer,
+  Scene, Vector2, Vector3, type Camera, type DirectionalLight, type WebGLRenderer,
 } from 'three';
 import { actorHeadBindFrame, type ActorHeadBindFrame } from './actorHeadBindFrame.js';
 import { createActorStyle, type ActorStyleMaps, type ActorStyleSource, type StyledMode } from './actorStyle.js';
@@ -10,7 +10,9 @@ import { inspectAzurPromiliaStyle, type AzurRole } from './azurPromiliaSlots.js'
 import { injectAzurPromilia } from './azurPromiliaWebGl';
 import { injectEndfield } from './endfieldWebGl';
 import { injectStrinova } from './strinovaWebGl';
+import { linkStylePrograms, prepareOnStyleDraw } from './webGlStylePrograms';
 import type { WebGlStyleShader } from './webGlStyleShader';
+import type { ActorStyleMode } from './roomActorBackend';
 
 type Uniforms = Record<string, { value: unknown }>;
 type DrawVariant = {
@@ -69,10 +71,12 @@ function headPose(bind: ActorHeadBindFrame) {
   };
 }
 
-function styleDraw(material: MeshToonMaterial, onMaterialDispose: () => void) {
+function styleDraw(material: MeshToonMaterial, onMaterialDispose: () => void, observeRenderer: (renderer: WebGLRenderer) => void) {
   const originalMap = material.map;
   const originalDiffuse = { value: 1 };
   let applied: DrawVariant | undefined;
+  let staging: DrawVariant | undefined;
+  const failedInjections = new Set<string>();
   let detach: (() => void) | undefined;
 
   function bind() {
@@ -84,29 +88,42 @@ function styleDraw(material: MeshToonMaterial, onMaterialDispose: () => void) {
     const styleUniformNames = new Set<string>();
 
     const compile: MeshToonMaterial['onBeforeCompile'] = (shader, renderer) => {
+      observeRenderer(renderer);
       // Three r187 reuses a program by key but keeps only the last uniform
       // table per material/renderer. Give the loader and enhancer that same
       // table on a cache miss so their live updates also reach older programs.
+      let previousUniforms: Uniforms | undefined;
       if (tables) {
         const uniforms = tables.get(renderer);
-        if (uniforms) shader.uniforms = Object.assign(uniforms, shader.uniforms);
-        else {
+        if (uniforms) {
+          if (staging) previousUniforms = { ...uniforms };
+          shader.uniforms = Object.assign(uniforms, shader.uniforms);
+        } else {
           tables.set(renderer, shader.uniforms);
           compiledTables.push(new WeakRef(shader.uniforms));
         }
       }
-      compileBaseline.call(material, shader, renderer);
-      if (tables && applied?.inject(shader)) {
-        for (const [name, uniform] of Object.entries(applied.uniforms)) {
-          shader.uniforms[name] = uniform;
-          styleUniformNames.add(name);
+      try {
+        compileBaseline.call(material, shader, renderer);
+        const variant = staging ?? applied;
+        if (tables && variant) {
+          if (variant.inject(shader)) {
+            for (const [name, uniform] of Object.entries(variant.uniforms)) {
+              shader.uniforms[name] = uniform;
+              styleUniformNames.add(name);
+            }
+          } else if (staging) failedInjections.add(staging.cacheKey);
         }
+      } finally {
+        // Warming a new program can re-run the loader's uniform setup. Keep
+        // live values for the previous style; candidate-only slots stay bound.
+        if (previousUniforms) Object.assign(shader.uniforms, previousUniforms);
       }
     };
     // The loader's key chain can still end at Material.customProgramCacheKey,
     // which reads the current onBeforeCompile.toString() each time.
     compile.toString = () => compileBaseline.toString();
-    const cacheKey = () => baselineKey.call(material) + (tables ? applied?.cacheKey ?? '' : '');
+    const cacheKey = () => baselineKey.call(material) + (tables ? (staging ?? applied)?.cacheKey ?? '' : '');
 
     function release() {
       material.removeEventListener('dispose', handleDispose);
@@ -121,6 +138,7 @@ function styleDraw(material: MeshToonMaterial, onMaterialDispose: () => void) {
       }
       compiledTables.length = 0;
       styleUniformNames.clear();
+      failedInjections.clear();
       detach = undefined;
     }
 
@@ -137,10 +155,21 @@ function styleDraw(material: MeshToonMaterial, onMaterialDispose: () => void) {
   }
 
   return {
+    material,
     originalDiffuse,
     hasUv0Map: originalMap?.channel === 0,
     readDiffuse() { originalDiffuse.value = Number(material.map === originalMap); },
     bind,
+    stage(variant: DrawVariant) {
+      staging = variant;
+      return () => {
+        staging = undefined;
+        // compile() also changes Three's currentProgram for the live material.
+        // Make the next real draw select its own program key again.
+        material.needsUpdate = true;
+        return !failedInjections.has(variant.cacheKey);
+      };
+    },
     set(variant: DrawVariant | undefined) {
       if (variant === applied) return;
       applied = variant;
@@ -168,11 +197,15 @@ export function createWebGlActorStyle(model: ThreeMmdModel, source: ActorStyleSo
   const hybridRoles = new Map<number, HybridStyleRole>();
   const counts: Partial<Record<AzurRole | HybridStyleRole, number[]>> = {};
   let needsRebind = false;
-  const onMaterialDispose = () => { needsRebind = true; };
+  let rendererHint: WebGLRenderer | undefined;
+  const onMaterialDispose = () => { needsRebind = true; batch = undefined; };
+  function observeRenderer(renderer: WebGLRenderer) {
+    if ('isWebGLRenderer' in renderer && renderer.isWebGLRenderer === true) rendererHint = renderer;
+  }
   function useSlot(index: number, role: AzurRole | HybridStyleRole) {
     const material = materials[index];
     if (!(material instanceof MeshToonMaterial) || !material.userData.mmdMaterialFactors?.shaderApplied) return false;
-    if (!draws.has(index)) draws.set(index, styleDraw(material, onMaterialDispose));
+    if (!draws.has(index)) draws.set(index, styleDraw(material, onMaterialDispose, observeRenderer));
     const slots = (counts[role] ??= []);
     if (!slots.includes(index)) slots.push(index);
     return true;
@@ -192,6 +225,11 @@ export function createWebGlActorStyle(model: ThreeMmdModel, source: ActorStyleSo
   const useMap = (i: number) => hasUvs && draws.get(i)?.hasUv0Map;
 
   const prepared = new Map<StyledMode, Map<number, DrawVariant>>();
+  const shown = new Set<StyledMode>();
+  let cancelDraw: (() => void) | undefined;
+  let compileContext: { renderer: WebGLRenderer; scene: Scene; camera: Camera } | undefined;
+  let earlyLinked = false;
+  let batch: ReturnType<typeof linkStylePrograms> | undefined;
   let disposed = false;
   let activeHead = false;
   let diffuseDraws: ReturnType<typeof styleDraw>[] = [];
@@ -251,23 +289,53 @@ export function createWebGlActorStyle(model: ThreeMmdModel, source: ActorStyleSo
     };
   }
 
-  const style = createActorStyle(model, source, {
+  const plan = {
     hasBase: hybridRoles.size > 0, hybridSlots: counts,
     inputs: hybrid.inputs.filter(({ i, role }) => hybridRoles.has(i) && useMap(i) && (role !== 'face' || !!head)),
     hairInputs: hybrid.hairInputs.filter(({ i }) => hybridRoles.has(i) && useMap(i)),
     azur: { slots: azur.slots, faceInputs: head ? azur.faceInputs.filter(({ i }) => azur.slots.has(i) && useMap(i)) : [] },
-  }, {
+  };
+  const mapSlots = {
+    endfield: new Set(plan.inputs.map(({ i }) => i)),
+    strinova: new Set(plan.hairInputs.map(({ i }) => i)),
+    azurPromilia: new Set(plan.azur.faceInputs.map(({ i }) => i)),
+  };
+  function variantsFor(mode: StyledMode, maps: ActorStyleMaps | undefined, independentOnly = false) {
+    const variants = new Map<number, DrawVariant>();
+    const eligible = (i: number) => !independentOnly || !mapSlots[mode].has(i);
+    if (mode === 'azurPromilia') {
+      for (const [i, role] of azur.slots) if (eligible(i)) variants.set(i, azurVariant(i, role, maps));
+    } else {
+      for (const [i, role] of hybridRoles) if (eligible(i)) variants.set(i, hybridVariant(mode, i, role, maps));
+    }
+    return variants;
+  }
+  function link({ renderer, scene, camera }: NonNullable<typeof compileContext>, variants: Map<number, DrawVariant>) {
+    const materials = new Map([...variants].map(([i, variant]) => {
+      const draw = draws.get(i)!;
+      return [draw.material, { cacheKey: variant.cacheKey, stage: () => draw.stage(variant) }] as const;
+    }));
+    return linkStylePrograms(renderer, scene, camera, model.root, materials);
+  }
+
+  const style = createActorStyle(model, source, plan, {
     prepareStyle(_model, maps, mode) {
       if (prepared.has(mode)) return true;
-      const variants = new Map<number, DrawVariant>();
-      if (mode === 'azurPromilia') {
-        for (const [i, role] of azur.slots) variants.set(i, azurVariant(i, role, maps));
-      } else {
-        for (const [i, role] of hybridRoles) variants.set(i, hybridVariant(mode, i, role, maps));
-      }
+      const variants = variantsFor(mode, maps);
       if (!variants.size) return false;
       prepared.set(mode, variants);
       return true;
+    },
+    prepareStylePrograms(mode) {
+      if (!compileContext) return true;
+      if (batch?.current()) {
+        const ready = batch.ready();
+        if (ready !== true) return ready;
+      }
+      // Recheck on the committing draw: geometry, alpha, or the stage's
+      // shader context may have changed since the previous batch was queued.
+      batch = link(compileContext, prepared.get(mode)!);
+      return batch.ready();
     },
     setStyle(_model, mode) {
       const variants = mode === 'mmd' ? undefined : prepared.get(mode);
@@ -280,6 +348,7 @@ export function createWebGlActorStyle(model: ThreeMmdModel, source: ActorStyleSo
         if (variant?.readHead) activeHead = true;
         if (variant?.readDiffuse) diffuseDraws.push(draw);
       }
+      if (mode !== 'mmd') shown.add(mode);
       return true;
     },
   }, notify);
@@ -287,23 +356,61 @@ export function createWebGlActorStyle(model: ThreeMmdModel, source: ActorStyleSo
     for (const draw of draws.values()) draw.bind();
     needsRebind = false;
   }
+  function cancelPreparation() {
+    cancelDraw?.();
+    cancelDraw = undefined;
+    earlyLinked = false;
+    batch = undefined;
+  }
+  function readDisplayedStyle() {
+    if (activeHead) head?.read();
+    for (const draw of diffuseDraws) draw.readDiffuse();
+  }
 
   return {
     get snapshot() { return style.snapshot; },
-    choose: style.choose,
+    choose(mode: ActorStyleMode) {
+      const before = style.snapshot.requested;
+      style.choose(mode);
+      if (style.snapshot.requested !== before) cancelPreparation();
+    },
     bindMaterialPrograms,
     frame() {
       if (disposed) return false;
       if (needsRebind) bindMaterialPrograms();
+      const { requested, mode } = style.snapshot, scene = model.root.parent;
+      if (requested !== 'mmd' && requested !== mode && !shown.has(requested) && scene instanceof Scene &&
+          rendererHint?.extensions.has('KHR_parallel_shader_compile')) {
+        cancelDraw ??= prepareOnStyleDraw(scene, (renderer, drawnScene, camera) => {
+          cancelDraw = undefined;
+          if (disposed || style.snapshot.requested !== requested || model.root.parent !== drawnScene || !model.root.visible) return;
+          if (renderer !== rendererHint) return;
+          compileContext = { renderer, scene: drawnScene, camera };
+          try {
+            if (style.snapshot.phase === 'loading' && !prepared.has(requested) && !earlyLinked) {
+              earlyLinked = true;
+              link(compileContext, variantsFor(requested, undefined, true));
+            }
+            style.frame();
+            if (style.snapshot.mode === style.snapshot.requested) cancelPreparation();
+            readDisplayedStyle();
+          } finally { compileContext = undefined; }
+        });
+        // The existing room frame updates the shared light before Three draws,
+        // even if the actor is still showing MMD when this job is queued.
+        return true;
+      }
+      if (cancelDraw || batch || earlyLinked) cancelPreparation();
       style.frame();
       if (style.snapshot.mode === 'mmd') return false;
-      if (activeHead) head?.read();
-      for (const draw of diffuseDraws) draw.readDiffuse();
+      readDisplayedStyle();
       return true;
     },
     dispose() {
       if (disposed) return;
       disposed = true;
+      cancelPreparation();
+      rendererHint = undefined;
       // The loader retires this same material immediately after our detach.
       for (const draw of draws.values()) draw.dispose();
       prepared.clear();

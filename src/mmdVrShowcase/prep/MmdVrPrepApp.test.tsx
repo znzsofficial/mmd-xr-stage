@@ -13,6 +13,7 @@ import { resolveCompanion, withAssetPath } from "../../mmdImport/assetPaths";
 import { clearBackpack, useBackpack } from "../backpack/store";
 import { MMD_VR_MAX_MODELS, MMD_VR_MAX_OBJECTS } from "../backpack/sessionAssets";
 import type {StartFloorSession} from '../xr/floorBackend';
+import {ownImmersiveSession} from '../../xr/immersiveSessionRetirement';
 
 vi.mock("../MmdVrOverlay", () => ({ MmdVrOverlay: () => null }));
 vi.mock("../xr/requestMmdVrEnter", () => ({ requestMmdVrEnter: vi.fn(async () => "entered") }));
@@ -54,8 +55,10 @@ const fresh = () => container.querySelector<HTMLButtonElement>(".stage-btn-prima
 const button = (text: string) => [...container.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === text);
 
 describe("prep import and resume controls", () => {
-  it('keeps imported files and the resume target when a floor renderer fails, and retries through normal WebGL', async()=>{
+  it('returns to prep on a floor renderer failure and gates only immersive re-entry until its native session ends', async()=>{
     const previous=useMmdVrStore.getState().prefs;
+    const native=Object.assign(new EventTarget(),{end:vi.fn().mockRejectedValue(Error('end pending on headset'))});
+    const owner=ownImmersiveSession(native as unknown as XRSession,()=>{});
     try {
       useMmdVrStore.setState({prefs:{...previous,scenery:'floor'}});
       const status:{phase:string;error?:string}={phase:'request'};
@@ -78,12 +81,25 @@ describe("prep import and resume controls", () => {
        await act(async()=>{renderer.value='webgpu';renderer.dispatchEvent(new Event('change',{bubbles:true}));});
       act(()=>{resume.click();expect(start).toHaveBeenCalledWith(expect.objectContaining({resume:true}));});
       expect(requestMmdVrEnter).not.toHaveBeenCalled();
-      await act(async()=>{status.error='No first tracked draw';end();});
-      expect(container.querySelector('[role="alert"]')?.textContent).toContain('WebGL');
-      expect(useBackpack.getState().files[0]).toBe(file);expect(useMmdVrStore.getState().savedStage).toBe(saved);
-      expect(resume.dataset.xrBackend).toBe('webgl');await act(async()=>resume.click());
-      expect(requestMmdVrEnter).toHaveBeenCalledWith(expect.objectContaining({resume:true}));
-    } finally {useMmdVrStore.setState({prefs:previous});}
+       expect(container.querySelector('.stage-app')?.hasAttribute('inert')).toBe(true);
+       await act(async()=>{owner.end();status.error='No first tracked draw';end();});
+       expect(container.querySelector('[role="alert"]')?.textContent).toContain('WebGL');
+       expect(useBackpack.getState().files[0]).toBe(file);expect(useMmdVrStore.getState().savedStage).toBe(saved);
+       expect(container.querySelector('.stage-app')?.hasAttribute('inert')).toBe(false);
+       expect(native.end).toHaveBeenCalledOnce();
+       expect(resume.disabled).toBe(true);expect(button('屏幕观看')?.disabled).toBe(false);
+       await act(async()=>resume.click());expect(requestMmdVrEnter).not.toHaveBeenCalled();
+       await act(async()=>{native.dispatchEvent(new Event('end'));});
+       expect(resume.disabled).toBe(false);
+       expect(resume.dataset.xrBackend).toBe('webgl');await act(async()=>resume.click());
+       expect(requestMmdVrEnter).toHaveBeenCalledWith(expect.objectContaining({resume:true}));
+       expect(renderer.disabled).toBe(false);
+       start.mockImplementationOnce(()=>({done:new Promise<void>(()=>{}),status:{phase:'request'},stop:vi.fn()}));
+       await act(async()=>{renderer.value='webgpu';renderer.dispatchEvent(new Event('change',{bubbles:true}));});
+       expect(resume.dataset.xrBackend).toBe('webgpu');
+       await act(async()=>resume.click());
+       expect(start).toHaveBeenCalledTimes(2);
+    } finally {native.dispatchEvent(new Event('end'));useMmdVrStore.setState({prefs:previous});}
   });
   it('offers screen playback even when insecure LAN access disables immersive entry', async()=>{
     Object.defineProperty(window,'isSecureContext',{configurable:true,value:false});await mount();

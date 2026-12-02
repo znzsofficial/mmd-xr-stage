@@ -1,6 +1,7 @@
 import type { ContextType, ReactElement } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { startGameFloor } from '../../../scripts/webgpu-actor/stage-host.jsx';
+import { hasRetiringImmersiveSession } from '../../xr/immersiveSessionRetirement';
 import { useBackpack } from '../backpack/store';
 import { useLastPerformanceReport } from '../diagnostics/performanceReport';
 import { useMmdVrStore } from '../mmdVrStore';
@@ -10,8 +11,9 @@ import { FloorInputContext } from './floorInput';
 // Drive the production host's registered callback; replace only the renderer,
 // Fiber root and XR binding. The draft, motor and reported intervals are real.
 const f=vi.hoisted(()=>({renderer:vi.fn(),render:vi.fn(),advance:vi.fn()}));
-vi.mock('../../../scripts/webgpu-actor/floorRenderer.js',()=>({takeFloorRenderer:f.renderer,returnFloorRenderer:vi.fn(),bindFloorSession:vi.fn(),requestFloorDisplay:vi.fn()}));
-vi.mock('../../../scripts/webgpu-actor/r187ProjectionOutput.js',()=>({bindR187ProjectionOutput:()=>()=>{}}));
+vi.mock('../../../scripts/webgpu-actor/floorRenderer.js',()=>({takeFloorRenderer:f.renderer,returnFloorRenderer:vi.fn(),
+  bindFloorSession:(xr:{getSession?:()=>unknown},session:unknown)=>{xr.getSession=()=>session;},requestFloorDisplay:vi.fn(),stopFloorAnimation:vi.fn()}));
+vi.mock('../../../scripts/webgpu-actor/r187ProjectionOutput.js',()=>({bindR187ProjectionOutput:()=>()=>{},readR187SceneSamples:()=>null}));
 vi.mock('../../../scripts/webgpu-actor/stageActorBackend.js',()=>({createStageActorBackend:async()=>({status:{actors:[]},beginFrame:vi.fn(),dispose:vi.fn()})}));
 vi.mock('../../xr/createAppXrStore',()=>({createAppXrStore:()=>({setHand:vi.fn(),setWebXRManager:vi.fn(),destroy:vi.fn()})}));
 vi.mock('@react-three/fiber',async original=>({...await original<typeof import('@react-three/fiber')>(),advance:f.advance,extend:vi.fn(),
@@ -20,7 +22,11 @@ vi.mock('@react-three/fiber',async original=>({...await original<typeof import('
 afterEach(()=>{vi.unstubAllGlobals();useWandMotor.setState(useWandMotor.getInitialState());useBackpack.setState(useBackpack.getInitialState());useMmdVrStore.setState(useMmdVrStore.getInitialState());});
 
 it('retires captures before a skipped frame or focus return, keeps a visible stall in the report, and scopes input to one entry',async()=>{
-  const makeSession=()=>Object.assign(new EventTarget(),{enabledFeatures:['webgpu'],visibilityState:'visible',frameRate:90,renderState:{},end:vi.fn()});
+  const makeSession=()=>{
+    const session=Object.assign(new EventTarget(),{enabledFeatures:['webgpu'],visibilityState:'visible',frameRate:90,renderState:{},end:vi.fn()});
+    session.end.mockImplementation(async()=>session.dispatchEvent(new Event('end')));
+    return session;
+  };
   const first=makeSession(),second=makeSession();
   vi.stubGlobal('window',new EventTarget());vi.stubGlobal('document',Object.assign(new EventTarget(),{hidden:false,querySelectorAll:()=>[]}));
   vi.stubGlobal('XRGPUBinding',class {});vi.stubGlobal('location',{search:''});
@@ -30,8 +36,8 @@ it('retires captures before a skipped frame or focus return, keeps a visible sta
   type Room=NonNullable<ContextType<typeof FloorInputContext>>;
   let room:Room,loop:(time:number,frame:object)=>void;
   const state={xr:{disconnect:vi.fn()}};
-  f.render.mockImplementation((tree:ReactElement<{children:ReactElement[]|ReactElement}>)=>{
-    const children=tree.props.children;
+  f.render.mockImplementation((tree:ReactElement<{children:ReactElement<{children:ReactElement[]|ReactElement}>}>)=>{
+    const children=tree.props.children.props.children;
     if(Array.isArray(children)) room=(children.find(node=>node.type===FloorInputContext.Provider)!.props as {value:Room}).value;
     else (children.props as {sunRef:{current:object}}).sunRef.current={};
     return {getState:()=>state,setState:vi.fn()};
@@ -63,6 +69,7 @@ it('retires captures before a skipped frame or focus return, keeps a visible sta
   } finally {host.stop();await host.done;}
   expect(useLastPerformanceReport.getState().report).toMatchObject({visibleIntervalMs:360,callbackIntervalMs:{worst:320}});
   expect(old.tracked()).toBe(false);
+  await vi.waitFor(()=>expect(hasRetiringImmersiveSession()).toBe(false));
   const next=await enter(second);
   try {
     useBackpack.setState({draft:'new entry'});const watch=vi.fn();room!.subscribe(watch);

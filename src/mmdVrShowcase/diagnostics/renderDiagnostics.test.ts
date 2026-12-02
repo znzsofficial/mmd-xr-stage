@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { WebGLRenderer } from "three";
-import { createFrameCadence, describeRenderRequest, readRenderDiagnostics, type RenderRequest } from "./renderDiagnostics";
+import { describeRenderRequest, readRenderDiagnostics, type RenderRequest } from "./renderDiagnostics";
 import { normalizeMmdVrPrefs } from '../settings/preferences';
 import { diagnosticLines } from "./diagnosticText";
 import { en } from "../../i18n/en";
@@ -55,17 +55,5 @@ describe("XR render diagnostics", () => {
     const prefs = normalizeMmdVrPrefs({ framebufferScalePref: "1", foveationPref: "off", advancedRenderOverrides: false });
     expect(describeRenderRequest(prefs)).toMatchObject({ framebufferScale: null, foveation: null });
     expect(describeRenderRequest({ ...prefs, advancedRenderOverrides: true })).toMatchObject({ framebufferScale: 1, foveation: 0 });
-  });
-
-  it("samples on a bounded cadence and resets after tracking interruptions", () => {
-    const meter = createFrameCadence();
-    for (let i = 0; i < 59; i++) expect(meter.sample(1 / 60)).toBeNull();
-    expect(meter.sample(1 / 60)).toEqual({ fps: 60, frameIntervalMs: 16.7 });
-    meter.sample(0.25);
-    expect(meter.sample(4)).toBeNull();
-    for (let i = 0; i < 3; i++) expect(meter.sample(0.25)).toBeNull();
-    expect(meter.sample(0.25)).toEqual({ fps: 4, frameIntervalMs: 250 });
-    meter.reset();
-    expect(meter.sample(NaN)).toBeNull();
   });
 });

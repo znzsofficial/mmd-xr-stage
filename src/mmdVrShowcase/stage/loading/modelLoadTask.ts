@@ -16,7 +16,7 @@ export function createModelLoadTask(runtime: MmdRuntimeHandle, slot: MmdVrModelS
   return {
     get modelId() { return modelId; },
     async load() {
-      if (options.isStale()) return;
+      if (options.isStale()) throw new DOMException("Stage changed", "AbortError");
       if (modelId) {
         const old = runtime.exportProjectModels().find((entry) => entry.id === modelId);
         if (old) restore = { file: old.modelFile, transform: old.transform, visible: old.visible,

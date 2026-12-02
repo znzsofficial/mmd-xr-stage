@@ -26,6 +26,8 @@ type Window = Omit<RenderDiagnostics, "requested" | "active"> & SceneSample & Mo
   stageClock?: { timeMs: number; durationMs: number };
 };
 const MAX_WINDOWS = 1800;
+const FIRST_FRAME = {fps:null,frameIntervalMs:null};
+const CALLBACK_INTERVAL_SOURCE = 'xr-animation-frame-timestamp';
 
 /** Aggregates in page memory; only visible XR callback intervals enter the histogram. */
 export function createPerformanceRecording(requested: RenderRequest, entryStartedAt: number | null = null, backend:XrBackend='webgl') {
@@ -38,9 +40,8 @@ export function createPerformanceRecording(requested: RenderRequest, entryStarte
   const placements: { kind: "model" | "object"; moved: boolean; selectToPointMs: number | null; confirmToReadyFrameMs: number; modelWork?: BackpackPlacementTiming['work'] }[] = [];
   let lastPlacementToken = -1;
   let count = 0, duration = 0, max = 0, knownBudget = 0, over = 0, late = 0, written = 0;
-  let skipNext = true;
   let previousTimestamp:number|undefined;
-  let eyeViewports:EyeSize[]=[], lastCount=0,lastKnown=0,lastLate=0;
+  let eyeViewports:EyeSize[]=[], lastCount=0,lastKnown=0,lastLate=0,lastDuration=0;
   let firstVisibleXrFrameMs: number | null = null, firstFrameAfterAssetsReadyMs: number | null = null;
   const wallStart=performance.now();
   const physicsRebuilds:{scenery:SceneryId;requestedEnabled:boolean;startWallMs:number;durationWallMs:number;success:boolean;work?:PhysicsSwitchWork}[]=[];
@@ -78,16 +79,20 @@ export function createPerformanceRecording(requested: RenderRequest, entryStarte
       if (firstVisibleXrFrameMs === null) firstVisibleXrFrameMs = Math.round(performance.now() - entryStartedAt);
       if (assetsReady) firstFrameAfterAssetsReadyMs = Math.round(performance.now() - entryStartedAt);
     },
-    interrupt() { skipNext = true; previousTimestamp=undefined; },
-    timestamp(time:number,rate?:number|null) {
-      if(!Number.isFinite(time)){this.interrupt();return;}
-      if(previousTimestamp!==undefined && time>previousTimestamp)this.interval((time-previousTimestamp)/1000,rate);
-      previousTimestamp=time;skipNext=false;
-    },
-    interval(deltaSeconds: number, refreshRate?: number | null) {
-      if (!(deltaSeconds > 0) || !Number.isFinite(deltaSeconds)) { skipNext = true; return; }
-      if (skipNext) { skipNext = false; return; }
-      const ms = deltaSeconds * 1000;
+    interrupt() { previousTimestamp=undefined; },
+    // Both hosts pass the browser's XR RAF timestamp and the session's rate
+    // before the tracked draw. Only interval endpoints in the same visible run
+    // count. Live stalls are data, even when movement skips or clamps its step.
+    frame(time:number|undefined,refreshRate?:number|null) {
+      if(time===undefined || !Number.isFinite(time)){previousTimestamp=undefined;return null;}
+      const previous=previousTimestamp;
+      previousTimestamp=time;
+      if(previous===undefined || time<previous){
+        // An anchor, including a partial window before interruption, has no FPS.
+        return written===0 || count>lastCount ? FIRST_FRAME : null;
+      }
+      const ms=time-previous;
+      if(ms===0)return null;
       ++count; duration += ms; max = Math.max(max, ms);
       ++bins[Math.min(bins.length - 1, Math.ceil(ms * 4))];
       if (refreshRate && Number.isFinite(refreshRate) && refreshRate > 0) {
@@ -96,6 +101,10 @@ export function createPerformanceRecording(requested: RenderRequest, entryStarte
         if (ms > 1000 / refreshRate) ++over;
         if (ms > 1500 / refreshRate) ++late;
       }
+      const elapsed=duration-lastDuration;
+      if(elapsed<1000)return null;
+      const frames=count-lastCount;
+      return {fps:Math.round(1000*frames/elapsed),frameIntervalMs:Math.round(10*elapsed/frames)/10};
     },
     sample(data: RenderDiagnostics, scene: SceneSample & MovementSample & PassSample) {
       const { requested: _requested, active: _active, ...metrics } = data;
@@ -106,7 +115,7 @@ export function createPerformanceRecording(requested: RenderRequest, entryStarte
       windows[written++ % MAX_WINDOWS] = { elapsedMs: Math.round(duration), ...scene, ...metrics, eyeViewports,
         ...(stageClock && { stageClock }),
         intervals:count-lastCount,intervalsWithRate:knownBudget-lastKnown,slowIntervals:late-lastLate };
-      lastCount=count;lastKnown=knownBudget;lastLate=late;
+      lastCount=count;lastKnown=knownBudget;lastLate=late;lastDuration=duration;
     },
     finish(modelMemory?: ModelMemoryTrace) {
       if (!count) return null;
@@ -116,14 +125,14 @@ export function createPerformanceRecording(requested: RenderRequest, entryStarte
         return null;
       };
       const start = written > MAX_WINDOWS ? written % MAX_WINDOWS : 0;
-      return { schemaVersion: 1, backend, scenes:[...scenes], eyeViewports, startedAt, entryAsset, requested, visibleIntervalMs: Math.round(duration), intervalCount: count,
+      return { schemaVersion: 1, backend, callbackIntervalSource: CALLBACK_INTERVAL_SOURCE, scenes:[...scenes], eyeViewports, startedAt, entryAsset, requested, visibleIntervalMs: Math.round(duration), intervalCount: count,
          startup: { firstVisibleXrFrameMs, firstFrameAfterAssetsReadyMs }, placements, physicsRebuilds, roomRestores, ...(modelMemory && {modelMemory}),
         reportedRefreshRates: Object.fromEntries(rates), intervalsWithReportedRate: knownBudget,
         callbackIntervalMs: { mean: duration / count, p50Upper: quantile(.50), p95Upper: quantile(.95), p99Upper: quantile(.99), worst: max },
         overBudgetFraction: knownBudget ? over / knownBudget : null,
         overOneAndHalfBudgetsFraction: knownBudget ? late / knownBudget : null,
         windowsOmitted: Math.max(0, written - MAX_WINDOWS), windows: [...windows.slice(start), ...windows.slice(0, start)],
-        notes: "Visible XR callback intervals, not compositor drops or GPU timing. Skip first interval after entry/visibility change. Quantiles are 0.25ms upper bounds; null if above 2000ms. Fractions use each interval's reported Hz. Window model CPU is runtime.update wall time." };
+         notes: "Visible, tracked XR animation-frame timestamps, not compositor drops or GPU timing. No interval spans entry or loss of focus/tracking. Quantiles are 0.25ms upper bounds; null if above 2000ms. Fractions use each interval's reported Hz. Window model CPU is runtime.update wall time." };
     },
   };
 }

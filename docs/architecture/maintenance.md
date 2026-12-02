@@ -4,12 +4,12 @@
 
 ## 当前维护顺序
 
-2026-12-02 抽查 `950c308`。loader 制品校验和 4 项 XR 定向测试通过；下面是源码发现与待验条件。
+2026-12-02 抽查 `950c308` 后，按下列边界修正了续场和 WebGPU 进出；持续帧率优化另做。
 
-1. **随当前性能迭代：用同一口径比较摆好角色后的慢帧。** [默认 VR](../../src/mmdVrShowcase/diagnostics/MmdVrDiagnostics.tsx#L61-L86)与 [WebGPU VR](../../scripts/webgpu-actor/floorPerformance.js#L39-L51)当前导出慢帧的时间来源不同。用已有同机位回放在两端采相同的回调边界；配对报告标明时间来源，VMD 和物理时钟独立。[继续看舞的验收](../performance/README.md#下一轮海站稳态对照)
-2. **维护队列第一项：续场的重试用同一套在场名额。** 演员恢复失败后点继续，手动放满三人，再重试原先失败的人，[重试路径](../../src/mmdVrShowcase/stage/stageActors.ts#L198-L228)可能把第四人记进布局。演员和物件都在提交前按当前名额和文件身份核对；同一文件已经放好时保留现有位置和动作。验满载拒绝、腾出一席后可重试，以及退出再续场能打开原布局。
-3. **随后：WebGPU 获准后卡住时也能返回准备页。** [启动宿主](../../scripts/webgpu-actor/stage-host.jsx#L103-L123)的提前返回只覆盖尚未拿到会话的阶段。把用户可见的退回与迟到资源的清理分开，验授权后绑定挂起、取消或超时、再进场，以及旧会话结束后不影响新会话。
-4. **遇到依赖升级时：逐项退役兼容修复。** 相对同一官方 0.9.1，loader fork 的差异从 25 增至 52 个源码文件。沿用[生成、锁定和核验](../three-mmd-loader-maintenance.md#怎么保持同步)；上游正式版有等价修复且实测通过即可接替。Three 升级时核对[双眼切片修正](../../scripts/webgpu-actor/r187ProjectionOutput.js)、退出重入和[显示诊断](../../scripts/webgpu-actor/floorPerformance.js#L7-L16)；设备数据读不到时留空，别中断观看。
+1. **续场重试和手动放置共用在场名额。** [房间资产](../../src/mmdVrShowcase/stage/stageActors.ts)在提交前核对当前名额和 `File` 身份。演员或物件已满时保留失败项；腾位后可重试。同一文件已手动放好时保留现有摆位、动作和实例；纹理修复另走原名额内的替换。部分恢复期间保留上次完整快照。
+2. **WebGPU 进场挂起可退回准备页。** [宿主](../../scripts/webgpu-actor/stage-host.jsx)将退回页面与迟到资源清理分开；本次已经取得的原生 XR 会话退完后，才重新开放 VR 请求。未安全退场的 renderer 不复用；已挂载房间先取有效快照再卸载。[授权后挂起和重入回归](../../src/mmdVrShowcase/xr/floorHost.test.ts)
+3. **两端用同一口径记慢帧。** WebGL VR 和 WebGPU VR 采用 XR RAF 原始时间戳与相同可见分窗，失焦／失追断开采样，仍可见的长帧照常计入。新报告写明 `callbackIntervalSource`，旧报告按各自来源读；VMD 和物理时钟保持独立。[继续看舞的验收](../performance/README.md#下一轮海站稳态对照)
+4. **依赖升级时再逐项退役兼容修复。** 相对同一官方 0.9.1，loader fork 的差异从 25 增至 52 个源码文件。沿用[生成、锁定和核验](../three-mmd-loader-maintenance.md#怎么保持同步)；上游正式版有等价修复且实测通过即可接替。Three 升级时核对[双眼切片、退出重入和显示诊断](../../scripts/webgpu-actor/r187ProjectionOutput.js)；r187 显示读数已经收在兼容层，读不到时留空。
 
 ## 直接扩展，还是先改结构？
 

@@ -19,7 +19,7 @@ export function createActorStyle(model, source, plan, adapter, notify, load = lo
   const choices = new Map();
   let timing;
   function publish(patch) { state = {...state,...patch}; notify(); }
-  function phase(choice){return choice.readingMaps || choice.readingGeometry ? 'loading' : 'ready';}
+  function phase(choice){return choice.readingMaps || choice.readingGeometry || choice.waitingPrograms ? 'loading' : 'ready';}
   function startGeometry(choice) {
     if(choice.readingGeometry)return;
     const work=adapter.loadStyleGeometry?.(model,abort.signal);
@@ -82,11 +82,28 @@ export function createActorStyle(model, source, plan, adapter, notify, load = lo
     },
     frame() {
       if (timing && timing.report.mode === state.mode) timing.mark();
-      if (abort.signal.aborted || state.phase !== 'ready' || state.mode === state.requested) return false;
+      if (abort.signal.aborted || state.mode === state.requested) return false;
+      const choice = choices.get(state.requested);
+      if (state.phase !== 'ready' && !(state.phase === 'loading' && choice?.waitingPrograms)) return false;
       try {
-        const choice = choices.get(state.requested);
         const at = choice && timing && performance.now();
         if (choice && !adapter.prepareStyle(model,choice.maps,state.requested)) throw Error('Unavailable style');
+        if (choice && adapter.prepareStylePrograms) {
+          const ready = adapter.prepareStylePrograms(state.requested);
+          if (ready === null) {
+            if (!choice.waitingPrograms) {
+              choice.waitingPrograms = true;
+              publish({phase:'loading'});
+            }
+            return false;
+          }
+          choice.waitingPrograms = false;
+          if (!ready) {
+            timing?.cancel(); timing = undefined;
+            publish({phase:'failed',failedModes:[...state.failedModes,state.requested],requested:state.mode});
+            return false;
+          }
+        }
         if (choice && timing) {
           timing.report.prepareStyleWallMs = performance.now()-at;
           timing.report.repeatPrepareStyle = !!choice.prepared;
@@ -94,7 +111,7 @@ export function createActorStyle(model, source, plan, adapter, notify, load = lo
         }
         if (!adapter.setStyle(model,state.requested)) throw Error('Unavailable style');
         timing?.mark();
-        publish({mode:state.requested});
+        publish({mode:state.requested,phase:'ready'});
       } catch {
         timing?.cancel(); timing=undefined;
         // Optional graph failure is not a room or actor failure. The adapter

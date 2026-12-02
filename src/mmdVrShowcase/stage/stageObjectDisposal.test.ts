@@ -30,8 +30,11 @@ const json = JSON.stringify({
 function room() {
   const scene = new THREE.Scene();
   const actors = createStageActors(scene, createMmdRuntimeHandle(scene), () => false, () => 0);
-  const slot = { kind: 'object' as const, objectFile: new File([json], 'mixed.gltf'), companionFiles: [] };
-  return { actors, scene, load: (stale = () => false) => actors.restoreTasks([slot], null, stale)[0].run() };
+  function load(stale = () => false) {
+    const slot = { kind: 'object' as const, objectFile: new File([json], 'mixed.gltf'), companionFiles: [] };
+    return actors.restoreTasks([slot], null, stale)[0].run();
+  }
+  return { actors, scene, load };
 }
 
 function watch(group: THREE.Group, mounted: boolean) {
@@ -93,8 +96,10 @@ it.each([false,true])('keeps a neighbour usable and only closes owned bitmap sou
     materials:[{pbrMetallicRoughness:{baseColorTexture:{index:0}},normalTexture:{index:1}}],
     textures:[{sampler:0,source:0},{sampler:1,source:0}],samplers:[{}, {wrapS:33071}],
     images:[{uri:'data:image/png;base64,AA=='}]};
-  const slot = {kind:'object' as const, objectFile:new File([JSON.stringify(data)],'item.gltf'),companionFiles:[]};
-  const load = () => actors.restoreTasks([slot],null,()=>false)[0].run();
+  const load = () => {
+    const slot = {kind:'object' as const, objectFile:new File([JSON.stringify(data)],'item.gltf'),companionFiles:[]};
+    return actors.restoreTasks([slot],null,()=>false)[0].run();
+  };
   const previous=THREE.Cache.enabled;
   try {
     THREE.Cache.enabled=cached; await load(); await load(); THREE.Cache.enabled=false;

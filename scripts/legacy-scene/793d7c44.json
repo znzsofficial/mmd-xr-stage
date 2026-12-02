@@ -1,0 +1,17 @@
+{
+  "revision": "b67d76242bf5438bec0dfde9b82187d4c75a09eb",
+  "dist": {
+    "files": 650,
+    "sha256": "413fd6bc9f2b5ee7729186dd6a07a94e41c31d0327fc7647e23f29f879f831e3"
+  },
+  "assets": {
+    "assets/PlanetPhysics-B3F0XPzo.js": "ad17ea58560f74a2ab4712e0031ceccaaa7ec420f14e746f3fcc14d87de47d82",
+    "assets/actorStyleMaps-B0Lfvtaa.js": "5b3adaeff8e46a7e01e558fbdeb660a07f14c4ad38cfb06bdae35dc45beeeade",
+    "assets/emulate-QKwtVRRS.js": "89c09142ee19a9cddeab1a07a08f7aab5908327e42a7aada03a6f336b38c31c7",
+    "assets/endfieldClothMaps-Sk8GLug0.js": "4950084812032995238142f59fd9a5969c8f2da8a92609db7028676777a10a1c",
+    "assets/index-BxUqQdlf.js": "176070eb941a387da20f8563682e5ea773f7ea124e4ec2105707cfa6afd7e47d",
+    "assets/modelTextureBitmap.worker-DgBedZEu.js": "6f7739ba6c9dba1af6bc3b129f9cbf38e5a41d5c33085a9232ebccb6c535aac0",
+    "assets/rapier-r6-MFsyC.js": "a1a3908dd23d2be3fbc02a9ada36f383835ad1f247e899926fe786845a995854",
+    "assets/stage-host-W8QkpCbc.js": "1edf7b17bb5102713b9724029186428b7f34e463ed03a1d1de9bc0c175081bc4"
+  }
+}

@@ -54,12 +54,15 @@ type DiagnosticLayer = {
 };
 
 const positive = (value: unknown): number | null => typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+export function readReportedXrRate(session: Pick<XRSession, 'frameRate'> | null | undefined) {
+  try { return positive(session?.frameRate); } catch { return null; }
+}
 
 /** Layer reports and target configuration are intentionally separate from measured frame cadence. */
 export function readRenderDiagnostics(
   renderer: Pick<WebGLRenderer, "xr" | "getRenderTarget" | "getContext"> & Partial<Pick<WebGLRenderer, "info">>,
   requested: RenderRequest,
-  cadence: { fps: number; frameIntervalMs: number } | null,
+  cadence: Pick<RenderDiagnostics, 'fps' | 'frameIntervalMs'> | null,
   runtimeCost: ReturnType<typeof runtimeTiming.readAndReset> = null,
 ): RenderDiagnostics {
   const session = renderer.xr.getSession();
@@ -72,7 +75,7 @@ export function readRenderDiagnostics(
   const foveation = layer?.fixedFoveation;
   return {
     requested, active,
-    refreshRate: active ? positive(session?.frameRate) : null,
+    refreshRate: active ? readReportedXrRate(session) : null,
     fps: active ? cadence?.fps ?? null : null,
     frameIntervalMs: active ? cadence?.frameIntervalMs ?? null : null,
     layer: kind,
@@ -92,24 +95,6 @@ export function readRenderDiagnostics(
     ...(active && runtimeCost?.bulletStepWork && {bulletStepWork:runtimeCost.bulletStepWork}),
     ...(active && runtimeCost?.controllerHapticWork && {controllerHapticWork:runtimeCost.controllerHapticWork}),
     ...(active && runtimeCost?.skirtWork && {skirtWork:runtimeCost.skirtWork}),
-  };
-}
-
-export function createFrameCadence() {
-  let elapsed = 0;
-  let frames = 0;
-  return {
-    reset() { elapsed = 0; frames = 0; },
-    sample(delta: number) {
-      if (!Number.isFinite(delta) || delta <= 0 || delta > 0.5) { elapsed = 0; frames = 0; return null; }
-      elapsed += delta;
-      frames += 1;
-      if (elapsed < 1) return null;
-      const result = { fps: Math.round(frames / elapsed), frameIntervalMs: Math.round(elapsed / frames * 10000) / 10 };
-      elapsed = 0;
-      frames = 0;
-      return result;
-    },
   };
 }
 

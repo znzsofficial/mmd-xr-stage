@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { relativePath } from "../../mmdImport/folderFiles";
-import { useBackpack, type BackpackCommand, type BackpackLive } from "../backpack/store";
+import { stageFullMessage, useBackpack, type BackpackCommand, type BackpackLive } from "../backpack/store";
 import type { AssetLoadFailure, AssetLoadTask } from "./loading/mmdAssetLoadQueue";
 import type { MmdProjectModelAssets, MmdRuntimeHandle } from "../mmdRuntime/mmdRuntime";
 import { stageAssetLimit, type MmdVrAssetSlot, type MmdVrObjectSlot } from "../backpack/sessionAssets";
@@ -63,13 +63,34 @@ function liveBounds(root: THREE.Object3D | null) {
 /** One room's owned actors. File references and snapshots, never their renderables, survive a switch. */
 export function createStageActors(scene: THREE.Scene, runtime: MmdRuntimeHandle, physicsEnabled: () => boolean, currentTime: () => number) {
   const objects = new Map<string, StageObject>();
-  const committedModels = new Set<string>();
+  const committedModels = new Map<File, string>();
   const repairs = new Map<File, AssetLoadFailure>();
   let nextRepair = 0;
   const forgotten = new Set<File>(); // Retired restore tasks cannot resurrect a put-away item on retry.
   const editedSlots = new WeakMap<File, Set<'body'|'face'>>();
-  const models = () => runtime.exportProjectModels().filter(m => committedModels.has(m.id));
+  const models = () => runtime.exportProjectModels().filter(m => committedModels.get(m.modelFile) === m.id);
   let nextObject = 0;
+
+  function mountedId(kind: MmdVrAssetSlot["kind"], file: File) {
+    if (kind === "model") return committedModels.get(file);
+    for (const [id, object] of objects) if (object.slot.objectFile === file) return id;
+  }
+
+  function canInsert(kind: MmdVrAssetSlot["kind"], file: File, stale: () => boolean, source: "place" | "restore") {
+    if (stale()) throw abort();
+    if (mountedId(kind, file) !== undefined) {
+      if (source === "place") throw abort(); // A previously confirmed fresh drop cannot move a different instance.
+      return false;
+    }
+    const count = kind === "model" ? committedModels.size : objects.size;
+    if (count >= stageAssetLimit(kind)) throw new Error(stageFullMessage());
+    return true;
+  }
+
+  function listModels() {
+    const ids = new Set(committedModels.values());
+    return runtime.listModels().filter(model => ids.has(model.id));
+  }
 
   function releaseObject(id: string, obj: StageObject) {
     objects.delete(id);
@@ -78,13 +99,15 @@ export function createStageActors(scene: THREE.Scene, runtime: MmdRuntimeHandle,
   }
 
   async function loadObject(slot: MmdVrObjectSlot, x: number, stale: () => boolean, saved?: SavedObject, place?: Extract<BackpackCommand, {type:"place"}>, y=0) {
+    const source = place ? "place" : "restore";
+    if (!canInsert("object", slot.objectFile, stale, source)) return;
     const request = createMmdVrGltfLoader(slot.objectFile, slot.companionFiles);
     let ownsBitmaps = !THREE.Cache.enabled;
     let group: THREE.Group | undefined;
     try {
       group = (await request.loader.loadAsync(request.url)).scene;
       ownsBitmaps &&= !THREE.Cache.enabled;
-      if (stale()) throw abort();
+      if (!canInsert("object", slot.objectFile, stale, source)) return;
       if (request.resourceError) throw request.resourceError;
       prepareStageObject(group);
       group.userData.stagePropSolid = true;
@@ -98,11 +121,10 @@ export function createStageActors(scene: THREE.Scene, runtime: MmdRuntimeHandle,
       }
       scene.add(group);
       objects.set(`object:${++nextObject}`, { group, slot, ownsBitmaps, defaultPosition, name: slot.objectFile.name.replace(/\.(gltf|glb)$/i, "") });
-    } catch (error) {
-      if (group) disposeStageObject(group, ownsBitmaps);
-      throw error;
+      group = undefined; // The room now owns the decoded group.
     } finally {
-      request.revoke();
+      try { if (group) disposeStageObject(group, ownsBitmaps); }
+      finally { request.revoke(); }
     }
   }
 
@@ -155,7 +177,7 @@ export function createStageActors(scene: THREE.Scene, runtime: MmdRuntimeHandle,
     forgotten.add(saved.file);
     repairs.delete(saved.file);
     if (obj) releaseObject(runtimeId, obj);
-    else { committedModels.delete(runtimeId); runtime.removeModel(runtimeId); }
+    else { committedModels.delete(saved.file); runtime.removeModel(runtimeId); }
   }
 
   function companions(file: File, fallback: File[]) {
@@ -169,26 +191,31 @@ export function createStageActors(scene: THREE.Scene, runtime: MmdRuntimeHandle,
 
   function repairTasks(stale: () => boolean): AssetLoadTask[] {
     return Array.from(repairs, ([file, failure]) => ({ ...failure, run: async () => {
+      if (stale()) throw abort();
+      if (repairs.get(file) !== failure) return;
       const old = models().find(m => m.modelFile === file);
       if (!old) { repairs.delete(file); return; }
+      const superseded = () => committedModels.get(file) !== old.id || repairs.get(file) !== failure;
+      const isStale = () => stale() || superseded();
       const task = createModelLoadTask(runtime, { kind: "model", modelFile: file, companionFiles: companions(file, old.companionFiles), bodyMotionFile: old.bodyMotionFile },
-        { physicsEnabled, isStale: stale, saved: savedModel(old), transform: old.transform });
+        { physicsEnabled, isStale, saved: savedModel(old), transform: old.transform });
       try {
         const warnings = await task.load();
-        if (stale() || !task.modelId) throw abort();
+        if (isStale() || !task.modelId) throw abort();
         // A failed repair leaves the previous instance (including current
         // user-chosen motions) visible; swap only once fully rebound.
         runtime.setModelVisible(task.modelId, false);
-        if (warnings?.length) throw new Error(warnings.join("\n"));
+        if (warnings.length) throw new Error(warnings.join("\n"));
         if (old.bodyMotionFile) await task.loadMotion(old.bodyMotionFile, "body");
         if (old.faceMotionFile) await task.loadMotion(old.faceMotionFile, "face");
-        if (stale()) throw abort();
+        if (isStale()) throw abort();
         runtime.setModelVisible(task.modelId, old.visible);
         runtime.removeModel(old.id);
-        committedModels.delete(old.id); committedModels.add(task.modelId);
+        committedModels.set(file, task.modelId);
         repairs.delete(file);
       } catch (error) {
         if (task.modelId) runtime.removeModel(task.modelId);
+        if (superseded()) return;
         if (!stale()) warn(file, error instanceof Error ? error.message : String(error));
         throw error;
       }
@@ -198,80 +225,102 @@ export function createStageActors(scene: THREE.Scene, runtime: MmdRuntimeHandle,
   function restoreTasks(slots: readonly MmdVrAssetSlot[], saved: StageSnapshot | null, stale: () => boolean, trace?:{modelWork:PlacementWork[];motionWork:RestoreMotionWork[]}): AssetLoadTask[] {
     const tasks: AssetLoadTask[] = [], chars = slots.filter(s => s.kind === "model"), props = slots.filter(s => s.kind === "object");
     chars.forEach((slot, i) => {
-      const id = `model:${i}`, skip = () => forgotten.has(slot.modelFile);
+      const file = slot.modelFile, id = `model:${i}`, skip = () => forgotten.has(file);
+      const isStale = () => stale() || skip();
+      let ownsRestoredModel = false;
       const work=trace?createPlacementWork():undefined;if(work)trace?.modelWork.push(work);
-      const task = createModelLoadTask(runtime, slot, { work,physicsEnabled, isStale: () => stale() || skip(),
-        companions: () => companions(slot.modelFile, slot.companionFiles),
-        transform: { positionX: (i - (chars.length - 1) / 2) * 1.1 }, saved: saved?.models.find(m => m.file === slot.modelFile) });
-      tasks.push({ id, fileName: relativePath(slot.modelFile), phase: "model", run: async () => {
-        if (skip()) return;
-        const previous = task.modelId;
-        const warnings = await task.load();
-        if (previous) committedModels.delete(previous);
-        if (task.modelId) committedModels.add(task.modelId);
-        if (warnings?.length) warn(slot.modelFile, warnings.join("\n"));
+      tasks.push({ id, fileName: relativePath(file), phase: "model", run: async () => {
+        if (skip() || !canInsert("model", file, stale, "restore")) return;
+        const task = createModelLoadTask(runtime, slot, {
+          work, physicsEnabled, isStale, companions: () => companions(file, slot.companionFiles), saved: saved?.models.find(m => m.file === file),
+          transform: { positionX: (i - (chars.length - 1) / 2) * 1.1 },
+        });
+        try {
+          const warnings = await task.load();
+          if (skip() || !canInsert("model", file, stale, "restore")) return;
+          if (!task.modelId) throw abort();
+          committedModels.set(file, task.modelId);
+          ownsRestoredModel = true;
+          // Keep the completed restore task; only the separate repair may replace its actor.
+          if (warnings.length) warn(file, warnings.join("\n"));
+        } catch (error) {
+          if (!skip()) throw error;
+        } finally {
+          if (!ownsRestoredModel && task.modelId) runtime.removeModel(task.modelId);
+        }
       } });
-      for (const [phase, file] of [["body", slot.bodyMotionFile], ["face", slot.faceMotionFile]] as const) {
-        if (file) tasks.push({ id: `${id}:${phase}`, requires: id, phase, fileName: `${relativePath(slot.modelFile)} → ${relativePath(file)}`,
+      for (const [phase, motion] of [["body", slot.bodyMotionFile], ["face", slot.faceMotionFile]] as const) {
+        if (motion) tasks.push({ id: `${id}:${phase}`, requires: id, phase, fileName: `${relativePath(file)} → ${relativePath(motion)}`,
           run: async () => {
-            if (skip() || editedSlots.get(slot.modelFile)?.has(phase)) return;
-            const target = models().find(m => m.modelFile === slot.modelFile);
+            // A no-op model restore satisfies the queue dependency, but does not own a manually placed rig.
+            if (!ownsRestoredModel || skip() || editedSlots.get(file)?.has(phase)) return;
+            const target = committedModels.get(file);
             if (!target) throw new Error("Model not loaded");
             const motionWork = trace ? { slot: phase } : undefined;
             if (motionWork) trace?.motionWork.push(motionWork);
-            await runtime.loadMotion(file, phase, target.id, stale, motionWork);
+            try {
+              await runtime.loadMotion(motion, phase, target, isStale, motionWork);
+            } catch (error) {
+              if (!skip()) throw error;
+            }
           } });
       }
     });
     props.forEach((slot, i) => tasks.push({ id: `object:${i}`, fileName: relativePath(slot.objectFile), phase: "object",
-      run: () => loadObject({ ...slot, companionFiles: companions(slot.objectFile, slot.companionFiles) }, (i - (props.length - 1) / 2) * 1.4,
-        stale, saved?.objects.find(o => o.file === slot.objectFile)) }));
+      run: async () => {
+        const skip = () => forgotten.has(slot.objectFile);
+        if (skip()) return;
+        try {
+          await loadObject({ ...slot, companionFiles: companions(slot.objectFile, slot.companionFiles) }, (i - (props.length - 1) / 2) * 1.4,
+            () => stale() || skip(), saved?.objects.find(o => o.file === slot.objectFile));
+        } catch (error) {
+          if (!skip()) throw error;
+        }
+      } }));
     return tasks;
   }
 
   async function execute(command: BackpackCommand, stale: () => boolean, work?: import('../diagnostics/placementWork').PlacementWork, y=0) {
     const s = useBackpack.getState(), entry = s.entries.find(e => e.id === command.id);
     if (!entry || entry.kind === "motion" || stale()) throw abort();
-    const active = models(), model = active.find(m => m.modelFile === entry.file);
-    const object = [...objects.entries()].find(([,o]) => o.slot.objectFile === entry.file);
-    const runtimeId = model?.id ?? object?.[0];
+    const runtimeId = mountedId(entry.kind, entry.file);
     if (command.type === "remove") {
       if (runtimeId) putAway(runtimeId);
       return;
     }
     if (command.type === "motion") {
-      if (!model || model.id !== command.runtimeId) throw abort();
-      if (command.file) await runtime.loadMotion(command.file, command.kind, model.id, stale);
-      else runtime.clearMotion(model.id, command.kind);
+      if (entry.kind !== "model" || runtimeId !== command.runtimeId) throw abort();
+      if (command.file) await runtime.loadMotion(command.file, command.kind, runtimeId, stale);
+      else runtime.clearMotion(runtimeId, command.kind);
       if (stale()) throw abort();
       // A retry from the initial restore queue must not put a superseded VMD back.
-      const edited = editedSlots.get(model.modelFile) ?? new Set<'body'|'face'>();
-      edited.add(command.kind); editedSlots.set(model.modelFile, edited);
+      const edited = editedSlots.get(entry.file) ?? new Set<'body'|'face'>();
+      edited.add(command.kind); editedSlots.set(entry.file, edited);
       return;
     }
     const {x, z, yaw} = command;
     // A move confirmed just before a removal cannot turn into a fresh drop.
     if (command.moveRuntimeId !== runtimeId) throw abort();
     const transform = { positionX:x, positionY:y, positionZ:z, rotationY:yaw };
-    if (model) {
-      runtime.setModelTransform(model.id, transform);
-      runtime.setModelVisible(model.id, true);
-      if (physicsEnabled()) runtime.resetPhysics(currentTime(), model.id);
-      return;
-    }
-    if (object) {
-      object[1].group.position.set(x, y, z);
-      setObjectHeadingDegrees(object[1].group, yaw);
-      object[1].group.visible = true;
+    if (runtimeId !== undefined) {
+      if (entry.kind === "model") {
+        runtime.setModelTransform(runtimeId, transform);
+        runtime.setModelVisible(runtimeId, true);
+        if (physicsEnabled()) runtime.resetPhysics(currentTime(), runtimeId);
+      } else {
+        const group = objects.get(runtimeId)!.group;
+        group.position.set(x, y, z);
+        setObjectHeadingDegrees(group, yaw);
+        group.visible = true;
+      }
       return;
     }
     const companionFiles = s.files.length ? [...s.files] : [entry.file], saved = s.stored[entry.id];
     if (entry.kind === "object") {
-      if (objects.size >= stageAssetLimit('object')) throw new Error("Stage is full");
       await loadObject({ kind:"object", objectFile:entry.file, companionFiles }, x, stale, saved && "quaternion" in saved ? saved : undefined, command,y);
       return;
     }
-    if (active.length >= stageAssetLimit('model')) throw new Error("Stage is full");
+    canInsert("model", entry.file, stale, "place");
     const binding = s.bindings[entry.id];
     const task = createModelLoadTask(runtime, { kind:"model", modelFile:entry.file, companionFiles, bodyMotionFile: binding?.body ?? null }, {
       work, transform, physicsEnabled, isStale: stale, saved: saved && "transform" in saved ? { ...saved, transform:{...saved.transform, ...transform}, visible:true } : undefined,
@@ -286,19 +335,20 @@ export function createStageActors(scene: THREE.Scene, runtime: MmdRuntimeHandle,
         runtime.setModelVisible(task.modelId, false);
         if (binding.body) await task.loadMotion(binding.body, "body");
         if (binding.face) await task.loadMotion(binding.face, "face");
-        if (stale()) throw abort();
-        runtime.setModelVisible(task.modelId, true);
       }
+      canInsert("model", entry.file, stale, "place");
+      if (binding?.body || binding?.face) runtime.setModelVisible(task.modelId, true);
       if (scale != null && physicsEnabled()) runtime.resetPhysics(currentTime(), task.modelId);
-      committedModels.add(task.modelId);
-      if (warnings?.length) warn(entry.file, warnings.join("\n"));
-      return warnings?.join("\n"); // Texture diagnostics allow the same partial preview as initial restore.
+      committedModels.set(entry.file, task.modelId);
+      const warning = warnings.join("\n");
+      if (warning) warn(entry.file, warning);
+      return warning; // Texture diagnostics allow the same partial preview as initial restore.
     } catch (error) {
       if (task.modelId) runtime.removeModel(task.modelId);
       throw error;
     }
   }
 
-  return { objects, capture, execute, publishLive, putAway, restoreTasks, repairTasks, repairFailures: () => [...repairs.values()],
+  return { objects, models, listModels, capture, execute, publishLive, putAway, restoreTasks, repairTasks, repairFailures: () => [...repairs.values()],
     disposeObjects: () => { for (const [id, obj] of objects) releaseObject(id, obj); } };
 }

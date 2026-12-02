@@ -117,6 +117,13 @@ test('inspection reports a stall boundary even when observable state did not cha
   assert.equal(result.cadenceGaps[0].nextConditions.playing, false);
 });
 
+test('v1 inspection distinguishes the shared XR timestamp reports from unmarked legacy reports', () => {
+  const legacy = sample('floor');
+  const current = { ...legacy, callbackIntervalSource: 'xr-animation-frame-timestamp' };
+  assert.equal(inspect(legacy).session.callbackIntervalSource, null);
+  assert.equal(inspect(current).session.callbackIntervalSource, 'xr-animation-frame-timestamp');
+});
+
 test('900 seconds of comparable samples can still miss the target; keep a slow late window and loop reseed', () => {
   const pair = [sample('floor', false, 902), sample('seasideTerminus', true, 902)];
   const fast = analyzePair('steady', pair, steadyNotes);

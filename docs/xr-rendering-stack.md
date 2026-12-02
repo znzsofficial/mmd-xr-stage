@@ -24,9 +24,9 @@
 
 ## XR 输出与性能诊断
 
-**WebGL2。** 放置新 PMX 时先逐张预传贴图，有 `KHR_parallel_shader_compile` 才用当前房间和相机[异步预编译](../src/mmdVrShowcase/stage/loading/prepareModelGpu.ts)；`compileAsyncWallMs` 是等待墙钟。首次选择仿画风仍需编译；[同一在场演员的已用程序](../src/mmdVrShowcase/mmdRuntime/webGlActorStyle.ts)保留到退场，复切使用对应画风。
+**WebGL2。** 放置新 PMX 时先逐张预传贴图，有 `KHR_parallel_shader_compile` 才用当前房间和相机[异步预编译](../src/mmdVrShowcase/stage/loading/prepareModelGpu.ts)；`compileAsyncWallMs` 是等待墙钟。同一扩展也用于[所选画风的程序准备](../src/mmdVrShowcase/mmdRuntime/webGlStylePrograms.ts)：先准备与附图无关的材质，等实际变体就绪才切到新画风；无扩展仍按需绘制。[已经用过的程序](../src/mmdVrShowcase/mmdRuntime/webGlActorStyle.ts)保留到演员退场。
 
-**WebGPU XR。** 用 Worker 为符合条件的本地大 PNG 底图准备一张临时 bitmap，底图、toon 与球图仍[分到既有的跟踪帧上传](../src/mmdVrShowcase/stage/loading/modelTextureUploads.ts)，随后挂接演员。未完成的放置随房间失效。首绘仍按需创建颜色管线；[异步试样](./performance/README.md#12-月-2-日冷首帧异步管线对照)已量化，等待与上传重叠尚未尝试。布景在构建时将登记的 GLSL 转为 TSL，浏览器仍需针对实际设备与目标格式生成管线。[四条布料管线](../experiments/gpu-cloth/clothPrograms.js)按设备复用，绑定与输出缓冲各演员独占。[演员画风](../scripts/webgpu-actor/actorStyle.js)按选择准备附图，已绘制的变体通过 [Three 的绘制 pass 标识](../scripts/webgpu-actor/actorStylePasses.js)复用。附图就绪、双眼提交、队列回执和镜片呈现分别记录。[首次放人及复切对照、报告字段](./performance/README.md#webgpu-首次放置与切画风)
+**WebGPU XR。** 用 Worker 为符合条件的本地大 PNG 底图准备一张临时 bitmap，底图、toon 与球图仍[分到既有的跟踪帧上传](../src/mmdVrShowcase/stage/loading/modelTextureUploads.ts)，随后挂接演员。未完成的放置随房间失效。首绘仍按需创建颜色管线；[与上传重叠的异步试样](./performance/README.md#冷首帧接续实验)未通过首帧画面对照。布景在构建时将登记的 GLSL 转为 TSL，浏览器仍需针对实际设备与目标格式生成管线。[四条布料管线](../experiments/gpu-cloth/clothPrograms.js)按设备复用，绑定与输出缓冲各演员独占。[演员画风](../scripts/webgpu-actor/actorStyle.js)按选择准备附图，已绘制的变体通过 [Three 的绘制 pass 标识](../scripts/webgpu-actor/actorStylePasses.js)复用。附图就绪、双眼提交、队列回执和镜片呈现分别记录。[首次放人及复切对照、报告字段](./performance/README.md#webgpu-首次放置与切画风)
 
 | 维护项 | WebGL2 XR | WebGPU XR |
 |---|---|---|

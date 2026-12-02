@@ -1,4 +1,5 @@
 import { formatXrSessionError, getXrDiagnostics, getXrSystem } from "./xrDetect";
+import { hasRetiringImmersiveSession } from "./immersiveSessionRetirement";
 import { waitForXrOperation } from "./waitForXrOperation";
 
 export type ImmersiveEnterResult = "entered" | "failed";
@@ -45,7 +46,7 @@ export function requestImmersiveEnter(opts: RequestImmersiveEnterOpts): Promise<
     logTag,
   } = opts;
 
-  if (isSelfBusy()) {
+  if (isSelfBusy() || hasRetiringImmersiveSession()) {
     return Promise.resolve("failed");
   }
 

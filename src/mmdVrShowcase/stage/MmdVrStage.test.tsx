@@ -10,7 +10,7 @@ import { createMmdRuntimeHandle, MmdRuntimeRebuildError } from "../mmdRuntime/mm
 import { beginMmdVrAssetSession, endMmdVrAssetSession } from "../backpack/sessionAssets";
 import { useMmdVrStore } from "../mmdVrStore";
 import { getMmdVrClock } from "./mmdVrClock";
-import { clearBackpack, prepareBackpackEntry, syncBackpackFiles, useBackpack } from "../backpack/store";
+import { clearBackpack, prepareBackpackEntry, stageFullMessage, syncBackpackFiles, useBackpack } from "../backpack/store";
 import { ThreeMmdLoader, type ThreeMmdModel } from "@yohawing/three-mmd-loader";
 import { createMmdVrGltfLoader } from "./loading/mmdVrGltf";
 import * as bullet from '../mmdRuntime/bulletModule';
@@ -643,6 +643,144 @@ it("keeps neighbors mounted, restores the actor's binding and material after put
   } finally { await act(async () => { store().closeOverlay(); root.unmount(); }); }
 });
 
+function mockObjectLoad() {
+  const loadAsync = vi.fn(async () => ({ scene: new THREE.Group() }));
+  vi.mocked(createMmdVrGltfLoader).mockReturnValue({ loader: { loadAsync }, url: "blob:object", revoke: vi.fn() } as unknown as ReturnType<typeof createMmdVrGltfLoader>);
+  return loadAsync;
+}
+
+it.each(["model", "object"] as const)("keeps a full %s restore pending and retries it after put-away", async kind => {
+  const ext = kind === "model" ? "pmx" : "glb";
+  const target = file(`target.${ext}`), fillers = [file(`left.${ext}`), file(target.name), file(`right.${ext}`)];
+  const { bag, exit, id, load, place, scene, store } = await setupBag([target, ...fillers]);
+  const decode = kind === "model" ? load : mockObjectLoad();
+  const switchTo = (scenery: "floor" | "liveHouse") => act(async () => store().setPrefs({ scenery }));
+  const retry = () => act(async () => store().retryFailedAssets());
+  const stagedFiles = (snapshot: StageSnapshot) => (kind === "model" ? snapshot.models : snapshot.objects).map(entry => entry.file);
+  try {
+    await place(target, -2, 35, -3);
+    await switchTo("liveHouse");
+    const original = bag().layouts.floor!;
+    decode.mockRejectedValueOnce(Error("decode failed"));
+    await switchTo("floor");
+    expect(store().assetLoad.failures).toMatchObject([{ phase: kind, fileName: target.name, message: "decode failed" }]);
+    for (const [index, filler] of fillers.entries()) await place(filler, index);
+    const calls = decode.mock.calls.length;
+    const before = bag().live;
+    await retry();
+    expect(decode).toHaveBeenCalledTimes(calls);
+    expect(scene.children).toHaveLength(3);
+    expect(bag().live).toEqual(before);
+    expect(store().assetLoad).toMatchObject({ running: false, failures: [{ phase: kind, fileName: target.name, message: stageFullMessage() }] });
+    expect(bag().layouts.floor).toBe(original);
+
+    await act(async () => bag().putAway(id(fillers[0])));
+    await retry();
+    expect(decode).toHaveBeenCalledTimes(calls + 1);
+    expect(store().assetLoad.failures).toEqual([]);
+    expect(bag().live[id(target)].position).toEqual([-2, 0, -3]);
+    expect(bag().live[id(fillers[1])].runtimeId).toBe(before[id(fillers[1])].runtimeId);
+    expect(stagedFiles(bag().layouts.floor!)).toEqual([fillers[1], fillers[2], target]);
+  } finally { await exit(); }
+  expect(stagedFiles(store().savedStage!)).toEqual([fillers[1], fillers[2], target]);
+});
+
+it.each(["model", "object"] as const)("keeps the manually mounted %s and distinguishes a same-name File during retry", async kind => {
+  const name = kind === "model" ? "same.pmx" : "same.glb";
+  const target = file(name), sameName = file(name), filler = file(`filler-${name}`);
+  const oldBody = file("old-body.vmd"), oldFace = file("old-face.vmd"), newBody = file("new-body.vmd");
+  const { bag, exit, id, load, motion, place, scene, store } = await setupBag([target, sameName, filler, oldBody, oldFace, newBody]);
+  const decode = kind === "model" ? load : mockObjectLoad();
+  motion.mockResolvedValue(loadedMotion(90));
+  const bind = (clip: File | null, slot: "body" | "face") => act(async () => bag().applyMotion(id(target), clip, slot));
+  try {
+    await place(target, -2, 15);
+    if (kind === "model") { await bind(oldBody, "body"); await bind(oldFace, "face"); }
+    await act(async () => store().setPrefs({ scenery: "liveHouse" }));
+    if (kind === "model") {
+      // The backpack carries a newer binding into the manual drop; this floor's restore has never edited either slot.
+      await place(target);
+      await bind(newBody, "body");
+      await bind(null, "face");
+    }
+    decode.mockRejectedValueOnce(Error("decode failed"));
+    await act(async () => store().setPrefs({ scenery: "floor" }));
+    expect(store().assetLoad.failures).toMatchObject([{ fileName: name, message: "decode failed" }]);
+    await place(target, 2, 75);
+    await place(sameName, 3, 25);
+    await place(filler, -1);
+    if (kind === "model") await act(async () => { store().setPlaying(false); store().requestSeek(1); });
+    const live = bag().live, calls = decode.mock.calls.length, motions = motion.mock.calls.length;
+    expect(Object.keys(live)).toHaveLength(3);
+    expect(live[id(sameName)].position).toEqual([3, 0, -2]);
+    await act(async () => store().retryFailedAssets());
+    expect(store().assetLoad.failures).toEqual([]);
+    expect(decode).toHaveBeenCalledTimes(calls);
+    expect(motion).toHaveBeenCalledTimes(motions);
+    expect(bag().live).toEqual(live);
+    expect(scene.children).toHaveLength(3);
+    const snapshot = bag().layouts.floor!;
+    if (kind === "model") {
+      expect(snapshot.assets[0]).toMatchObject({ bodyMotionFile: newBody, faceMotionFile: null });
+      expect(snapshot.models[0].file).toBe(target);
+      expect(snapshot.models[0].transform).toMatchObject({ positionX: 2, rotationY: 75 });
+      expect(snapshot).toMatchObject({ time: 1, playing: false });
+    } else {
+      expect(snapshot.objects[0].file).toBe(target);
+      expect(snapshot.objects[0].position).toEqual([2, 0, -2]);
+      expect(store().objects[0].rotationY).toBeCloseTo(75);
+    }
+  } finally { await exit(); }
+});
+
+it("keeps the original over-limit layout through room changes and closes with an obsolete retry in flight", async () => {
+  const props = [1, 2, 3, 4].map(index => file(`prop-${index}.glb`));
+  const { bag, exit, id, place, store } = await setupBag(props);
+  const decode = mockObjectLoad();
+  let legacy: StageSnapshot;
+  try {
+    for (const [index, prop] of props.slice(0, 3).entries()) await place(prop, index);
+    const layout = bag().layouts.floor!;
+    legacy = { ...layout, assets: [...layout.assets, { kind: "object", objectFile: props[3], companionFiles: [] }],
+      objects: [...layout.objects, { ...layout.objects[0], file: props[3], position: [-2, 0, -3] }] };
+  } finally { await exit(); }
+  useBackpack.setState({ layouts: {} });
+  useMmdVrStore.setState({ savedStage: legacy });
+  prepareBackpackEntry(true);
+  store().prepareStage(true);
+  store().openOverlay("screen");
+  const root = createRoot(document.createElement("div"));
+  const overflow = [{ phase: "object", fileName: props[3].name, message: stageFullMessage() }];
+  try {
+    await act(async () => root.render(<LifecycleHarness />));
+    expect(store().objects).toHaveLength(3);
+    expect(store().assetLoad.failures).toMatchObject(overflow);
+    expect(store().captureStage!()).toBeNull();
+    await act(async () => store().setPrefs({ scenery: "liveHouse" }));
+    expect(bag().layouts.floor).toBe(legacy);
+    await act(async () => store().setPrefs({ scenery: "floor" }));
+    expect(store().assetLoad.failures).toMatchObject(overflow);
+
+    await act(async () => bag().putAway(id(props[0])));
+    const pending = deferred<{ scene: THREE.Group }>();
+    decode.mockReturnValueOnce(pending.promise);
+    await act(async () => store().retryFailedAssets());
+    expect(store().assetLoad.running).toBe(true);
+    await act(async () => store().closeOverlay());
+    const obsolete = new THREE.Group();
+    const geometry = new THREE.BoxGeometry();
+    obsolete.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial()));
+    const dispose = vi.spyOn(geometry, "dispose");
+    await act(async () => pending.resolve({ scene: obsolete }));
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(obsolete.parent).toBeNull();
+    expect(bag().live).toEqual({});
+    expect(store().savedStage).toBe(legacy);
+    expect(bag().layouts.floor).toBe(legacy);
+    expect(store().assetLoad.failures).toMatchObject(overflow);
+  } finally { await act(async () => { if (store().overlayOpen) store().closeOverlay(); root.unmount(); }); }
+});
+
 it("discards a late model on a batched A→B→A, and retains committed actors on close during another drop", async () => {
   const a = file("a.pmx"), late = file("late.pmx");
   const { scene, load, id, place, exit, store, bag } = await setupBag([a,late]);
@@ -767,11 +905,11 @@ it('never re-spawns a removed actor from a draft or an already confirmed move', 
 });
 
 it("repairs a dynamic actor with texture warnings without replacing either the last clean layout or its neighbor on failure", async () => {
-  const a = file("a.pmx"), b = file("b.pmx"), dance = file("dance.vmd");
-  const { id, place, exit, store, bag, load, scene } = await setupBag([a,b,dance]);
+  const a = file("a.pmx"), b = file("b.pmx"), c = file("c.pmx"), dance = file("dance.vmd");
+  const { id, place, exit, store, bag, load, scene } = await setupBag([a,b,c,dance]);
   const neighborSource = traceModelSource(b);
   try {
-    await place(b);
+    await place(b); await place(c, 3);
     const damaged = loadedCharacter();
     Object.assign(damaged.diagnostics, { textures: [{ code:"TEXTURE_RESOLVE_FAILED", path:"hair.png" }] });
     load.mockResolvedValueOnce(damaged);
@@ -779,21 +917,21 @@ it("repairs a dynamic actor with texture warnings without replacing either the l
     const idA = bag().live[id(a)].runtimeId, idB = bag().live[id(b)].runtimeId;
     const neighborRoot = runtimeWith(b).getModelRoot(idB)!;
     expect(store().assetLoad.failures[0].message).toContain("hair.png");
-    expect(bag().layouts.floor?.models.map(m => m.file)).toEqual([b]);
+    expect(bag().layouts.floor?.models.map(m => m.file)).toEqual([b, c]);
     await act(async () => { store().setMaterialParam(idA, "hair", "roughness", .3); bag().applyMotion(id(a), dance, "body"); });
     load.mockRejectedValueOnce(new Error("bad repair"));
     await act(async () => store().retryFailedAssets());
     expect(store().assetLoad.failures[0].message).toBe("bad repair");
     expect(bag().live[id(a)].runtimeId).toBe(idA);
     expect(runtimeWith(b).getModelRoot(idB)).toBe(neighborRoot);
-    expect(scene.children).toHaveLength(2);
+    expect(scene.children).toHaveLength(3);
     await act(async () => store().retryFailedAssets());
     expect(store().assetLoad.failures).toEqual([]);
     expect(bag().live[id(a)].runtimeId).not.toBe(idA);
     expect(bag().bindings[id(a)].body).toBe(dance);
     expect(store().materialModels[bag().live[id(a)].runtimeId][0].roughness).toBe(.3);
     expect(bag().live[id(b)].runtimeId).toBe(idB);
-    expect(bag().layouts.floor?.models).toHaveLength(2);
+    expect(bag().layouts.floor?.models).toHaveLength(3);
     expect(runtimeWith(b).getModelRoot(idB)).toBe(neighborRoot);
     expect(neighborSource.reads).toHaveBeenCalledOnce();
     expect(load.mock.calls.filter(([source]) => neighborSource.owns(source))).toHaveLength(1);

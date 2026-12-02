@@ -1,6 +1,8 @@
 // One sparse sample, one queue submission for its timestamps, one async map.
 // Keep the result with the window that actually submitted the work. Nothing
 // here requests a device, a subimage, a queue drain or a second scene draw.
+import {getR187ColorConversionTarget} from './r187ProjectionOutput.js';
+
 const maxPasses = 32;
 
 function result(status) {
@@ -46,8 +48,8 @@ export function createFloorGpuTiming(renderer) {
     };
     backend.finishRender = function(ctx) {
       const output = renderer.getOutputRenderTarget();
-      if (!output || ctx.camera !== renderer.xr.getCamera() ||
-          (ctx.renderTarget !== output && ctx.renderTarget !== renderer._frameBufferTargets.get(output))) return finish.call(this, ctx);
+      if (!output || !ctx.renderTarget || ctx.camera !== renderer.xr.getCamera() ||
+          (ctx.renderTarget !== output && ctx.renderTarget !== getR187ColorConversionTarget(renderer, output))) return finish.call(this, ctx);
       const {layerDescriptors:layers, arrayCameraRenderStages:stages} = this.get(ctx);
       // A framebuffer copy splits an eye into multiple render stages, which
       // reuse its descriptor. Don't write the same query twice or report a

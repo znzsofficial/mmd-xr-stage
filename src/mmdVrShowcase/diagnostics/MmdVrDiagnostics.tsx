@@ -1,5 +1,6 @@
-import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useRef } from "react";
+import { addEffect, useFrame, useThree } from "@react-three/fiber";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import {isXrFrameVisible,observeXrVisibilityLoss} from '../../xr/xrFrameVisibility';
 import { runtimeTiming } from "./runtimeTiming";
 import {xrRoomRestoreTiming} from './roomRestoreTiming';
 import {samplePlanetMovement} from '../movement/planetDiagnostics';
@@ -12,27 +13,41 @@ import { useStagePlay } from '../play/stagePlay';
 import { createPerformanceRecording, publishPerformanceReport } from "./performanceReport";
 import {observeModelMemory} from './modelMemory';
 import { useMmdVrStore } from "../mmdVrStore";
-import { createFrameCadence, readRenderDiagnostics, useRenderDiagnostics, type RenderRequest } from "./renderDiagnostics";
+import { readRenderDiagnostics, readReportedXrRate, useRenderDiagnostics, type RenderRequest } from "./renderDiagnostics";
 
 export function MmdVrDiagnostics({ requested }: { requested: RenderRequest }) {
   const gl = useThree((state) => state.gl);
   const scene = useThree((state) => state.scene);
   const memory = useRef<ReturnType<typeof observeModelMemory>>(undefined);
-  const cadence = useRef(createFrameCadence());
+  const clock = useRef<{frame?:XRFrame;time?:number}>({});
   const lastSession = useRef<XRSession | null>(null);
+  const unobserveVisibility = useRef<() => void>(undefined);
   const recording = useRef<ReturnType<typeof createPerformanceRecording> | null>(null);
   const seenEyes=useRef(false);
+
+  // Fiber forwards the renderer's raw XR RAF time to its before effects, but
+  // gives useFrame its own clock delta. Match the raw time to this exact frame
+  // so normal window RAFs and any other Fiber root cannot seed the report.
+  useLayoutEffect(()=>addEffect(time=>{
+    clock.current.frame=gl.xr.getFrame()??undefined;
+    clock.current.time=time;
+  }),[gl]);
+
   function finish() {
     discardSweepWork();
     xrRoomRestoreTiming.cancel();
+    unobserveVisibility.current?.();unobserveVisibility.current=undefined;
     if (recording.current) {
-      lastSession.current?.removeEventListener("visibilitychange", recording.current.interrupt);
-      lastSession.current?.removeEventListener("visibilitychange", discardSweepWork);
       const report = recording.current.finish(memory.current?.finish());
       memory.current = undefined;
       if (report) publishPerformanceReport(report);
     }
     recording.current = null; lastSession.current = null; seenEyes.current=false;
+  }
+  function interrupt(session: XRSession) {
+    recording.current?.interrupt(); memory.current?.interrupt();
+    discardSweepWork();takeFigureWork(session);runtimeTiming.readAndReset();
+    if (useRenderDiagnostics.getState().current?.fps != null) useRenderDiagnostics.getState().set(readRenderDiagnostics(gl, requested, null));
   }
   useEffect(() => () => { finish(); runtimeTiming.readAndReset(); useRenderDiagnostics.getState().set(null); }, []);
   useEffect(()=>useMmdVrStore.subscribe((s,p)=>{
@@ -43,54 +58,46 @@ export function MmdVrDiagnostics({ requested }: { requested: RenderRequest }) {
     else if(s.physicsBusy&&p.physicsBusy&&s.physicsSwitchWork!==p.physicsSwitchWork)r.abandonRebuild();
     else if(!s.physicsBusy&&p.physicsBusy)r.endRebuild(!s.physicsError&&!s.physicsFatal);
   }),[]);
-  useFrame((_, delta, frame) => {
+  useFrame((_, _delta, frame) => {
+    const time=frame && clock.current.frame===frame ? clock.current.time : undefined;
+    clock.current.frame=undefined;
     const session = gl.xr.getSession();
     if (session !== lastSession.current) {
       finish();
-      cadence.current.reset();
       runtimeTiming.readAndReset();
       lastSession.current = session;
       if (session) {
         takeFigureWork(session);
         recording.current = createPerformanceRecording(requested, useMmdVrStore.getState().entryStartedAt);
-        session.addEventListener("visibilitychange", recording.current.interrupt);
-        session.addEventListener("visibilitychange", discardSweepWork);
+        unobserveVisibility.current=observeXrVisibilityLoss(session,()=>interrupt(session));
       }
       useRenderDiagnostics.getState().set(readRenderDiagnostics(gl, requested, null));
     }
     if (!session || !gl.xr.isPresenting) return;
     const space=gl.xr.getReferenceSpace();
-    const pose=frame?.session===session && space && (!session.visibilityState || session.visibilityState==='visible') ? frame.getViewerPose(space) : null;
-    const visibleFrame=!!pose?.views.length;
-    if (visibleFrame && !seenEyes.current) {recording.current?.eyes(pose.views,gl.xr.getCamera().cameras);seenEyes.current=true;}
-    if (visibleFrame) {
-      if (!memory.current && recording.current && gl.info?.memory) memory.current = observeModelMemory(scene,gl,session,recording.current.wallStart);
-      memory.current?.frame();
-      const s = useMmdVrStore.getState();
-      recording.current?.scene(s.prefs.scenery);
-      const restore=xrRoomRestoreTiming.frame(s.prefs.scenery);if(restore)recording.current?.restored(restore);
-      recording.current?.startupFrame(!s.assetLoad.running && (s.modelCount > 0 || s.objects.length > 0));
-      recording.current?.placementFrame(useBackpack.getState().lastCompletedPlacement);
-      recording.current?.interval(delta, session.frameRate);
-    }
-    else { recording.current?.interrupt(); memory.current?.interrupt(); }
-    if (!visibleFrame || !Number.isFinite(delta) || delta <= 0 || delta > 0.5) {
-      discardSweepWork();
-      cadence.current.reset();
-      takeFigureWork(session);
-      runtimeTiming.readAndReset();
-      if (useRenderDiagnostics.getState().current?.fps != null) useRenderDiagnostics.getState().set(readRenderDiagnostics(gl, requested, null));
-      return;
+    const pose=frame?.session===session && space && isXrFrameVisible(session) ? frame.getViewerPose(space) : null;
+    if (!pose?.views.length) { interrupt(session);return; }
+
+    const record=recording.current;
+    const measured=record?.frame(time,readReportedXrRate(session));
+    if (measured || !seenEyes.current) {record?.eyes(pose.views,gl.xr.getCamera().cameras);seenEyes.current=true;}
+    if (!memory.current && record && gl.info?.memory) memory.current = observeModelMemory(scene,gl,session,record.wallStart);
+    memory.current?.frame();
+    const s = useMmdVrStore.getState();
+    record?.scene(s.prefs.scenery);
+    const restore=xrRoomRestoreTiming.frame(s.prefs.scenery);if(restore)record?.restored(restore);
+    record?.startupFrame(!s.assetLoad.running && (s.modelCount > 0 || s.objects.length > 0));
+    record?.placementFrame(useBackpack.getState().lastCompletedPlacement);
+    if (time===undefined) {
+      interrupt(session);return;
     }
     finishSweepFrame();
-    const measured = cadence.current.sample(delta);
     if (measured) {
-      recording.current?.eyes(pose.views,gl.xr.getCamera().cameras);
       const data = readRenderDiagnostics(gl, requested, measured, runtimeTiming.readAndReset());
       useRenderDiagnostics.getState().set(data);
-      const s = useMmdVrStore.getState(),figureWork=takeFigureWork(session),rod=usePelvic.getState();
+      const figureWork=takeFigureWork(session),rod=usePelvic.getState();
       const stance=samplePlayerStance(frame!,pose,gl,scene);
-      recording.current?.sample(data, { models: s.models.length, objects: s.objects.length, playing: s.playing,
+      record?.sample(data, { models: s.models.length, objects: s.objects.length, playing: s.playing,
         ...(figureWork&&{figureWork}),...(rod.active&&{rodState:!rod.active.running?'parked':rod.sample?.outletInside?'inside':'running'}),
         physics: s.physicsEnabled, scenery: s.prefs.scenery, liveHouse: s.prefs.scenery === "liveHouse", shadows: gl.shadowMap.enabled,
         ...(s.prefs.scenery==='glassPlanet'?{planetMovement:samplePlanetMovement(takeSweepWork(),stance)}:stance&&{playerStance:stance}),

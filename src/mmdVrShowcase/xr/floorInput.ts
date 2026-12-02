@@ -1,4 +1,5 @@
 import { createContext } from 'react';
+import {isXrFrameVisible,observeXrVisibilityLoss} from '../../xr/xrFrameVisibility';
 
 type Interruption = 'viewer-pose-lost' | 'visibility-lost' | 'visible-frame-gap';
 type Listener = (reason: Interruption) => void;
@@ -18,13 +19,9 @@ export function bindFloorInput(session: XRSession, onInterrupt: Listener) {
     onInterrupt(reason);
   }
   const blur = () => interrupt('visibility-lost');
-  const visibility = () => { if (session.visibilityState !== 'visible') blur(); };
-  const pageVisibility = () => { if (document.hidden) blur(); };
-  session.addEventListener('visibilitychange', visibility);
-  window.addEventListener('blur', blur);
-  document.addEventListener('visibilitychange', pageVisibility);
+  const unobserve = observeXrVisibilityLoss(session, blur);
   const room: RoomInput = {
-    tracked: () => !disposed && previous !== undefined && session.visibilityState === 'visible' && !document.hidden,
+    tracked: () => !disposed && previous !== undefined && isXrFrameVisible(session),
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
   };
   return { room,
@@ -32,7 +29,7 @@ export function bindFloorInput(session: XRSession, onInterrupt: Listener) {
     // feeding a suspension interval to its movement, grips or physics clock.
     frame(time: number, hasViews: boolean) {
       if (disposed) return null;
-      if (session.visibilityState !== 'visible' || document.hidden) { blur(); return null; }
+      if (!isXrFrameVisible(session)) { blur(); return null; }
       if (!hasViews) { interrupt('viewer-pose-lost'); return null; }
       const delta = previous === undefined ? 0 : (time - previous) / 1000;
       previous = time;
@@ -41,9 +38,7 @@ export function bindFloorInput(session: XRSession, onInterrupt: Listener) {
     },
     dispose() {
       disposed = true; listeners.clear();
-      session.removeEventListener('visibilitychange', visibility);
-      window.removeEventListener('blur', blur);
-      document.removeEventListener('visibilitychange', pageVisibility);
+      unobserve();
     },
   };
 }
