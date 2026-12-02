@@ -1,4 +1,4 @@
-# 会话交接｜2026-12-01
+# 会话交接｜2026-12-02
 
 **现在可以直接玩。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 摄影地台](https://mmd-xr-stage.pages.dev/?set=floor&xrBackend=webgpu) · [`3ce9cf8` 固定部署](https://10701bfd.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md#发布记录)。
 
@@ -10,7 +10,7 @@
 
 **海站 WebGPU 稳态：**桌面同档 ABBA 的 9,861 个回调未见持续慢帧，暂不改画质或求解精度。WebGL 仿蓝原定格切档帧时未见重复退化。若需确认玩家看到的后端差距，优先 Quest 的同机位、原 MMD、实际 72 Hz 短配对；首绘与周边细节另计。[稳态对照](./performance/README.md#下一轮海站稳态对照)
 
-**WebGL 画风复切**已按在场实例复用程序，屏幕与模拟双眼的两档复切链接 **7／6→0／0**。后续可试 [WebGPU 首绘定向预热](./performance/README.md#海站首次放角色)：再放时会重新构建 22 份同文本节点，演员自己的骨骼与变形绑定仍要独立。
+**WebGL 画风复切**已按在场实例复用程序，屏幕与模拟双眼的两档复切链接 **7／6→0／0**。[WebGPU 首绘预热](./performance/README.md#12-月-2-日首绘预热试验)已试，两种方案都没有放行；分帧预热的 21 份节点中，有 7 份因 GPU 裙摆初始化在首绘重建。再追首放时先分测单张大贴图上传和提交后的队列等待。
 
 - **下一项玩法仍待选：**底层按可复现问题维护；[主动表情、长椅落座](./gameplay/next-actor-tools.md#候选主动表情)均未开工。
 - **兼容随正常更新复验：**同一角色、同一段能复现突转的动作，开、关物理各播一遍，两边关节都平顺才通过。原生修复已在本机验证，正式站仍用 0.9.1 随包 WASM。非零帧切换到解析轨道造成的跳位已有独立复现。[版本与候选](./three-mmd-loader-maintenance.md#仓库与依赖) · [切轨对照](./performance/model-feature-coverage.md#pmx-赋予pmd-顶点禁边和贴图路径)。
