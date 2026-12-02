@@ -13,8 +13,8 @@ import {costReport} from './joint-costs.mjs';
 import {genericTarget} from './joint-direct.mjs';
 
 const [model, motion, ...flags] = process.argv.slice(2);
-assert(model && motion && flags.every(f=>['--0.9.0','--reverse','--solver','--rows','--smoke','--joint-counts','--joint-costs','--stand','--held','--joint-target','--joint-direct','--island-range'].includes(f)),
-  'Supply local PMX, body VMD [--0.9.0] [--solver|--rows|--joint-counts|--joint-costs|--joint-target|--joint-direct|--island-range] [--stand|--held] [--smoke] [--reverse]');
+assert(model && motion && flags.every(f=>['--0.8.6','--0.9.0','--0.9.1','--reverse','--solver','--rows','--smoke','--joint-counts','--joint-costs','--stand','--held','--joint-target','--joint-direct','--island-range'].includes(f)),
+  'Supply local PMX, body VMD [--0.8.6|--0.9.0|--0.9.1] [--solver|--rows|--joint-counts|--joint-costs|--joint-target|--joint-direct|--island-range] [--stand|--held] [--smoke] [--reverse]');
 assert(!(flags.includes('--stand') && flags.includes('--held')));
 const workload=flags.includes('--stand')?'standing':flags.includes('--held')?'thighCradle':'dance';
 const opts=probeOptions(flags), {rowLoops,solver,joints}=opts, reverseFlag = flags.includes('--reverse'), smoke=flags.includes('--smoke');

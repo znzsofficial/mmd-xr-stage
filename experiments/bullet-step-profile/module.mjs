@@ -1,4 +1,4 @@
-// Offline instrumentation for two verified releases. Never patch a player asset.
+// Offline instrumentation for verified releases. Never patch a player asset.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
@@ -16,6 +16,7 @@ export const ROOT = 6, SUBSTEP = 7;
 const artifacts = {
   '0.8.6': { digest: '02e32a4c9ec3b16d166feec06edc20cf689be9a60e3286f2048c3c02392bebc9', dataStart: 334517 },
   '0.9.0': { digest: 'b82107ac43d0ec79f9bc0a601ec6a773401e13d007bc4c9113e34f17e772b990', dataStart: 334576 },
+  '0.9.1': { digest: '7b855c741525910a97973f7ee070732af759a761b4c79d0d355a1a1476205717', dataStart: 334581 },
 };
 export const profileBulletDir = version => new URL(`../../public/mmd/${version}/`, import.meta.url);
 
@@ -23,7 +24,9 @@ export function probeOptions(flags) {
   const counts=flags.includes('--joint-counts'), costs=flags.includes('--joint-costs');
   assert(!(costs && (counts || flags.includes('--rows'))),'Run joint costs separately from the row census');
   const rowLoops=counts || flags.includes('--rows');
-  return {version:flags.includes('--0.9.0')?'0.9.0':'0.8.6',rowLoops,solver:costs || rowLoops || flags.includes('--solver'),joints:counts?'counts':costs?'costs':undefined};
+  const versions = Object.keys(artifacts).filter(version => flags.includes(`--${version}`));
+  assert(versions.length<=1,'Choose one Bullet artifact to profile');
+  return {version:versions[0]??'0.8.6',rowLoops,solver:costs || rowLoops || flags.includes('--solver'),joints:counts?'counts':costs?'costs':undefined};
 }
 
 // Pinned artifact: the default btQuickprof callbacks are no-ops, but the

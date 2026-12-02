@@ -9,13 +9,15 @@ describe("prepareMmdVrModel", () => {
     const root = new THREE.Group();
     const front = new THREE.MeshBasicMaterial({ side: THREE.FrontSide });
     const back = new THREE.MeshBasicMaterial({ side: THREE.BackSide });
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), [front, back]);
+    const mesh = new THREE.SkinnedMesh(new THREE.BoxGeometry(), [front, back]);
+    mesh.userData.mmdModel = {};
     root.add(mesh);
 
     prepareMmdVrModel(root);
 
     expect(root.frustumCulled).toBe(false);
     expect(mesh.frustumCulled).toBe(false);
+    expect(mesh.layers.mask).toBe(1);
     expect(front.side).toBe(THREE.FrontSide);
     expect(back.side).toBe(THREE.BackSide);
   });
@@ -28,16 +30,26 @@ describe("prepareMmdVrModel", () => {
     geometry.setAttribute("matricesSdefEnabled", new THREE.Float32BufferAttribute(geometry.attributes.position.count, 1));
     geometry.morphAttributes.position = [geometry.attributes.position.clone()];
     const source = new THREE.SkinnedMesh(geometry, [new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial()]);
-    source.bind(new THREE.Skeleton([]));
+    source.userData.mmdModel = {};
+    const bone = new THREE.Bone();
+    source.add(bone);
+    source.bind(new THREE.Skeleton([bone]));
     const proxies = createMmdMaterialRenderOrderMeshes({mesh: source, materials: []});
     const draw = proxies.find(p => p.userData.mmdMaterialRenderProxy.materialIndex === 1)!;
     const pick = draw.raycast, shadow = draw.onBeforeShadow;
+    draw.layers.enable(1);
+    const proxyLayers = draw.layers.mask;
     geometry.setDrawRange(0, 0); // the logical source does not draw
     expect(draw.geometry).toBe(geometry);
     expect(draw.customDepthMaterial).toBeUndefined();
 
     prepareMmdVrModel(new THREE.Group().add(source, ...proxies));
 
+    expect(source.visible).toBe(true);
+    expect(source.layers.mask).toBe(0);
+    expect(bone.layers.mask).toBe(1);
+    expect(draw.layers.mask).toBe(proxyLayers);
+    expect(draw.skeleton).toBe(source.skeleton);
     expect(draw.geometry).toBe(geometry);
     expect(draw.raycast).toBe(pick);
     expect(draw.onBeforeShadow).toBe(shadow);
