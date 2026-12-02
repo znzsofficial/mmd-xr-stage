@@ -91,6 +91,8 @@
 
 路径限于默认 loader 已从本地解析并确认静态的 sRGB 大 PNG 底图，核对编码、色彩标记与原尺寸。上传时暂借 bitmap，立即恢复原贴图图像并释放 bitmap；未匹配、失败或未及时就绪走原路径。未改变分辨率、alpha 分类、mip 或布料求解。原始数据与两眼对照在 `local-review/verification/harbour-cold-placement/2026-12-02-bitmap-*`。
 
+正式制品 [`b67d762`](https://793d7c44.mmd-xr-stage.pages.dev) 的两趟冷首放和两趟复放都确认四张大图以 `ImageBitmap` 上传，单张调用 **1.0–1.7 ms**；全部贴图中最慢一张 **6.4–7.8 ms**。冷首帧队列完成回执仍为 **546／548 ms**。成品记录 `local-review/verification/harbour-cold-placement/2026-12-02-bitmap-release/`；未测 Quest。
+
 <a id="下一轮海站-72-hz"></a>
 
 ## 实戴回访：海站 72 Hz
