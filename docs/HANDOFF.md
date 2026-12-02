@@ -1,16 +1,16 @@
 # 会话交接｜2026-12-02
 
-**当前正式版 [`b67d762`](https://793d7c44.mmd-xr-stage.pages.dev)。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [发布记录](./release-history.md#发布记录)。本机 `dist/` 与 `stage-release.local` 仍是这份制品，入口 `assets/index-BxUqQdlf.js`。覆盖前按[发布流程](./deployment.md#从上一版制品生成旧标签页清单)登记固定部署 `793d7c44`。
+**当前正式版 [`1d3806a`](https://5f1b67e1.mmd-xr-stage.pages.dev)。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [发布记录](./release-history.md#发布记录)。本机 `dist/` 与 `stage-release.local` 是这份制品，入口 `assets/index-BP873AGJ.js`。覆盖前按[发布流程](./deployment.md#从上一版制品生成旧标签页清单)登记固定部署 `5f1b67e1`。
 
 ## 当前性能主线
 
-**本轮收尾后回到角色在场后的持续帧率。** 从[海站稳态对照](./performance/README.md#下一轮海站稳态对照)接，先用默认 WebGL 和已知重衣样本复现同一舞段的反复慢帧，普通演员作对照。分开量演员 CPU、Bullet／触觉和双眼 GPU，改动须让同段慢帧反复减少、原衣和接触保持。放置、编译及切换帧另计。
+**下一轮回到角色在场后的持续帧率。** 从[海站稳态对照](./performance/README.md#下一轮海站稳态对照)接，先用默认 WebGL 和已知重衣样本复现同一舞段的反复慢帧，普通演员作对照。分开量演员 CPU、Bullet／触觉和双眼 GPU，改动须让同段慢帧反复减少、原衣和接触保持。放置、编译及切换帧另计。
 
 **当前基线。** 正式版已走通海站重角色的两后端同段播舞，WebGPU 接管下摆后留在 Bullet 的作者刚体 **623→348**；这趟只核对工作量，帧时待同档复测。Quest 3S 仍缺[实得 72 Hz 两后端短配对](./performance/next-quest-export.md#海站72-hz-两后端短对照)及 [WebGPU 周边细节单变量对照](./performance/next-quest-export.md#海站长椅72-hz-周边细节对照)；按短测结果决定长测和进程内存回访。
 
-**试过并保留现行路径。** [WebGPU 首放管线与上传重叠](./performance/README.md#冷首帧接续实验)未过首帧像素；[暂停物理休眠](./performance/README.md#画风切换与暂停物理短对照)通过夹具唤醒测试，五份原衣实模未减少调用；[长袖近景回访](./performance/gpu-cloth-lab.md#上衣穿过长袖的显示修正)确认短边来自里衬。KTX2、SMAA、Compute 蒙皮、TAAU、Render Bundles 与单遍双眼见[历次取舍](./performance/README.md#当前版本与回访条件)。
+**试过并保留现行路径。** [WebGPU 首放管线与上传重叠](./performance/README.md#冷首帧接续实验)未过首帧像素；[暂停物理休眠](./performance/README.md#画风切换与暂停物理短对照)通过夹具唤醒测试，五组原衣实模对照未减少调用；[长袖近景回访](./performance/gpu-cloth-lab.md#上衣穿过长袖的显示修正)确认短边来自里衬。KTX2、SMAA、Compute 蒙皮、TAAU、Render Bundles 与单遍双眼见[历次取舍](./performance/README.md#当前版本与回访条件)。
 
-**结构和首切。** [续场重试、授权后退出和统一慢帧口径](./architecture/maintenance.md#当前维护顺序)已修。[WebGL 首次切画风](./performance/README.md#画风切换与暂停物理短对照)把独立的着色程序链接与附图准备重叠，沿用旧画风直到所选变体就绪。
+**结构和首切已上线。** [续场重试、授权后退出和统一慢帧口径](./architecture/maintenance.md#当前维护顺序)已修；同页退出、续场复用健康渲染器及反序切片的最终双眼通过。[WebGL 首次切画风](./performance/README.md#画风切换与暂停物理短对照)在选定变体准备时保留旧画面，两组桌面对照都缩短了首次出画。当前版未测 Quest。
 
 ## 近期已完成
 

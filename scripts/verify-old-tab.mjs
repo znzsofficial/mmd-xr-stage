@@ -101,6 +101,8 @@ try {
   const late=/\/(stage-host|PlanetPhysics|rapier)-[^/]+\.js$/;
   assert(!before.loaded.some(url=>late.test(url)),'Expected a cold first visit');
   root=next;
+  const settings = page.locator('.stage-settings');
+  if (await settings.count() && !(await settings.getAttribute('open'))) await settings.locator('summary').first().click();
   await page.locator('select[data-floor-renderer]').selectOption('webgpu');
   await page.locator('.stage-btn-primary[data-xr-backend=webgpu]').click();
   await page.locator('[data-xr-host=webgpu][data-phase=active]').waitFor();
