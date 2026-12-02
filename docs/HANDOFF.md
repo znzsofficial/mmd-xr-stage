@@ -1,24 +1,24 @@
 # 会话交接｜2026-12-02
 
-**现在可以直接玩。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 摄影地台](https://mmd-xr-stage.pages.dev/?set=floor&xrBackend=webgpu) · [`b67d762` 固定部署](https://793d7c44.mmd-xr-stage.pages.dev) · [发布记录](./release-history.md#发布记录)。
+**当前正式版 [`b67d762`](https://793d7c44.mmd-xr-stage.pages.dev)。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [发布记录](./release-history.md#发布记录)。本机 `dist/` 与 `stage-release.local` 仍是这份制品，入口 `assets/index-BxUqQdlf.js`。覆盖前按[发布流程](./deployment.md#从上一版制品生成旧标签页清单)登记固定部署 `793d7c44`。
 
-**准备页上方选布景和进入，13 个布景带空场静帧。** 背包在桌面右侧、手机入口下方；设备、画质和音乐收进「观看设置」。屏幕、默认 WebGL VR 和可选 WebGPU XR 都能按演员切换三个仿画风。Quest 实戴待测。
+## 本轮已完成
 
-## 下次从哪里接
+- **WebGPU 放人贴图上传已优化。** [大 PNG 后台准备](./performance/README.md#12-月-2-日大-png-的后台准备)已上线。海站四张 2048² 底图的单张上传调用由约 **27–35 ms 降到 1.0–1.7 ms**，贴图阶段超过 20.83 ms 的回调间隔每趟 **4→0**。桌面模拟双眼基本逐像素一致；从确认到出画的总等待未见稳定缩短。1,228 项舞台＋60 项工具测试、589 个旧 URL 通过。当前版未测 Quest。
+- **冷首帧等待已定位。** 双眼绘制约 **1.3 ms**，同步首帧的队列回执约 **546–548 ms**。实绘上下文的 [8 条管线异步对照](./performance/README.md#12-月-2-日冷首帧异步管线对照)把提交后等待降到 **5.5–11.8 ms**，整体等待未稳定改善；正式版保留同步。此前[直接预编译、分帧预建节点](./performance/README.md#12-月-2-日首绘预热试验)也已实测并搁置。
+- **上一轮已上线。** 准备页启动台带 13 张空场预览；[三档仿画风](./xr-rendering-stack.md#下一轮画风计划)覆盖屏幕和两种 VR 后端，WebGL 两档复切程序链接 **7／6→0／0**。[长袖局部修正](./performance/gpu-cloth-lab.md#上衣穿过长袖的显示修正)盖回胸前露片，挂臂袖链在 Bullet，腰裙走 GPU；部分边缘仍有几何交线。蓝原浅布试样改善轻微，终末地现有内衬／腕环反光已复核。
 
-**长袖穿插：**[局部修正](./performance/gpu-cloth-lab.md#上衣穿过长袖的显示修正)已盖回抬手过胸时露出的上衣，挂臂袖链留在 Bullet，腰裙继续由 GPU 求解。局部仍有几何交线；有对照再按外袖、里衬和饰边分别核对。三档[画风](./xr-rendering-stack.md#下一轮画风计划)已上线：蓝原浅布法线试样改善轻微，终末地现有腕环与内衬反光实绘通过，两项沿用现有衣料着色。
+## 压缩后从这里接
 
-**海站 WebGPU 稳态：**桌面同档 ABBA 的 9,861 个回调未见持续慢帧，暂不改画质或求解精度。WebGL 仿蓝原定格切档帧时未见重复退化。若需确认玩家看到的后端差距，优先 Quest 的同机位、原 MMD、实际 72 Hz 短配对；首绘与周边细节另计。[稳态对照](./performance/README.md#下一轮海站稳态对照)
+**主线：海站点地放人，尽早看到完整双眼。** 下一项是[试把原 MMD 颜色管线的异步准备与贴图上传重叠](./performance/README.md#冷首帧接续实验)。还没做重叠原型。用同一原衣、同机位和同实际电源档交替比较冷首放／复放；以确认到完整双眼提交、到队列回执、整段最长间隔为准。像素、裙摆接管、另一演员与退场验证一并过关后再上线。
 
-**WebGL 画风复切**已按在场实例复用程序，两档复切链接 **7／6→0／0**。**WebGPU 放人**已上线[大 PNG 后台准备](./performance/README.md#12-月-2-日大-png-的后台准备)，海站样本贴图阶段超 20.83 ms 的间隔每趟 **4→0**。[冷首帧异步管线](./performance/README.md#12-月-2-日冷首帧异步管线对照)把提交后的等待移出了关键提交，但未稳定缩短总等待，暂保留同步路径。
+**设备待验。** 海站桌面稳态 9,861 个回调未见持续慢帧。Quest 3S 仍缺[实得 72 Hz 两后端短配对](./performance/next-quest-export.md#海站72-hz-两后端短对照)及 [WebGPU 周边细节单变量对照](./performance/next-quest-export.md#海站长椅72-hz-周边细节对照)；按短测结果决定长测和进程内存回访。桌面时间与头显呈现单列。
 
-- **下一项玩法仍待选：**底层按可复现问题维护；[主动表情、长椅落座](./gameplay/next-actor-tools.md#候选主动表情)均未开工。
-- **兼容随正常更新复验：**同一角色、同一段能复现突转的动作，开、关物理各播一遍，两边关节都平顺才通过。原生修复已在本机验证，正式站仍用 0.9.1 随包 WASM。非零帧切换到解析轨道造成的跳位已有独立复现。[版本与候选](./three-mmd-loader-maintenance.md#仓库与依赖) · [切轨对照](./performance/model-feature-coverage.md#pmx-赋予pmd-顶点禁边和贴图路径)。
-- **如回访丝袜：**用同一原衣只拉一侧，看到「抓住左袜／右袜」后拉开、松手才应形成破口。[遮挡提示与操作](./gameplay/actor-tools.md)。
+**暂缓。** WebGL 首次切画风仍需编译；暂停物理已量步进与触觉查询，休眠／首次接触恢复还没做。KTX2 与 SMAA 有桌面试样，保留 WebP 和现有 MSAA；Compute 蒙皮、TAAU 未做原型，Render Bundles／单遍双眼等 Three 升级再看。[取舍与证据](./performance/README.md#当前版本与回访条件)
 
 ## 正式站能做什么
 
-- **放人看舞：**屏幕和默认 VR 用 WebGL；可选 WebGPU XR。同一标签页可续接 3 名演员和 3 件物件，保留摆位和舞段。[导入与背包](./gameplay/asset-workflow.md) · [画质与 VR 操作](./gameplay/vr-controls.md)。
+- **放人看舞：**屏幕和默认 VR 用 WebGL；「观看设置」可选 WebGPU XR。同一标签页可续接 3 名演员和 3 件物件，保留摆位和舞段。[导入与背包](./gameplay/asset-workflow.md) · [画质与 VR 操作](./gameplay/vr-controls.md)。
 - **逛场景、拿道具：**16 个布景、13 件道具。海站公园通四馆，纸鸢可在各景放飞或交给角色，海站长椅可空场放飞。[地图与路线](./scenery/harbour-city.md) · [道具玩法](./gameplay/README.md)。
 - **在场内改角色：**[衣柜和四款可撕丝袜](./gameplay/actor-tools.md)、[16 种快速体位](./gameplay/pose-and-body-states.md#快速体位)、[搭档与互动](./gameplay/pelvic-attachment.md)。画风可选原 MMD、[仿蓝原](./scenery/azur-promilia-render-study.md)、[仿卡拉彼丘](./scenery/strinova-render-study.md#在舞台上切换)和仿终末地。
 
@@ -28,8 +28,8 @@
 
 **两支 loader PR 待审阅：**[大骨架容量 #53](https://github.com/yohawing/three-mmd-loader/pull/53) 和[位移赋予 #54](https://github.com/yohawing/three-mmd-loader/pull/54) 都已通过上游 Node 22／24 CI。合入并随正式包发布后，再按常规流程同步舞台。[投稿与测试记录](./three-mmd-loader-upstream.md#webgpu-改动投稿建议)。
 
-## 未排期事项
+**兼容随正常更新复验：**同一角色、同一段能复现突转的动作，开、关物理各播一遍，两边关节都平顺才通过。正式站仍用 0.9.1 随包 WASM；非零帧切到解析轨道的跳位有独立复现。[版本与候选](./three-mmd-loader-maintenance.md#仓库与依赖) · [切轨对照](./performance/model-feature-coverage.md#pmx-赋予pmd-顶点禁边和贴图路径)。
 
-KTX2、SMAA／TAAU、Compute 蒙皮和暂停物理休眠均未排期。大改求解器、Worker 接管实时交互、改变默认物理或灯光表现，等到有可复现的问题再评估。独立投稿 UV 形态、CCD 优化和[记录开关](./performance/viewing-and-diagnostics.md#要不要加记录开关)均未排期；旧片场及恋活卡导入按需回访。
+**其他未排期：**[主动表情、长椅落座](./gameplay/next-actor-tools.md#候选主动表情)、实时物理 Worker、独立投稿 UV 形态、CCD 优化和[记录开关](./performance/viewing-and-diagnostics.md#要不要加记录开关)。旧片场及恋活卡导入按需回访；[丝袜遮挡与单侧拉撕](./gameplay/actor-tools.md)按实际反馈复查。
 
 [文档索引](./README.md) · [性能与原始数据入口](./performance/README.md) · [旧标签页与失追回归](./architecture/maintenance.md#清理与验证预算) · [历史交接](./handoff-history-2026-11-26.md)。本机审图与回放索引：`local-review/README.md`。
