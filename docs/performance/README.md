@@ -93,6 +93,10 @@
 
 正式制品 [`b67d762`](https://793d7c44.mmd-xr-stage.pages.dev) 的两趟冷首放和两趟复放都确认四张大图以 `ImageBitmap` 上传，单张调用 **1.0–1.7 ms**；全部贴图中最慢一张 **6.4–7.8 ms**。冷首帧队列完成回执仍为 **546／548 ms**。成品记录 `local-review/verification/harbour-cold-placement/2026-12-02-bitmap-release/`；未测 Quest。
 
+#### 12 月 2 日：冷首帧异步管线对照
+
+同一成品、同一原衣和投影设置，在实际双眼主色上下文发现新管线时，将 **8** 条演员 render pipeline 改用异步创建。等全套可用才让演员入画；布景继续绘制，最后均实提每眼 21 个演员 draw。两趟的冷首帧提交到回执变为 **5.5／11.8 ms**（同步为 **546／548 ms**），说明首帧 render pipeline 准备是此前长队列等待的主要触发点。确认到完成回执在一趟缩短、另一趟与较快同步对照相近，确认到首次完整双眼提交则延后；复放未见一致收益。两趟异步期间的贴图和其他主线程时长也有漂移，不能把回执差直接当加速。暂保留正式同步路径。回放 `node local-review/harbour-placement-sealed.cjs --async-pipeline-trial`；本机收据在 `local-review/verification/harbour-cold-placement/2026-12-02-{bitmap-release,pipeline-repeat}/async-run.json`。
+
 <a id="下一轮海站-72-hz"></a>
 
 ## 实戴回访：海站 72 Hz
