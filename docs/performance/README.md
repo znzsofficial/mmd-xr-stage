@@ -83,6 +83,14 @@
 
 **首帧队列。** 冷首放两眼主场景合计 **1.18 ms**、最终转色合计约 **0.13 ms**，双眼提交到完成回执为 **536／563 ms**，复放为 **14／17 ms**。首帧进入前登记的同队列回执在双眼提交后 **约 1–10 ms** 内返回；此前排入的大贴图不解释其后约半秒的差距。独立 Chromium 跟踪复现 **573 ms** 冷首帧回执，其中约 **555 ms** 与 GPU 主线程同一笔 WebGPU `CommandBuffer::Flush` 重叠。该跟踪没有把 Dawn 或驱动处理继续拆到具体编译阶段，回执也不反映头显呈现。正式路径保留；本机复现 `node local-review/harbour-placement-sealed.cjs --timeline` 和 `--native-trace`，原始记录 `local-review/verification/harbour-cold-placement/2026-12-02-queue-timeline/`。
 
+#### 12 月 2 日：大 PNG 的后台准备
+
+同一原衣的四张 2048² 底图，`HTMLImageElement` 与预先生成的 `ImageBitmap` 对比：直接提交复制约 **26–33 ms**，准备好的 bitmap 约 **1.0–1.3 ms**。四张图的实际 GPU RGBA8 数据逐像素一致；`OffscreenCanvas` 读回字节再 `writeTexture` 在三张带半透明的图上改了 RGB，未采用。bitmap 的准备约 25–31 ms，另计。
+
+在实际放人路径中，Worker 一次为下一张大图准备 bitmap，已有的逐跟踪帧纹理上传继续运行。两组原／候选交替、各首放和复放：最慢单张初始化 **33–36→6–7 ms**，贴图阶段超过 **20.83 ms** 的回调间隔从每趟 **4 次变为 0 次**。冷首放整个贴图阶段约 **172–173→173–174 ms**；从确认到出画的总等待没有稳定缩短，冷首帧半秒级队列回执仍在。关物理保持同姿的冷首放／复放实绘中，每眼约十万个可比演员像素，只有冷首放左眼的两个像素差 1/255，其余一致。
+
+路径限于默认 loader 已从本地解析并确认静态的 sRGB 大 PNG 底图，核对编码、色彩标记与原尺寸。上传时暂借 bitmap，立即恢复原贴图图像并释放 bitmap；未匹配、失败或未及时就绪走原路径。未改变分辨率、alpha 分类、mip 或布料求解。原始数据与两眼对照在 `local-review/verification/harbour-cold-placement/2026-12-02-bitmap-*`。
+
 <a id="下一轮海站-72-hz"></a>
 
 ## 实戴回访：海站 72 Hz

@@ -1,24 +1,9 @@
 import { createRoomAlphaTileWorker } from './roomAlphaTileWorker';
+import { isStaticPng } from './staticPng';
 
 /** Exact loader alpha samples. null means the full source was read and opaque;
  * undefined (missing/unreadable) must retry. Never keep decoded images or actors. */
 type Entry = { file: WeakRef<File>; width: number; height: number; tile: Uint8Array | null; ready: boolean };
-
-// A .png name can contain SVG or APNG. Cache only confirmed non-animated
-// PNGs; acTL must precede IDAT. Long/unknown headers use the original scan.
-export async function isStaticPng(file: File, size?: { width: number; height: number }) {
-  const v = new DataView(await file.slice(0, 4096).arrayBuffer());
-  if (v.byteLength < 33 || v.getUint32(0) !== 0x89504e47 || v.getUint32(4) !== 0x0d0a1a0a ||
-    v.getUint32(8) !== 13 || v.getUint32(12) !== 0x49484452) return false;
-  // Check the encoded size before letting a worker allocate a decoded bitmap.
-  if (size && (v.getUint32(16) !== size.width || v.getUint32(20) !== size.height)) return false;
-  for (let at = 33; at + 8 <= v.byteLength; at += 12 + v.getUint32(at)) {
-    const type = v.getUint32(at + 4);
-    if (type === 0x6163544c) return false; // acTL
-    if (type === 0x49444154) return true;  // IDAT
-  }
-  return false;
-}
 
 export function createRoomAlphaTiles(enableWorker = false) {
   const entries: Entry[] = [];

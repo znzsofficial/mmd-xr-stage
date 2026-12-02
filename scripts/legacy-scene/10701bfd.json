@@ -1,0 +1,16 @@
+{
+  "revision": "3ce9cf88b68f7e43919b1433c3b6dd359d306ec6",
+  "dist": {
+    "files": 642,
+    "sha256": "a860c7c4c06d5877327cdaf3e569ab2540fa0b53bf4b3ea34d1131b0ab8a0365"
+  },
+  "assets": {
+    "assets/PlanetPhysics-VWV881f6.js": "723de427747518bc7ce6a09c3a65277a839d1d52e54e89b2dd114f6615d31e42",
+    "assets/actorStyleMaps-lzHRsuID.js": "255930cb95cbd567141aa7f4b6533922648019d6df517f776332db4b96b797ab",
+    "assets/emulate-CekBAyS6.js": "c86d8dff34ac9a8f88e7e1af929ebd5a404a2b5c2ab4c3897a3b44ae0ebd01e4",
+    "assets/endfieldClothMaps-F8fmFDKW.js": "7aac1736d7fb7d6e6891581ebad6b25e938ccf72f89a8ecd50124f25c4960558",
+    "assets/index-GHn3TyU2.js": "22e63ca3882e5560f536b598793509a0c737767f867cb372270892f8fbaf4c3c",
+    "assets/rapier-Dl6A7Zk8.js": "54bc1faf2be950e5915d358e0665937331c65c9c414f5caa1b068d62c1e85d8a",
+    "assets/stage-host-D4MEFxLs.js": "f21313c9ff2afc896218546653c987623e33011a6b4e459c877380dd33008cdb"
+  }
+}

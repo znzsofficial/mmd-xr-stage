@@ -1,9 +1,9 @@
 import type { TextureResolver, ThreeMmdModel } from '@yohawing/three-mmd-loader';
 import { Texture, type Material, type Mesh } from 'three';
-import { isStaticPng } from './roomAlphaTiles';
+import { isStaticPng } from './staticPng';
 
 type MapMaterial = Material & { map?: Texture | null };
-type Variant = { texture: Texture; users: number; releaseTexture: () => void };
+type Variant = { texture: Texture; file: File; users: number; releaseTexture: () => void };
 const modelTextures = new WeakMap<ThreeMmdModel, Set<Variant>>();
 
 function rasterFormat(path: string) {
@@ -36,6 +36,10 @@ function textureSpecification(texture: Texture) {
     texture.format, texture.internalFormat, texture.type, texture.normalized,
     texture.premultiplyAlpha, texture.unpackAlignment, texture.userData.mmdTextureInfo?.samplingMode,
   ]);
+}
+
+export function roomBaseTextureFile(model: ThreeMmdModel, texture: Texture) {
+  for (const variant of modelTextures.get(model) ?? []) if (variant.texture === texture) return variant.file;
 }
 
 /** Release after the actor's wardrobe, renderer binding and loader materials. */
@@ -109,7 +113,7 @@ export function createRoomBaseTextures() {
             let variant = live.get(spec);
             if (!variant) {
               texture.userData.mmdTextureOwnership = 'room'; // disposeMmdModel({textures:'owned'}) skips it.
-              variant = { texture, users: 0, releaseTexture() {
+              variant = { texture, file, users: 0, releaseTexture() {
                 live.delete(spec);
                 if (!live.size) byFile.delete(file);
                 texture.dispose();
