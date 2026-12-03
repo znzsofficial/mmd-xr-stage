@@ -14,11 +14,11 @@
 
 ## 海站：72 Hz 两后端短对照
 
-用同一固定部署 [`c2f4749` 的 WebGL](https://e6db02eb.mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgl) 与 [WebGPU](https://e6db02eb.mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu&gpuTiming=1)。同一台 Quest 3S、同一长椅机位与朝向，固定阴影、画质、原衣、原 MMD 与同一舞段；以诊断实得 72 Hz、相同每眼视口和场景采样数为对照条件，周边细节按实得值记录。每趟先看片刻空场，再比较同一舞段，先关物理、再开物理；核对 `clothMode`、模型 CPU、Bullet、触觉查询和 GPU 分项，剔除放置、切换及首绘。退出即分别导出两份报告；两份回调的时间来源同为 `xr-animation-frame-timestamp`。[桌面分段基线](./README.md#下一轮海站稳态对照)
+用同一固定部署 [`c2e576d` 的 WebGL](https://af5a1d3d.mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgl) 与 [WebGPU](https://af5a1d3d.mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu&gpuTiming=1)。同一台 Quest 3S、同一长椅机位与朝向，固定阴影、画质、原衣、原 MMD 与同一舞段；以诊断实得 72 Hz、相同每眼视口和场景采样数为对照条件，周边细节按实得值记录。每趟先看片刻空场，再比较同一舞段，先关物理、再开物理；核对 `clothMode`、模型 CPU、Bullet、触觉查询和 GPU 分项，剔除放置、切换及首绘。退出即分别导出两份报告；两份回调的时间来源同为 `xr-animation-frame-timestamp`。[桌面分段基线](./README.md#下一轮海站稳态对照)
 
 ## 海站长椅：72 Hz 周边细节对照
 
-此项按需回访，与两后端对照和冷首放分开。用[同一固定 WebGPU 版](https://e6db02eb.mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu&gpuTiming=1)，设 VR 目标刷新率 72 Hz、阴影关。长椅旁站定，记下朝向的景物；每趟先收起面板看空场，再在同一位置放同一原衣演员，保持原 MMD 和动作起点，开物理播放同一舞段。拨衣放在计时段之后。退出后先导出，再用同一页面只改「周边细节」，重进重复。记录当时的站位、舞段、周边档和测试顺序；实际双眼尺寸相同、实际均为 72 Hz 且周边层读值确实改变时，才比较周边设置的收益。历史桌面对照仍对应 `4538713`（固定部署 `d5d4883b`）。
+此项按需回访，与两后端对照和冷首放分开。用[同一固定 WebGPU 版](https://af5a1d3d.mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu&gpuTiming=1)，设 VR 目标刷新率 72 Hz、阴影关。长椅旁站定，记下朝向的景物；每趟先收起面板看空场，再在同一位置放同一原衣演员，保持原 MMD 和动作起点，开物理播放同一舞段。拨衣放在计时段之后。退出后先导出，再用同一页面只改「周边细节」，重进重复。记录当时的站位、舞段、周边档和测试顺序；实际双眼尺寸相同、实际均为 72 Hz 且周边层读值确实改变时，才比较周边设置的收益。历史桌面对照仍对应 `4538713`（固定部署 `d5d4883b`）。
 
 ```sh
 node scripts/analyze-quest-scenes.mjs inspect A.json B.json

@@ -1,0 +1,19 @@
+{
+  "revision": "c2e576daa493893b7a4792e8fca5ef934b47d7a5",
+  "dist": {
+    "files": 687,
+    "sha256": "f07f53eb0c36cd6c4830f24875198e7795ee1ae500467b6f2d500bfee30f1b08"
+  },
+  "assets": {
+    "assets/PlanetPhysics-dJN4d09A.js": "6b16b0701d02e45901eabb3c26e3bef1c3e2de074b907db9732481803a723c7d",
+    "assets/actorStyleMaps-CEqsxP4E.js": "3d00cbab82bf011efb07601ef93565d4e2143f09f47a99c9aa97add45da4ac23",
+    "assets/emulate-BxoAcJED.js": "c665ef29ad9fe7ff43b320f20c06f5849a4ce73d3261ca608a83732fb1cdbcc2",
+    "assets/endfieldClothMaps-CoDGgAyx.js": "3ae02f0cda398468aa9749658b7e4d99ebeb2721a8c6cc5bf59db32561459174",
+    "assets/index-BGJS2lZC.css": "8623ac916b6e48df4892186169533a3a445d497042817e92e31d00cfd23404cd",
+    "assets/index-DOe3_Zu-.js": "4f746f38220b28de297312edfca989a61bb5030af59cc9dd10d9803a7efd8101",
+    "assets/organ.worker-CIrmiqlz.js": "71b8d7026de9359eb4a102344e4b6c658d668419d807e3e3cd7019f05af57227",
+    "assets/rapier-CQZ-Rn48.js": "a1d0a8b1d30f1ca9a7e970065e9fcb2a77f26a433cbc6085135b883fd54b2f49",
+    "assets/stage-host-64VERjtJ.js": "0045789c32abf242f3689e024cffd58f0dc70ddb06133a5784bd3ed900ca5afe",
+    "labs/cloth/assets/index-DjGkWblb.js": "a1e9f78e4a7b330a625af29856c92c8b092addb15f1cd61ee997ea857d99e7b0"
+  }
+}

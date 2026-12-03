@@ -1,9 +1,10 @@
-# 会话交接｜2026-12-03 依赖发布与播舞稳态
+# 会话交接｜2026-12-03 代码审查整改与播舞稳态
 
-**当前正式版 [`c2f4749`](https://e6db02eb.mmd-xr-stage.pages.dev)。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [发布记录](./release-history.md#发布记录)。前端构建、ZIP 和星球 Rapier 依赖已更新。本机 `dist/`、`stage-release.local` 和 `local-review/release-archives/e6db02eb/` 已封存同一份 677 文件制品，入口 `assets/index-levi45DC.js`。下次覆盖前按[发布流程](./deployment.md#从上一版制品生成旧标签页清单)登记 `e6db02eb`。
+**当前正式版 [`c2e576d`](https://af5a1d3d.mmd-xr-stage.pages.dev)。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [发布记录](./release-history.md#发布记录)。本机 `dist/` 和 `stage-releases.local/af5a1d3d/` 是同一份 687 文件制品，入口 `assets/index-DOe3_Zu-.js`。[旧标签页增量](../scripts/legacy-scene/af5a1d3d.json)已登记。
 
 ## 最近已上线
 
+- **代码审查整改：**会在拖放事件内取齐文件，补图不串模型，续场不恢复已经收回的演员。两种 XR 后端共享退场门闩；失追或换柄后需先松键或回中，按钮、衣柜与角色工具按手势和实例归属处理。WebGPU 宿主与演员后端进入正式 TypeScript 检查，共享布料核心；生产发布只上传验过的封存副本。1,266 项舞台、69 项工具测试及成品模拟双眼通过，未测 Quest 实戴。
 - **前端依赖：**`c2f4749` 更新 Vite 8.4.1、React 插件 6.3.1、zip.js 2.25.1、Rapier 0.21.0。全量检查与模拟 XR 跑跳、同页重进、旧标签页放人与行走通过；星球按需物理分块的构建 gzip 量约 **0.84→1.66 MB**。[发布验证](./release-history.md#发布记录)
 - **默认 WebGL 播舞：**[跳过无几何的源网格准备](./performance/README.md#12-月-2-日webgl-跳过没有索引的演员源网格)。两份原衣每个双眼帧省 **48／42** 次；重衣双眼绘制 CPU P95 **1.4→1.2、1.4→1.1 ms**，原衣与实时投影对照通过。持续慢帧收益尚未证实。
 - **续场与切画风：**`1d3806a` 修好[续场重试、WebGPU 授权后取消和两端慢帧记录](./architecture/maintenance.md#当前维护顺序)。[WebGL 首切画风](./performance/README.md#画风切换与暂停物理短对照)在准备时保留旧画面：仿卡拉彼丘约 **0.18 s**、仿终末地约 **1.51 s** 到完整双眼，两组均缩短；复切继续复用已用程序。
@@ -11,7 +12,7 @@
 
 ## 下次从这里接
 
-**唯一里程碑：默认 WebGL 放好重衣角色，开物理连续看舞时少卡顿。** 有本机测试窗口就先跑[现成海站回放](./performance/README.md#下一轮海站稳态对照)。探针与模拟岛试样用封存 `a90e384`（`33283e0b`）；线上 `c2f4749` 尚未做这组对照。先延长同一原衣舞段，仍顺就换贴图齐全、物理更重的原衣另建基线。[12 月 3 日复测](./performance/README.md#12-月-3-日旧路线复测) 52 趟只有 2 个孤立慢间隔；模拟岛索引离线两轮省 **0.019／0.078 ms/调用**，舞姿、蒙皮与有序接触一致，先带这一项进可重复的慢段。归因另用[已校准线程探针](./performance/bullet-step-profile.md#同回调的线程时间与墙钟)。
+**唯一里程碑：默认 WebGL 放好重衣角色，开物理连续看舞时少卡顿。** 有本机测试窗口就先跑[现成海站回放](./performance/README.md#下一轮海站稳态对照)。探针与模拟岛试样用封存 `a90e384`（`33283e0b`）；代码审查整改未测这组帧时。先延长同一原衣舞段，仍顺就换贴图齐全、物理更重的原衣另建基线。[12 月 3 日复测](./performance/README.md#12-月-3-日旧路线复测) 52 趟只有 2 个孤立慢间隔；模拟岛索引离线两轮省 **0.019／0.078 ms/调用**，舞姿、蒙皮与有序接触一致，先带这一项进可重复的慢段。归因另用[已校准线程探针](./performance/bullet-step-profile.md#同回调的线程时间与墙钟)。
 
 **旧性能路线复测没有上线改动。** 包围盒长测两对均慢，骨矩阵正反短测和当前版长测方向不一致；跳过重复刚体写入和暂停休眠未改善实模。WebGPU 异步冷首放四个配对的 GPU 回执更早，但两次独立双眼首帧有差异。
 
