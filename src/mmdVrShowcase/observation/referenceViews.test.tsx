@@ -73,7 +73,9 @@ it.each(['vagina','vulva'] as const)('keeps %s at rest while real actor readings
     expect(el.textContent).toContain('角色实测杆位无杆位采样');expect(el.textContent).not.toContain('实测在内深度');
     if(part==='vagina')expect(el.textContent).toContain('角色阴道存量2 / 4 游戏单位');
     await act(()=>usePelvic.setState({sample}));await click('侧面');await frame(1100);await click('日常观察');await frame(1200);
-    const live=workers.at(-1)!.postMessage.mock.lastCall![0].options;expect(live).toMatchObject({focus:part,sample,vaginalFluid:.5});expect(live.yaw).toBeCloseTo(Math.PI/2);
+    const live=workers.at(-1)!.postMessage.mock.lastCall![0].options;
+    expect(live).toMatchObject({focus:part,sample,vaginalFluid:part==='vagina' ? .5 : undefined});
+    expect(live.yaw).toBeCloseTo(Math.PI/2);
     expect(usePelvic.getState().active?.position).toBe(.9);
   }finally{await act(()=>root.unmount());}
 });

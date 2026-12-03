@@ -52,9 +52,11 @@ it('forms a small bead even for the last fraction, follows the evaluated side un
     const airborne=new Vector3().setFromMatrixPosition(f.matrix());expect(airborne.x-released.x).toBeCloseTo(.012,4);
     expect(released.y-airborne.y).toBeCloseTo(.05,3);expect(f.count).toBe(1);
     f.tick(.15);f.tick(.15);expect(f.count).toBe(0);
+    const rightBefore=f.stock().right;
     const hold=f.press('right');expect(hold).not.toBeNull();f.tick();releaseMilk(hold);
     expect(f.matrix().elements[0]).toBeGreaterThan(small);f.tick(.12);f.tick(.12);expect(f.count).toBe(1);
-    expect(f.sample.mock.calls.at(-1)?.[1]).toBe('right');
+    expect(f.stock().right).toBeCloseTo(rightBefore-.034);
+    expect(new Vector3().setFromMatrixPosition(f.matrix()).z).toBeCloseTo(.08*f.actor.scale.x);
     setActorMilk(f.panel,{lactating:false});expect(f.count).toBe(0);
   }finally{close();}
 });
