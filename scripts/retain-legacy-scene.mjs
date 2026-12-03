@@ -184,7 +184,7 @@ export async function recordRelease(deployment, distDir, receiptPath, directory 
       if (receipt.deploymentId === undefined) {
         // Old receipts attest local bytes only. Bind this exact tree to the
         // fixed origin before recording anything, even if it adds no chunks.
-        await verifySiteAssets(origin, artifact.hashes, options);
+        await verifySiteAssets(origin, artifact.hashes, {concurrency: 12, ...options});
         await writeReceipt(receiptPath, {...receipt, deploymentId: deployment});
       }
       if (!inventory.sources.has(deployment)) {
@@ -220,7 +220,10 @@ export async function verifySiteAssets(origin, hashes, {fetchAsset = fetch, conc
     const url = assetUrl(origin, path);
     for (let attempt = 1; ; attempt++) {
       try {
-        const response = await fetchAsset(`${url}?release=${Date.now()}`, {
+        // The main domain can move. An immutable deployment can use the edge's
+        // cached bytes; the digest still checks the full response.
+        const request = origin === productionOrigin ? `${url}?release=${Date.now()}` : url;
+        const response = await fetchAsset(request, {
           signal: AbortSignal.timeout(60_000), redirect: 'error',
         });
         assert(response.ok, `HTTP ${response.status}`);

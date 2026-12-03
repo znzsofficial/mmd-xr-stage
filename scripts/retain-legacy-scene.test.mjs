@@ -82,7 +82,7 @@ test('an old receipt binds once, against the fixed deployment including both ent
   const fetchAsset = async address => {
     const url = new URL(address);
     assert.equal(url.origin, `https://${deployment}.mmd-xr-stage.pages.dev`);
-    assert(url.searchParams.has('release'));
+    assert.equal(url.search, ''); // fixed deploys can use immutable CDN responses
     const path = url.pathname.slice(1);
     requests.add(path);
     if (path === 'scenery/park.webp' && !correct) return new Response('another deployment');
