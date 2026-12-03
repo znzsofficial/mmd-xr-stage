@@ -16,7 +16,7 @@ The park benches reuse these oak strips. The park's bark texture derives from [*
 
 ## Planetoid locomotion (npm packages)
 
-The on-demand XR planet module uses [React Three Rapier 2.2.0](https://github.com/pmndrs/react-three-rapier) and [Rapier JS 0.19.2](https://github.com/dimforge/rapier.js) (Apache-2.0). Its WASM is distributed in the compat package. The standalone planet experiment and retained earlier release modules use [Ecctrl 2.0.2](https://github.com/pmndrs/ecctrl) (MIT, © 2023–2026 Erdong Chen). These are independent of the MMD Bullet backend.
+The on-demand XR planet module uses [React Three Rapier 2.2.0](https://github.com/pmndrs/react-three-rapier) with [Rapier JS 0.21.0](https://github.com/dimforge/rapier.js) (Apache-2.0), supplied by the compat package. The standalone planet experiment and retained earlier release modules use [Ecctrl 2.0.2](https://github.com/pmndrs/ecctrl) (MIT, © 2023–2026 Erdong Chen). These are independent of the MMD Bullet backend.
 
 ## @webxr-input-profiles/assets 1.0.20
 
@@ -58,7 +58,7 @@ SOFTWARE.
 
 Noto Sans SC is provided by Google Inc. through `@fontsource-variable/noto-sans-sc` version 5.3.0 and is licensed under the [SIL Open Font License, Version 1.1](https://openfontlicense.org/open-font-license-official-text/).
 
-## @zip.js/zip.js 2.15.0
+## @zip.js/zip.js 2.25.1
 
 ZIP import uses zip.js, bundled under the BSD 3-Clause License.
 

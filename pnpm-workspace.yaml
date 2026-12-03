@@ -1,7 +1,10 @@
 minimumReleaseAgeExclude:
   - '@yohawing/three-mmd-loader@0.9.1'
   - vite@8.4.0
+  - '@vitejs/plugin-react@6.3.1'
 overrides:
+  # Use the same Rapier in the planet's React provider and its direct tests.
+  '@react-three/rapier@2.2.0>@dimforge/rapier3d-compat': '0.21.0'
   'zustand@^4.3.2': 4.5.7
   'zustand@^4.5.2': 4.5.7
 patchedDependencies:
