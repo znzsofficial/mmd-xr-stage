@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import { createPanelTexture, roundRectPath } from "../../shared/panelTexture";
 import { HUD_COLORS, paintHudButton } from "./hudAppearance";
@@ -27,33 +28,62 @@ export function HudButton({ position, label, disabled, onPress, size = [0.36, 0.
   active?: boolean; danger?: boolean; variant?: "button" | "tab" | "quiet" | "primary";
 }) {
   const [hovered, setHovered] = useState(false), [pressed, setPressed] = useState(false);
-  const pointer = useRef<number | null>(null), suppressClick = useRef(false);
+  const hovering = useRef(new Set<number>());
+  const owner = useRef<number | null>(null);
+  const finished = useRef<number | null>(null);
   const width = size[0], height = Math.max(0.13, size[1]);
   const geometry = useMemo(() => roundedPlane(width, height), [width, height]);
   const px = Math.max(256, Math.round(88 * width / height));
   const texture = useHudKeyTexture(px, 88, useCallback<KeyPainter>(ctx =>
     paintHudButton(ctx, label, { active, danger, disabled, variant, hovered }), [label, active, danger, disabled, variant, hovered]));
   useEffect(() => () => geometry.dispose(), [geometry]);
-  function cancel() {
-    if (pointer.current !== null) suppressClick.current = true;
-    pointer.current = null; setPressed(false);
+  function finish(pointerId: number) {
+    if (owner.current !== pointerId) return false;
+    owner.current = null;
+    finished.current = pointerId;
+    setPressed(false);
+    return true;
   }
-  return <mesh name={`hud:${label}`} position={position} renderOrder={30} scale={pressed ? 0.985 : 1}
-    onPointerEnter={e => { e.stopPropagation(); if (!disabled) setHovered(true); }}
-    onPointerLeave={e => { e.stopPropagation(); setHovered(false); cancel(); }}
-    onPointerCancel={e => { e.stopPropagation(); cancel(); }}
+  useLayoutEffect(() => {
+    if (disabled && owner.current !== null) finish(owner.current);
+  }, [disabled]);
+  function leave(e: ThreeEvent<PointerEvent>) {
+    e.stopPropagation();
+    hovering.current.delete(e.pointerId);
+    setHovered(hovering.current.size > 0);
+    finish(e.pointerId);
+  }
+  return <mesh name={`hud:${label}`} position={position} renderOrder={30} scale={pressed && !disabled ? 0.985 : 1}
+    onPointerEnter={e => {
+      e.stopPropagation();
+      hovering.current.add(e.pointerId);
+      setHovered(true);
+    }}
+    onPointerLeave={leave}
+    onPointerCancel={leave}
     onPointerDown={e => {
-      e.stopPropagation(); if (disabled || pointer.current !== null) return;
-      pointer.current = e.pointerId; suppressClick.current = false; setPressed(true);
+      e.stopPropagation();
+      if (disabled || e.button !== 0 || owner.current !== null) return;
+      owner.current = e.pointerId;
+      finished.current = null;
+      setPressed(true);
     }}
     onPointerUp={e => {
-      e.stopPropagation(); if (pointer.current !== e.pointerId) return;
-      pointer.current = null; setPressed(false); suppressClick.current = true;
-      if (!disabled) onPress();
+      e.stopPropagation();
+      if (e.button === 0 && finish(e.pointerId) && !disabled) onPress();
     }}
     onClick={e => {
-      e.stopPropagation(); if (suppressClick.current) { suppressClick.current = false; return; }
-      if (!disabled) onPress();
+      e.stopPropagation();
+      const id = (e as ThreeEvent<PointerEvent>).pointerId ?? (e.nativeEvent as PointerEvent).pointerId;
+      // A physical release is the only activation from that pointer. Clicks
+      // without a pointer ID also support direct activation of the control.
+      if (id >= 0) {
+        if (finished.current === id) finished.current = null;
+        return;
+      }
+      const afterRelease = finished.current !== null;
+      finished.current = null;
+      if (!afterRelease && owner.current === null && !disabled) onPress();
     }}>
     <primitive object={geometry} attach="geometry" />
     <meshBasicMaterial map={texture} transparent toneMapped={false} fog={false} depthTest={false} depthWrite={false} />

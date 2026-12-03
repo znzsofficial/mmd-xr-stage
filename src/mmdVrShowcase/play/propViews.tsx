@@ -1,5 +1,4 @@
-// Rendering entry points only. The catalog checks these export names at compile
-// time; importing a store, HUD label or guide must never load a station renderer.
+// Rendering entry points only. The catalogue and HUD never import these components.
 import { AstralSaber } from './AstralSaber';
 import { LotusFan } from './LotusFan';
 import { CordlessWand, FeatherBrush } from './BoutiquePieces';
@@ -12,19 +11,25 @@ import {reelOutlet} from './kite/kiteModels';
 import { BubbleStream, LiquidSpray, StampAim } from './heldEffects';
 import {siliconeOutlet} from './siliconeProfile';
 import { BubblePiece, SiliconePiece, StampPiece } from './simplePieces';
-import type { PropView } from './propView';
+import type { ScreenUseToy, Toy } from './propCatalog';
+import type { PropView, ScreenPropView } from './propView';
 import { EggHandset, EggHandFeedback } from './remote/RemotePieces';
+import { constellation } from './festival/Constellation';
+import { ribbonPen } from './festival/RibbonPen';
+import { lanternPod } from './festival/LanternPod';
 
-export const kiteReel:PropView = {Piece:KiteReel,outlet:reelOutlet};
-export const ribbonMic:PropView = {Piece:EncoreMic, Station:EncoreStation};
-export const shellBlower:PropView = {Piece:BubblePiece, HeldEffect:BubbleStream, Station:FerryStation};
-export const lunarPunch:PropView = {Piece:StampPiece, HeldEffect:StampAim, Station:MoonPost};
-export const astralHilt:PropView = {Piece:AstralSaber};
-export const silicone:PropView = {Piece:SiliconePiece,HeldEffect:LiquidSpray,outlet:siliconeOutlet};
-export const cordless:PropView = {Piece:CordlessWand};
-export const plumeBrush:PropView = {Piece:FeatherBrush};
-export const roundFan:PropView = {Piece:LotusFan};
-export const eggRemote:PropView = {Piece:EggHandset,HeldEffect:EggHandFeedback};
-export {constellation} from './festival/Constellation';
-export {ribbonPen} from './festival/RibbonPen';
-export {lanternPod} from './festival/LanternPod';
+export const PROP_VIEWS: Readonly<Record<Toy, PropView> & Record<ScreenUseToy, ScreenPropView>> = {
+  kite: { Piece: KiteReel, outlet: reelOutlet },
+  encore: { Piece: EncoreMic, Station: EncoreStation },
+  bubbles: { Piece: BubblePiece, HeldEffect: BubbleStream, Station: FerryStation },
+  post: { Piece: StampPiece, HeldEffect: StampAim, Station: MoonPost },
+  saber: { Piece: AstralSaber },
+  dildo: { Piece: SiliconePiece, HeldEffect: LiquidSpray, outlet: siliconeOutlet },
+  wand: { Piece: CordlessWand },
+  feather: { Piece: FeatherBrush },
+  lotusFan: { Piece: LotusFan },
+  remoteEgg: { Piece: EggHandset, HeldEffect: EggHandFeedback },
+  constellation,
+  ribbonPen,
+  lanternPod,
+};

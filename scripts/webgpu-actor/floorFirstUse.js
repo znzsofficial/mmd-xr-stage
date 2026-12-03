@@ -7,13 +7,19 @@ export function recordFloorFirstUse(renderer, entryStart, now = () => performanc
   let requests = 0, callMs = 0, previous, previousWall, stereoFrame = false, eyeMask = 0;
   const followingInterval = new Set();
   const placementWindows = new Map();
-  function begin(kind, start = now()) {
-    const report = {kind, startMs:start-entryStart, maxTrackedIntervalMs:null};
+  /**
+   * @template {object} Fields
+   * @param {string} kind
+   * @param {number} start
+   * @param {Fields} fields
+   */
+  function begin(kind, start, fields) {
+    const report = {...fields, kind, startMs:start-entryStart, maxTrackedIntervalMs:null};
     const job = {report, start, requests, callMs};
     pending.add(job);
     return {report, mark(){if (pending.has(job)) ready.add(job);}, cancel(){pending.delete(job);ready.delete(job);}};
   }
-  const entry = begin('entry',entryStart);
+  const entry = begin('entry',entryStart,{});
   const restore = [];
   for (const name of ['createRenderPipeline','createComputePipeline']) {
     const original = backend[name];
@@ -58,8 +64,9 @@ export function recordFloorFirstUse(renderer, entryStart, now = () => performanc
     return value;
   };
   return {
-    model(work = createPlacementWork()) { return {...begin('model'),work}; },
-    style(mode) { const job=begin('style');job.report.mode=mode;return job; },
+    model(work = createPlacementWork()) { return {...begin('model', now(), {}),work}; },
+    /** @param {import('../../src/mmdVrShowcase/mmdRuntime/roomActorBackend').ActorStyleMode} mode */
+    style(mode) { return begin('style', now(), {mode}); },
     frame(time,views) {
       const wall = now(), gap = time-previous;
       if (Number.isFinite(gap) && gap>0) {

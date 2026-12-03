@@ -1,6 +1,6 @@
 import type {ReactElement} from 'react';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
-import {startGameFloor} from '../../../scripts/webgpu-actor/stage-host.jsx';
+import {startGameFloor} from './webgpu/stage-host';
 import {hasRetiringImmersiveSession} from '../../xr/immersiveSessionRetirement';
 import {clearBackpack, syncBackpackFiles, useBackpack} from '../backpack/store';
 import {useMmdVrStore} from '../mmdVrStore';
@@ -10,7 +10,7 @@ const hostDeps=vi.hoisted(()=>({take:vi.fn(),release:vi.fn(),pause:vi.fn(),bind:
 vi.mock('../../../scripts/webgpu-actor/floorRenderer.js',()=>({takeFloorRenderer:hostDeps.take,returnFloorRenderer:hostDeps.release,
   stopFloorAnimation:hostDeps.pause,bindFloorSession:hostDeps.bind,requestFloorDisplay:vi.fn()}));
 vi.mock('../../../scripts/webgpu-actor/r187ProjectionOutput.js',()=>({bindR187ProjectionOutput:()=>()=>{},readR187SceneSamples:()=>null}));
-vi.mock('../../../scripts/webgpu-actor/stageActorBackend.js',()=>({createStageActorBackend:hostDeps.backend}));
+vi.mock('./webgpu/stageActorBackend',()=>({createStageActorBackend:hostDeps.backend}));
 vi.mock('../../xr/createAppXrStore',()=>({createAppXrStore:()=>({setHand:vi.fn(),setWebXRManager:vi.fn(),destroy:hostDeps.destroyInput})}));
 vi.mock('@react-three/fiber',async original=>({...await original<typeof import('@react-three/fiber')>(),advance:hostDeps.advance,extend:vi.fn(),
   createRoot:()=>({configure:vi.fn(),render:renderFloor}),unmountComponentAtNode:hostDeps.unmount}));

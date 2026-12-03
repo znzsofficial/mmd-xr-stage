@@ -1,6 +1,5 @@
 import { Bone, DirectionalLight, Float32BufferAttribute, Group, MeshToonMaterial, PlaneGeometry, Skeleton, SkinnedMesh, Texture, Uint16BufferAttribute } from 'three';
 import { expect, it, vi } from 'vitest';
-// @ts-expect-error The optional renderer is a Vite-only JS module.
 import { createActorMaterialAdapter } from '../../../scripts/webgpu-actor/materialAdapter.js';
 import { bindSkinMaps } from './skinMaps';
 import { bindSlots } from './slots';

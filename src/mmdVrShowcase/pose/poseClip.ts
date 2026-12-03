@@ -112,13 +112,22 @@ function makeEditClip(live: SkinnedMesh, rest: ReturnType<typeof bindLocals>, so
   const liveBones = live.skeleton.bones;
   const wanted = liveBones.map(b => ({ position: b.position.clone(), quaternion: b.quaternion.clone() }));
   const animation = emptyClip(), zero = new Uint32Array(1), curve = new Float32Array(16);
-  const tracks = liveBones.map(b => {
-    const name = b.userData.mmdBoneName || b.name;
-    const originalTrack = source?.boneTracks[name] ?? source?.boneTracks[b.userData.mmdEnglishBoneName] ?? source?.boneTracks[b.name];
+  // Emit the first name the parsed evaluator would look up. Two equal
+  // primary names share its input, even if their English aliases differ.
+  const namesByBone = liveBones.map(b => [b.userData.mmdBoneName, b.userData.mmdEnglishBoneName, b.name]
+    .filter((name): name is string => typeof name === 'string' && name.length > 0));
+  const sharedNames = new Set<string>();
+  const tracks = namesByBone.map(names => {
+    const [name] = names;
+    const originalName = source && names.find(candidate => Object.hasOwn(source.boneTracks, candidate));
+    const originalTrack = originalName ? source?.boneTracks[originalName] : undefined;
     const toggle = originalTrack?.physicsToggles[lastKey(originalTrack.frames, frame)] ?? -1;
     const track: Track = { packed: 'bone', frames: zero, interpolations: curve, translations: new Float32Array(3),
       rotations: Float32Array.of(0, 0, 0, 1), physicsToggles: Int8Array.of(toggle) };
-    animation.boneTracks[name] = track;
+    if (name) {
+      if (Object.hasOwn(animation.boneTracks, name)) sharedNames.add(name);
+      animation.boneTracks[name] = track;
+    }
     return track;
   });
   // Freeze *direct* expression inputs, not expanded group weights (which would
@@ -138,7 +147,8 @@ function makeEditClip(live: SkinnedMesh, rest: ReturnType<typeof bindLocals>, so
     }
     const weights = Float32Array.of(w); animation.morphTracks[name] = { packed: 'morph', frames: zero, weights }; return weights;
   });
-  animation.metadata.counts.bones = tracks.length; animation.metadata.counts.morphs = morphs.length;
+  animation.metadata.counts.bones = Object.keys(animation.boneTracks).length;
+  animation.metadata.counts.morphs = morphs.length;
 
   const mesh = scratchMesh(live, rest, true), bones = mesh.skeleton.bones;
   const preview = new DefaultMmdRuntime({ physics: 'none', captureStageSnapshots: false });
@@ -183,8 +193,8 @@ function makeEditClip(live: SkinnedMesh, rest: ReturnType<typeof bindLocals>, so
   return {
     mesh, animation, evaluate,
     hasUniqueInput(i:number) {
-      const b=bones[i], name=b.userData.mmdBoneName || b.name;
-      return animation.boneTracks[name]===tracks[i] && bones.findIndex(bone=>(bone.userData.mmdBoneName||bone.name)===name)===i;
+      const name=namesByBone[i]?.[0];
+      return !!name && !sharedNames.has(name);
     },
     // Reset the pose chains without touching a frozen expression, eye track,
     // garment morph or physics toggle. Compensate a body bone morph in its

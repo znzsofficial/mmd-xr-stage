@@ -100,22 +100,41 @@ export function CriticalNotice({ onDetails }: { onDetails: () => void }) {
     label={t(fatal ? "hudPhysicsFatal" : "hudPhysicsWarning")} onPress={onDetails} />;
 }
 
-type StripNavigation = { expanded: true } | { expanded?: false; onScenery: () => void; onBackpack: () => void };
-export function CompactPlaybackControls({ onExpand, onExit, onTransport, busy, playbackLocked, ...nav }: { onExpand: () => void; onExit: () => void; onTransport?:()=>void; busy: boolean; playbackLocked?: boolean } & StripNavigation) {
+type CompactPlaybackProps = {
+  onScenery: () => void;
+  onBackpack: () => void;
+  onExpand: () => void;
+  onExit: () => void;
+  onTransport?: () => void;
+  busy: boolean;
+  playbackLocked?: boolean;
+};
+
+export function CompactPlaybackControls({
+  onScenery, onBackpack, onExpand, onExit, onTransport, busy, playbackLocked,
+}: CompactPlaybackProps) {
   const t = useLanguageStore((s) => s.t);
   const playing = useMmdVrStore((s) => s.playing);
   const modelCount = useMmdVrStore((s) => s.modelCount);
-  const duration = useMmdVrStore(s=>s.duration);
-  const inPortalRoom=useMmdVrStore(s=>isPortalRoom(s.prefs.scenery));
+  const duration = useMmdVrStore((s) => s.duration);
+  const inPortalRoom = useMmdVrStore((s) => isPortalRoom(s.prefs.scenery));
+  const lowerButtonWidth = inPortalRoom ? .415 : .5;
+  function togglePlayback() {
+    const stage = useMmdVrStore.getState();
+    if (!stage.playing && getMmdVrClock().time >= stage.duration) stage.requestSeek(0);
+    stage.setPlaying(!stage.playing);
+    onTransport?.();
+  }
   return <group>
-    {!nav.expanded && <>
-      <HudButton position={[.59, 0, 0]} size={[.55, .17]} label={t("hudScenery")} onPress={nav.onScenery} disabled={busy} />
-      <HudButton position={[0, 0, 0]} size={[.55, .17]} label={t("hudBackpack")} onPress={nav.onBackpack} disabled={busy} />
-    </>}
-    <HudButton position={[nav.expanded ? -.55 : -.59, 0, 0]} size={[.55, .17]} label={t(playing ? "settingsMmdVrPause" : "settingsMmdVrPlay")} active={playing} variant={playing ? 'button' : 'primary'}
-      disabled={busy || playbackLocked || modelCount === 0 || duration<=0} onPress={() => {const s=useMmdVrStore.getState();if(!s.playing&&getMmdVrClock().time>=duration)s.requestSeek(0);s.setPlaying(!s.playing);onTransport?.();}} />
-    <HudButton position={[!nav.expanded&&inPortalRoom?.225:0, nav.expanded?0:-.24, 0]} label={t(nav.expanded ? "hudBack" : "hudMore")} size={[!nav.expanded&&inPortalRoom?.415:.5,.14]} variant="quiet" disabled={busy} onPress={onExpand} />
-    <HudButton position={[!nav.expanded&&inPortalRoom?.675:.55, nav.expanded?0:-.24, 0]} label={t("settingsVrDesktopExit")} size={[!nav.expanded&&inPortalRoom?.415:.5,.14]} variant="quiet" disabled={busy} onPress={onExit} />
+    <HudButton position={[.59, 0, 0]} size={[.55, .17]} label={t("hudScenery")} onPress={onScenery} disabled={busy} />
+    <HudButton position={[0, 0, 0]} size={[.55, .17]} label={t("hudBackpack")} onPress={onBackpack} disabled={busy} />
+    <HudButton position={[-.59, 0, 0]} size={[.55, .17]}
+      label={t(playing ? "settingsMmdVrPause" : "settingsMmdVrPlay")} active={playing} variant={playing ? 'button' : 'primary'}
+      disabled={busy || playbackLocked || modelCount === 0 || duration <= 0} onPress={togglePlayback} />
+    <HudButton position={[inPortalRoom ? .225 : 0, -.24, 0]} size={[lowerButtonWidth, .14]}
+      label={t("hudMore")} variant="quiet" disabled={busy} onPress={onExpand} />
+    <HudButton position={[inPortalRoom ? .675 : .55, -.24, 0]} size={[lowerButtonWidth, .14]}
+      label={t("settingsVrDesktopExit")} variant="quiet" disabled={busy} onPress={onExit} />
   </group>;
 }
 
@@ -506,6 +525,13 @@ function FpsBadge() {
   );
 }
 
+function finishRecallSelection() {
+  const bag = useBackpack.getState();
+  if (bag.busy) return false;
+  if (bag.selected && !bag.error && useBodyState.getState().draft?.assetId !== bag.selected) bag.select(null);
+  return true;
+}
+
 /** World-space control strip in front of the player origin. */
 export function MmdVrControlBar({onExit,busy,onDragChange:reportInteraction}:{onExit:()=>void;busy:boolean;onDragChange:(active:boolean)=>void}) {
   const t = useLanguageStore((s) => s.t);
@@ -520,7 +546,7 @@ export function MmdVrControlBar({onExit,busy,onDragChange:reportInteraction}:{on
   const prefs = useMmdVrStore((s) => s.prefs);
   const setLoop = useMmdVrStore((s) => s.setLoop);
   const physicsBusy = useMmdVrStore((s) => s.physicsBusy);
-  const materialPanelOpen = useMmdVrStore((s) => s.materialPanelModelId != null);
+  const materialRuntimeId = useMmdVrStore((s) => s.materialPanelModelId);
   const [page, setPage] = useState<"watch" | "bag" | "scenery" | "advanced">("watch");
   const physicsFatal = useMmdVrStore(s => s.physicsFatal);
   const bagBusy = useBackpack(s => s.busy), bagError = useBackpack(s => s.error);
@@ -535,11 +561,15 @@ export function MmdVrControlBar({onExit,busy,onDragChange:reportInteraction}:{on
   useEffect(()=>{if(intro)introducedWatch=true;},[intro]);
   const hasMusic = useStageMusic(s => s.name !== null);
   const [tab, setTab] = useState<"models" | "music" | SettingsSection>("player");
-  const [assetIndex, setAssetIndex] = useState(0);
+  const [editedRuntimeId, setEditedRuntimeId] = useState<string | null>(null);
   const models = useMmdVrStore((s) => s.models);
   const objects = useMmdVrStore((s) => s.objects);
-  const currentAsset = Math.min(assetIndex, Math.max(0, models.length + objects.length - 1));
-  const editedAsset = models[currentAsset] ?? objects[currentAsset - models.length];
+  const assets = [...models, ...objects];
+  const assetIndex = assets.findIndex((asset) => asset.id === editedRuntimeId);
+  const editedAsset = assets[assetIndex];
+  const previousAsset = assets[assetIndex - 1];
+  const nextAsset = assets[assetIndex + 1];
+  const materialPanelOpen = editedAsset?.id === materialRuntimeId;
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
   const rightController = useXRInputSourceState("controller", "right");
@@ -564,12 +594,23 @@ export function MmdVrControlBar({onExit,busy,onDragChange:reportInteraction}:{on
     setPanelPosition(group.position.toArray());
   }, [camera, gl]);
   useEffect(() => { recall(); }, [viewEpoch, recall]);
-  const inspect=useHudWorldInput(s=>s.inspect);
-  useLayoutEffect(()=>{if(!inspect)return;useHudWorldInput.setState({inspect:null});
-    const ix=[...models,...objects].findIndex(o=>o.id===inspect);if(ix<0)return;
+  const showAdvanced = useCallback((runtimeId: string | null = null) => {
+    if (interacting.current) return;
     useMmdVrStore.getState().setMaterialPanelModelId(null);
-    setAssetIndex(ix);setTab('models');setIntro(false);setDock(false);setPage('advanced');recall();
-  },[inspect,models,objects,recall]);
+    setEditedRuntimeId(runtimeId);
+    setTab(runtimeId === null ? "player" : "models");
+    setIntro(false);
+    setDock(false);
+    setPage("advanced");
+    recall();
+  }, [recall]);
+  const inspect = useHudWorldInput((s) => s.inspect);
+  useLayoutEffect(() => {
+    if (!inspect) return;
+    useHudWorldInput.setState({ inspect: null });
+    const { models, objects } = useMmdVrStore.getState();
+    if (models.some((asset) => asset.id === inspect) || objects.some((asset) => asset.id === inspect)) showAdvanced(inspect);
+  }, [inspect, showAdvanced]);
   const previousSelection = useRef(selected);
   useEffect(() => {
     if (draft) {setIntro(false);setDock(false);setPage("watch");}
@@ -577,7 +618,7 @@ export function MmdVrControlBar({onExit,busy,onDragChange:reportInteraction}:{on
     previousSelection.current = selected;
   }, [draft, selected, recall]);
   useEffect(() => {
-    if (recallingBusy && !bagBusy) { useBackpack.getState().select(null); setRecallingBusy(false); }
+    if (recallingBusy && !bagBusy && finishRecallSelection()) setRecallingBusy(false);
   }, [recallingBusy, bagBusy]);
   function summon() {setIntro(false);setDock(true);setPage('watch');recall();}
   useXRControllerButtonEvent(rightController, "b-button", (state) => {
@@ -585,9 +626,10 @@ export function MmdVrControlBar({onExit,busy,onDragChange:reportInteraction}:{on
     queueMicrotask(() => {
       if (!panelGroupRef.current || interacting.current) return;
       const bag = useBackpack.getState();
-      bag.cancelPlace();
-      if (bag.busy) setRecallingBusy(true); else if (bag.selected && !bag.error && useBodyState.getState().draft?.assetId!==bag.selected) bag.select(null);
-      setPhysicsDetails(false); setDiagnosticsOpen(false);
+      if (bag.draft) bag.cancelPlace();
+      setRecallingBusy(!finishRecallSelection());
+      setPhysicsDetails(false);
+      setDiagnosticsOpen(false);
       summon();
     });
   });
@@ -641,7 +683,14 @@ export function MmdVrControlBar({onExit,busy,onDragChange:reportInteraction}:{on
   </group>;
   if (surface === "watch") {
     const locked = editsLocked || inputHeld;
-    const open = (next: typeof page) => { if (interacting.current) return; setIntro(false);setDock(false);recall(); setPage(next); };
+    const inPortalRoom = isPortalRoom(prefs.scenery);
+    function openPicker(next: "bag" | "scenery") {
+      if (interacting.current) return;
+      setIntro(false);
+      setDock(false);
+      recall();
+      setPage(next);
+    }
     if (page === "bag" || page === "scenery") return <group position={panelPosition} ref={panelGroupRef} pointerEventsOrder={2}>
       {notice}{page === "bag" ? <BackpackPanel locked={locked} onClose={quiet} /> : <SceneryPanel locked={locked}
          onClose={quiet} onSelected={() => useMmdVrStore.getState().prefs.scenery===portalHall?quiet():summon()} />}
@@ -660,10 +709,28 @@ export function MmdVrControlBar({onExit,busy,onDragChange:reportInteraction}:{on
       <group position={panelPosition} ref={panelGroupRef} pointerEventsOrder={2}>
         <group position-y={-.04}><HudSheet size={[1.89,intro ? .92 : .75]} /></group>
         {notice}
-        <CompactPlaybackControls onScenery={() => open("scenery")} onBackpack={() => open("bag")} onExpand={() => {setTab('player');useMmdVrStore.getState().setMaterialPanelModelId(null);open('advanced');}} onTransport={quiet} onExit={onExit} busy={busy || inputHeld} playbackLocked={bagBusy || physicsBusy} />
-        <HudButton position={[isPortalRoom(prefs.scenery)?-.675:-.55,-.24,0]} label={t('hudBack')} size={[isPortalRoom(prefs.scenery)?.415:.51,.14]} variant="quiet" onPress={quiet}/>
-        {isPortalRoom(prefs.scenery)&&<HudButton position={[-.225,-.24,0]} size={[.415,.14]} label={t('returnPortalHall')} variant="quiet" disabled={locked} onPress={()=>{useMmdVrStore.getState().setPrefs({scenery:portalHall});quiet();}}/>}
-        {intro?<><HudLine position={[0,.25,0]} center text={t('watchStart')} width={1.78}/><HudLine position={[0,-.405,0]} center text={t('watchRecall')} width={1.79} role="muted"/></>:<group position={[.41,.005,0]} scale={.85}>{!locked || inputHeld ? <ProgressBar onInteractionChange={onDragChange} /> : null}</group>}
+        <CompactPlaybackControls
+          onScenery={() => openPicker("scenery")}
+          onBackpack={() => openPicker("bag")}
+          onExpand={showAdvanced}
+          onTransport={quiet}
+          onExit={onExit}
+          busy={busy || inputHeld}
+          playbackLocked={bagBusy || physicsBusy}
+        />
+        <HudButton position={[inPortalRoom ? -.675 : -.55, -.24, 0]} size={[inPortalRoom ? .415 : .51, .14]}
+          label={t('hudBack')} variant="quiet" onPress={quiet}/>
+        {inPortalRoom && <HudButton position={[-.225,-.24,0]} size={[.415,.14]} label={t('returnPortalHall')}
+          variant="quiet" disabled={locked} onPress={() => {
+            useMmdVrStore.getState().setPrefs({ scenery: portalHall });
+            quiet();
+          }}/>}
+        {intro ? <>
+          <HudLine position={[0,.25,0]} center text={t('watchStart')} width={1.78}/>
+          <HudLine position={[0,-.405,0]} center text={t('watchRecall')} width={1.79} role="muted"/>
+        </> : <group position={[.41,.005,0]} scale={.85}>
+          {(!locked || inputHeld) && <ProgressBar onInteractionChange={onDragChange} />}
+        </group>}
         {toy && !assetLoad.failures.length && <HudButton position={[0,.43,0]} label={t('toyStow')} size={[.86,.14]} onPress={()=>useStagePlay.getState().stow()}/>}
         {assetLoad.failures.length > 0 ? <HudButton position={[0, 0.43, 0]} label={t("loadDetails")} size={[0.95, 0.13]} onPress={() => setDismissedLoadEpoch(-1)} /> : null}
         {!intro&&<DragHandle
@@ -676,6 +743,7 @@ export function MmdVrControlBar({onExit,busy,onDragChange:reportInteraction}:{on
     );
   }
 
+  const assetPage = editedAsset ? `${assetIndex + 1} / ${assets.length}` : t("hudDetailTargetGone");
   return (
     <group position={panelPosition} ref={panelGroupRef} pointerEventsOrder={2}>
       <PanelBackdrop sidebar={tab !== 'models'} />
@@ -696,13 +764,15 @@ export function MmdVrControlBar({onExit,busy,onDragChange:reportInteraction}:{on
       {tab==='environment'&&<EnvironmentSettings onDrag={onDragChange} diagnostics={()=>setDiagnosticsOpen(true)}/>}
       {!materialPanelOpen && (tab === "models" ? (
         <>
-          <HudButton position={[-0.85, 0.3, 0]} label={t("loadPrevious")} size={[0.55, 0.14]} disabled={currentAsset === 0} onPress={() => setAssetIndex(currentAsset - 1)} />
-          <ValueLabel position={[0, 0.3, 0]} label={models.length + objects.length ? `${currentAsset + 1} / ${models.length + objects.length}` : t("settingsMmdVrEmptyNoAssets")} value="" size={[0.95, 0.14]} centered />
-          <HudButton position={[0.85, 0.3, 0]} label={t("loadNext")} size={[0.55, 0.14]} disabled={currentAsset >= models.length + objects.length - 1} onPress={() => setAssetIndex(currentAsset + 1)} />
+          <HudButton position={[-0.85, 0.3, 0]} label={t("loadPrevious")} size={[0.55, 0.14]}
+            disabled={!previousAsset} onPress={() => setEditedRuntimeId(previousAsset?.id ?? null)} />
+          <ValueLabel position={[0, 0.3, 0]} label={assetPage} value="" size={[0.95, 0.14]} centered />
+          <HudButton position={[0.85, 0.3, 0]} label={t("loadNext")} size={[0.55, 0.14]}
+            disabled={!nextAsset} onPress={() => setEditedRuntimeId(nextAsset?.id ?? null)} />
           {editedAsset && <AssetEditPanel
             key={editedAsset.id}
             asset={editedAsset}
-            kind={currentAsset < models.length ? "model" : "object"}
+            kind={assetIndex < models.length ? "model" : "object"}
             editsLocked={editsLocked}
             onInteractionChange={onDragChange}
           />}

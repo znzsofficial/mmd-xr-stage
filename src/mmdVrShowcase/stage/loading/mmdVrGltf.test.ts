@@ -1,29 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { createGltfResourceMapper, createMmdVrGltfLoader, normalizeGltfResourcePath } from "./mmdVrGltf";
+import type { Mesh } from "three";
+import { createMmdVrGltfLoader } from "./mmdVrGltf";
 import { bindCompanion, withAssetPath } from "../../../mmdImport/assetPaths";
+import { inspectAssets } from "../../../mmdImport/inspectAssets";
 
-describe("normalizeGltfResourcePath", () => {
-  it("strips leading ./", () => {
-    expect(normalizeGltfResourcePath("./model.bin")).toBe("model.bin");
-  });
-
-  it("keeps plain relative and nested paths", () => {
-    expect(normalizeGltfResourcePath("model.bin")).toBe("model.bin");
-    expect(normalizeGltfResourcePath("textures/diff.png")).toBe("textures/diff.png");
-  });
-
-  it("drops query/hash suffixes", () => {
-    expect(normalizeGltfResourcePath("model.bin?v=2")).toBe("model.bin");
-    expect(normalizeGltfResourcePath("t.png#x")).toBe("t.png");
-  });
-
-  it("keeps data and http URIs intact", () => {
-    expect(normalizeGltfResourcePath("data:application/octet-stream;base64,AA==")).toBe("data:application/octet-stream;base64,AA==");
-    expect(normalizeGltfResourcePath("https://example.com/a.bin")).toBe("https://example.com/a.bin");
-  });
-});
-
-describe("createGltfResourceMapper", () => {
+describe("createMmdVrGltfLoader", () => {
   it('does not index the library for embedded data, and retires each requested File URL once', () => {
     const main = new File(['{}'], 'scene.gltf'), image = new File(['png'], 'map.png');
     const path = vi.fn(() => 'map.png');
@@ -34,6 +15,8 @@ describe("createGltfResourceMapper", () => {
       const resolve = (s:string) => handle.loader.manager.resolveURL(s);
       expect(resolve(handle.url)).toBe(handle.url);
       expect(resolve('data:image/png;base64,AA==')).toMatch(/^data:/);
+      expect(resolve('https://example.com/a.bin?rev=1')).toBe('https://example.com/a.bin?rev=1');
+      expect(resolve('//example.com/b.bin#origin')).toBe('//example.com/b.bin#origin');
       expect(path).not.toHaveBeenCalled();
       const texture = resolve('./map.png');
       expect(texture).toMatch(/^blob:/); expect(resolve('map.png')).toBe(texture);
@@ -42,9 +25,9 @@ describe("createGltfResourceMapper", () => {
       expect(resolve('map.png')).toBe('map.png'); // a late failed-loader callback cannot mint another URL
     } finally { handle.revoke(); revoke.mockRestore(); }
   });
-  it("isolates loading managers for two imported packages and resolves parent paths", () => {
+  it("isolates loading managers for two imported packages and resolves parent paths", async () => {
     const scene = (root: string) => withAssetPath(new File(["{}"], "scene.gltf"), `${root}/models/scene.gltf`, root);
-    const texture = (root: string) => withAssetPath(new File(["png"], "顔.png"), `${root}/textures/顔.png`, root);
+    const texture = (root: string) => withAssetPath(new File([root], "顔.png"), `${root}/textures/顔.png`, root);
     const a = scene("a.zip"), b = scene("b.zip"), ta = texture("a.zip"), tb = texture("b.zip");
     const first = createMmdVrGltfLoader(a, [a, b, ta, tb]);
     const second = createMmdVrGltfLoader(b, [a, b, ta, tb]);
@@ -52,8 +35,8 @@ describe("createGltfResourceMapper", () => {
       expect(first.loader.manager).not.toBe(second.loader.manager);
       expect(first.loader.resourcePath).toBe("./");
       const requested = "../textures/%E9%A1%94.png";
-      expect(first.loader.manager.resolveURL(requested)).toMatch(/^blob:/);
-      expect(first.loader.manager.resolveURL(requested)).not.toBe(second.loader.manager.resolveURL(requested));
+      expect(await (await fetch(first.loader.manager.resolveURL(requested))).text()).toBe("a.zip");
+      expect(await (await fetch(second.loader.manager.resolveURL(requested))).text()).toBe("b.zip");
     } finally { first.revoke(); second.revoke(); }
   });
   it('uses the explicitly repaired File for this object only, even with identical companion names', async () => {
@@ -71,23 +54,40 @@ describe("createGltfResourceMapper", () => {
       expect(two.resourceError?.message).toContain(reference);
     } finally { one.revoke(); two.revoke(); }
   });
-  const files = [
-    { path: "scene/model.gltf", url: "blob:primary" },
-    { path: "scene/model.bin", url: "blob:bin" },
-    { path: "scene/textures/diff.png", url: "blob:diff" },
-  ];
+  it("preflights and reads the same external buffer paths through the real loader", async () => {
+    const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+    const indices = new Uint16Array([2, 1, 0]);
+    const buffers = [
+      { uri: "./data/vertices%zz.bin?rev=2#mesh", byteLength: positions.byteLength },
+      { uri: "./data/tri%20indices.bin#mesh", byteLength: indices.byteLength },
+    ];
+    const json = {
+      asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+      buffers,
+      bufferViews: buffers.map(({ byteLength }, buffer) => ({ buffer, byteLength })),
+      accessors: [
+        { bufferView: 0, count: 3, componentType: 5126, type: "VEC3", min: [0, 0, 0], max: [1, 1, 0] },
+        { bufferView: 1, count: 3, componentType: 5123, type: "SCALAR" },
+      ],
+    };
+    const main = withAssetPath(new File([JSON.stringify(json)], "scene.gltf"), "pack/scene.gltf");
+    const vertices = withAssetPath(new File([positions], "vertices%zz.bin"), "pack/data/vertices%zz.bin");
+    const triangles = withAssetPath(new File([indices], "tri indices.bin"), "pack/data/tri indices.bin");
+    const files = [main, vertices, triangles];
+    expect((await inspectAssets(files)).issues).toEqual([]);
 
-  it("resolves exact relative paths", () => {
-    const mapper = createGltfResourceMapper(files);
-    expect(mapper("model.bin")).toBe("blob:bin");
-    expect(mapper("textures/diff.png")).toBe("blob:diff");
-  });
-
-  it("passes through unmatched and absolute URIs", () => {
-    const mapper = createGltfResourceMapper(files);
-    expect(mapper("missing.bin")).toBe("missing.bin");
-    expect(mapper("blob:http://localhost:5173/uuid")).toBe("blob:http://localhost:5173/uuid");
-    expect(mapper("data:application/octet-stream;base64,AA==")).toBe("data:application/octet-stream;base64,AA==");
-    expect(mapper("https://example.com/other.bin")).toBe("https://example.com/other.bin");
+    vi.stubGlobal("ProgressEvent", Event);
+    const handle = createMmdVrGltfLoader(main, files);
+    try {
+      const { scene } = await handle.loader.loadAsync(handle.url);
+      const mesh = scene.children[0] as Mesh;
+      expect(mesh.geometry.getAttribute("position").array).toEqual(positions);
+      expect(mesh.geometry.index?.array).toEqual(indices);
+      expect(handle.resourceError).toBeNull();
+    } finally {
+      handle.revoke();
+      vi.unstubAllGlobals();
+    }
   });
 });

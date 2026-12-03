@@ -1,20 +1,19 @@
-import {memo,useLayoutEffect,useMemo,type RefObject} from 'react';
+import {memo,useLayoutEffect,useMemo,useRef,type RefObject} from 'react';
 import {useThree} from '@react-three/fiber';
 import {Physics,useRapier} from '@react-three/rapier';
-import type {Object3D} from 'three';
 import {useMmdVrStore} from '../mmdVrStore';
 import {useBackpack} from '../backpack/store';
 import {WALK_SPEED} from '../settings/mmdVrQuality';
-import {actorBodies} from './actorBodies';
+import {actorBodies,sameActorBodies,type ActorBody} from './actorBodies';
 import type {PlanetDriver} from './planetTravel';
 import {createHomeCapsule} from './homeCapsule';
 import {addHomeTerrainSolids} from './homeTerrainSolids';
-import {createPlanetPropSolids} from './planetPropSolids';
+import {createLandingPropSolids} from './planetPropSolids';
 type Props={driver:RefObject<PlanetDriver|null>};
 
 // Only mounted for this sphere. Static GLB surfaces must stay hollow; PMX
 // occupancies use the same narrow torso proxies as the planar motor.
-function ActorSolid({x,z,r,bottom,top}:ReturnType<typeof actorBodies>[number]){
+function ActorSolid({x,z,r,bottom,top}:ActorBody){
   const {rapier,world}=useRapier();
   useLayoutEffect(()=>{
     if(!(top>bottom&&r>0))return;
@@ -24,20 +23,18 @@ function ActorSolid({x,z,r,bottom,top}:ReturnType<typeof actorBodies>[number]){
   },[rapier,world,x,z,r,bottom,top]);return null;
 }
 
-function PropSolid({root}: {root:Object3D}){
-  const {rapier,world}=useRapier();
-  const solids=useMemo(()=>createPlanetPropSolids(rapier,world,root),[rapier,world,root]);
-  useLayoutEffect(()=>solids.dispose,[solids]);
-  useLayoutEffect(()=>{solids.update()});
-  return null;
-}
-
 const LandingSolids=memo(function LandingSolids(){
   const scene=useThree(s=>s.scene),live=useBackpack(s=>s.live);
-  return <>
-    {actorBodies(useBackpack.getState().entries,live).map(b=><ActorSolid key={b.id} {...b}/>)}
-    {scene.children.filter(o=>o.visible&&o.userData.stagePropSolid).map(o=><PropSolid key={o.id} root={o}/>)}
-  </>;
+  const {rapier,world}=useRapier();
+  const actors=useMemo(()=>actorBodies(useBackpack.getState().entries,live),[live]);
+  const previousActors=useRef<ActorBody[]>([]);
+  const props=useMemo(()=>createLandingPropSolids(rapier,world,scene),[rapier,world,scene]);
+  useLayoutEffect(()=>props.dispose,[props]);
+  useLayoutEffect(()=>{
+    props.update(!sameActorBodies(previousActors.current,actors));
+    previousActors.current=actors;
+  },[props,actors]);
+  return <>{actors.map(body=><ActorSolid key={body.id} {...body}/>)}</>;
 });
 
 function Walker({driver}:Props){

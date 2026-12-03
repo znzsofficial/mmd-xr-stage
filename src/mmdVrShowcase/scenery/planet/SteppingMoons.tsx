@@ -2,7 +2,8 @@ import {useEffect,useMemo} from 'react';
 import {Color,Float32BufferAttribute,Vector3,type Texture} from 'three';
 import {noPick} from '../sceneryPaint';
 import {micaStrata,moonShell,sulfurLobes} from './moonSurface';
-import {steppingMoons,sunDirection,type SteppingMoon} from './windAtlas';
+import {steppingMoons,type SteppingMoon} from './windAtlas';
+import {sunDirection} from './planetLight';
 import {stoneFinish} from './steppingMinerals';
 
 // Two small field samples: silvery split sheets with ink-dark partings,

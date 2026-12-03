@@ -4,7 +4,7 @@ import { createLocalTextureResolver } from '../../src/mmdVrShowcase/mmdRuntime/l
 import { firstCharacterScale } from '../../src/mmdVrShowcase/stage/loading/firstCharacterScale';
 import { createActorMaterialAdapter } from './materialAdapter.js';
 import { bindR187ProjectionOutput } from './r187ProjectionOutput.js';
-import { xrPalms } from '../../experiments/gpu-cloth/xrPalms.js';
+import { xrPalms } from '../../src/mmdVrShowcase/mmdRuntime/gpuCloth/xrPalms.js';
 import { getMmdAnimationDurationSeconds } from '../../src/mmdVrShowcase/mmdRuntime/mmdUtils';
 import { prepareRoomCloth, roomCloth } from './roomCloth.js';
 

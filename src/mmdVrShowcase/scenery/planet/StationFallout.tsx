@@ -3,7 +3,8 @@ import {useEffect,useMemo} from 'react';
 import {useFrame} from '@react-three/fiber';
 import {Color,Float32BufferAttribute,InstancedBufferAttribute,InstancedBufferGeometry,Vector3} from 'three';
 import {moonRadius} from './moonSurface';
-import {moons,sunDirection} from './windAtlas';
+import {moons} from './windAtlas';
+import {sunDirection} from './planetLight';
 import {noPick} from '../sceneryPaint';
 
 /** Two fields of airborne grains, one batch. Both leave the ground at the

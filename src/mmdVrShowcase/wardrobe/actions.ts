@@ -54,9 +54,10 @@ export function restoreOutfit(actor:Actor,model:WardrobeModel,mode:'original'|'u
   if(resolveActor(actor)!==model)return;
   if(onlySlot===undefined){
     for(const s of model.slots){
-      const {active,pending}=model.skin.status(s.key),receipt=skinHistory.get(model.file)?.get(s.key);
-      if(mode==='original'&&(active||pending))void selectSkin(actor,model,s.key,null,()=>true);
-      else if(mode==='undo'&&receipt&&receipt.last===active)void selectSkin(actor,model,s.key,receipt.before,()=>true);
+      const {active,pending,selected}=model.skin.status(s.key),receipt=skinHistory.get(model.file)?.get(s.key);
+      // A returning actor can be decoding a saved choice that is not on screen yet.
+      if(mode==='original'&&(active||pending||selected||receipt))void selectSkin(actor,model,s.key,null,()=>true);
+      else if(mode==='undo'&&receipt&&receipt.last===selected)void selectSkin(actor,model,s.key,receipt.before,()=>true);
     }
   }
   const journal=history.get(model.file);if(!journal)return;
@@ -81,11 +82,23 @@ export function registerPiece(actor:Actor,model:WardrobeModel,key:string,on:bool
 
 export async function selectSkin(actor:Actor,model:WardrobeModel,key:string,file:File|null,current:()=>boolean){
   const valid=()=>current()&&resolveActor(actor)===model;
-  const before=model.skin.status(key).active;
-  if(!await model.skin.select(key,file,valid)||!valid()||file===before)return;
-  let journal=skinHistory.get(model.file);if(!journal)skinHistory.set(model.file,journal=new Map());
-  const prev=journal.get(key),original=prev?.last===before?prev.before:before;
-  if(original===file)journal.delete(key);else journal.set(key,{before:original,last:file});
+  const before=model.skin.status(key);
+  if(!await model.skin.select(key,file,valid)||model.skin.status(key).selected!==file)return;
+  // The committed choice and its receipt belong to the File even if the panel
+  // closes before this continuation. Only the stage effects need a live actor.
+  let journal=skinHistory.get(model.file);
+  if(file===null){
+    const cleared=journal?.delete(key);
+    if(!cleared&&!before.selected&&!before.active)return;
+  }else if(file!==before.selected){
+    const prev=journal?.get(key),original=prev?.last===before.selected?prev.before:before.selected;
+    if(original===file)journal?.delete(key);
+    else{
+      if(!journal)skinHistory.set(model.file,journal=new Map());
+      journal.set(key,{before:original,last:file});
+    }
+  }else if(file===before.active)return;
+  if(!valid())return;
   // A colour-map swap is never proof of bare skin; old confirmations refer
   // to a different surface appearance. The geometry probes keep final say.
   recheckClothing(actor.assetId);

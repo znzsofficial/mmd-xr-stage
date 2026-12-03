@@ -7,7 +7,7 @@
 2026-12-02 抽查 `950c308` 后，按下列边界修正了续场和 WebGPU 进出；持续帧率优化另做。
 
 1. **续场重试和手动放置共用在场名额。** [房间资产](../../src/mmdVrShowcase/stage/stageActors.ts)在提交前核对当前名额和 `File` 身份。演员或物件已满时保留失败项；腾位后可重试。同一文件已手动放好时保留现有摆位、动作和实例；纹理修复另走原名额内的替换。部分恢复期间保留上次完整快照。
-2. **WebGPU 进场挂起可退回准备页。** [宿主](../../scripts/webgpu-actor/stage-host.jsx)将退回页面与迟到资源清理分开；本次已经取得的原生 XR 会话退完后，才重新开放 VR 请求。未安全退场的 renderer 不复用；已挂载房间先取有效快照再卸载。[授权后挂起和重入回归](../../src/mmdVrShowcase/xr/floorHost.test.ts)
+2. **XR 退回准备页与原生会话结束分开。** [WebGL 会话槽](../../src/xr/pendingSessionSlot.ts)与 [WebGPU 宿主](../../src/mmdVrShowcase/xr/webgpu/stage-host.tsx)都等已获准的原生会话实际结束才允许再次请求。未安全退场的 renderer 不复用；已挂载房间先取有效快照再卸载。[授权后挂起和重入回归](../../src/mmdVrShowcase/xr/floorHost.test.ts)
 3. **两端用同一口径记慢帧。** WebGL VR 和 WebGPU VR 采用 XR RAF 原始时间戳与相同可见分窗，失焦／失追断开采样，仍可见的长帧照常计入。新报告写明 `callbackIntervalSource`，旧报告按各自来源读；VMD 和物理时钟保持独立。[继续看舞的验收](../performance/README.md#下一轮海站稳态对照)
 4. **依赖升级时再逐项退役兼容修复。** 相对同一官方 0.9.1，loader fork 的差异从 25 增至 52 个源码文件。沿用[生成、锁定和核验](../three-mmd-loader-maintenance.md#怎么保持同步)；上游正式版有等价修复且实测通过即可接替。Three 升级时核对[双眼切片、退出重入和显示诊断](../../scripts/webgpu-actor/r187ProjectionOutput.js)；r187 显示读数已经收在兼容层，读不到时留空。
 
@@ -35,11 +35,11 @@
 
 ## 清理与验证预算
 
-**WebGPU 演员挂接。** [渲染后端](../../scripts/webgpu-actor/stageActorBackend.js)等 loader 材质、布料、画风和原衣取样均可用才登记演员。中途失败与收回走同一组释放：先撤销首帧收据和取样，再退布料／裙片、卸载 loader 并释放画风。单项释放报错时其余仍执行；同一 PMX 可以重试。演员仍由 `StageRoom` 管理，渲染后端只持有该加载实例的资源。[异常回归](../../src/mmdVrShowcase/stage/stageActorBackend.test.ts)
+**WebGPU 演员挂接。** [渲染后端](../../src/mmdVrShowcase/xr/webgpu/stageActorBackend.ts)等 loader 材质、布料、画风和原衣取样均可用才登记演员。中途失败与收回走同一组释放：先撤销首帧收据和取样，再退布料／裙片、卸载 loader 并释放画风。单项释放报错时其余仍执行；同一 PMX 可以重试。演员仍由 `StageRoom` 管理，渲染后端只持有该加载实例的资源。[异常回归](../../src/mmdVrShowcase/stage/stageActorBackend.test.ts)
 
 **旧标签页：已改用制品生成清单。** 过去漏过 `emulate`、浏览器适配和星球物理的间接依赖。现在由[发布工具](../deployment.md#从上一版制品生成旧标签页清单)从上一版完整收据和制品登记固定部署、原路径和 SHA-256，两个资源目录各自验哈希、拒绝覆盖。历史 309 条保留，`5972872` 自动新增 94 条；[跨发布实景验证](../../scripts/verify-old-tab.mjs)用已选好模型的旧页首次进入 WebGPU，实际放置并在星球上行走。
 
-**WebGPU XR 拖动：已区分失追、失焦和仍可见的慢帧。** [宿主](../../scripts/webgpu-actor/stage-host.jsx)在不再推进房间的那一帧就通知[当前会话的输入订阅者](../../src/mmdVrShowcase/xr/floorInput.ts)。持有按压的袜面或姿势手柄撤销自己的操作；撕扯时若只丢一帧头姿，恢复后无需重新打开模式，但要重新按住才会产生破口。正常可见的长帧仍计入报告。[成品路径与双眼证据](../performance/actor-tools-regression.md#外置丝袜的裂口与覆盖)。[搭档面板](../../src/mmdVrShowcase/pelvic/store.ts)的离页／换演员／显式交接规则暂缓，等增加持有模式时再收口。
+**WebGPU XR 拖动：已区分失追、失焦和仍可见的慢帧。** [宿主](../../src/mmdVrShowcase/xr/webgpu/stage-host.tsx)在不再推进房间的那一帧就通知[当前会话的输入订阅者](../../src/mmdVrShowcase/xr/floorInput.ts)。持有按压的袜面或姿势手柄撤销自己的操作；撕扯时若只丢一帧头姿，恢复后无需重新打开模式，但要重新按住才会产生破口。正常可见的长帧仍计入报告。[成品路径与双眼证据](../performance/actor-tools-regression.md#外置丝袜的裂口与覆盖)。[搭档面板](../../src/mmdVrShowcase/pelvic/store.ts)的离页／换演员／显式交接规则暂缓，等增加持有模式时再收口。
 
 - `dist/` 和 Vite 依赖缓存可以重建。发布时 `dist/` 是已验收制品，要留到主域名哈希核对完。旧标签页还会请求历史分块，[兼容清单](../../scripts/retain-legacy-scene.mjs)及 [loader 补丁](../three-mmd-loader-maintenance.md)都有运行时用途，不能按文件年龄清理。
 - `sample/` 是私有输入；`local-review/` 是实模前后图、原始数据和复现工具，不是构建缓存。两者均已被 Git 忽略，清理工程不应一并删除。

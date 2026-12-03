@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {BufferGeometry,Float32BufferAttribute,Uint16BufferAttribute,Vector3} from 'three';
-import {GRIP_RADIUS,gripMotion} from './handMotion.js';
-import {makeHandSamples} from './handSamples.js';
+import {GRIP_RADIUS,gripMotion} from '../../src/mmdVrShowcase/mmdRuntime/gpuCloth/handMotion.js';
+import {makeHandSamples} from '../../src/mmdVrShowcase/mmdRuntime/gpuCloth/handSamples.js';
 
 test('a stationary solver frame retains both grips; losing one on a zero-step frame breaks only its sweep',()=>{
   const m=gripMotion(),frame=new Float32Array(16),a=new Vector3(-.12,.65,.2),b=new Vector3(.12,.67,.2);

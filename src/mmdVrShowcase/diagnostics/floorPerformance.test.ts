@@ -1,9 +1,9 @@
 import {expect,it} from 'vitest';
-// @ts-expect-error WebGPU renderer modules live outside the WebGL entry graph.
 import {recordFloorPerformance} from '../../../scripts/webgpu-actor/floorPerformance.js';
 import {useMmdVrStore} from '../mmdVrStore';
 import {useRenderDiagnostics} from './renderDiagnostics';
 import {beginPerformanceAttempt,useLastPerformanceReport} from './performanceReport';
+import {recordFigureTick} from './diagramTiming';
 
 it('reports mounted assets, visible actor modes and actual WebGPU samples independently of entry hints',()=>{
   const prior=useMmdVrStore.getState(),requested={frameRate:'120 Hz',antialias:true,framebufferScale:.85,foveation:1};
@@ -14,7 +14,8 @@ it('reports mounted assets, visible actor modes and actual WebGPU samples indepe
     backend:{has:(t:object)=>t===texture,get:()=>colors},xr:{getCamera:()=>({cameras:[{viewport:{z:386,w:384}},{viewport:{z:386,w:384}}]})},
     info:{render:{drawCalls:45,triangles:1200},memory:{textures:10,geometries:5}},shadowMap:{enabled:true}};
   const layer={textureWidth:400,textureHeight:400};
-  const frame={session:{renderState:{layers:[layer]},frameRate:72}},views=[{eye:'left'},{eye:'right'}];
+  const format={renderState:{layers:[layer]},frameRate:72};
+  const frame={session:format as unknown as XRSession},views=[{eye:'left'},{eye:'right'}];
   const actors=[{id:'A',mode:'gpu',style:'endfield',visible:true},{id:'B',mode:'bullet',style:'mmd',visible:true}];
   const backend={status:{actors}};
   const live=actors.map(a=>({...a,name:a.id,scale:1,rotationY:0}));
@@ -24,11 +25,14 @@ it('reports mounted assets, visible actor modes and actual WebGPU samples indepe
     return cadence;
   };
   try{
-    useMmdVrStore.setState({models:live,modelCount:2,objects:[{...live[0],id:'chair'}],prefs:{...prior.prefs,scenery:'liveHouse'}});
+    useMmdVrStore.setState({overlayOpen:true,models:live,modelCount:2,objects:[{...live[0],id:'chair'}],prefs:{...prior.prefs,scenery:'liveHouse'}});
     recording.begin();draw(1,null);
     const gpuPasses={status:'pending',stereoSceneMs:null as number|null};
     expect(draw(600,null)).toBeNull();
+    useMmdVrStore.setState({physicsEnabled:false,physicsBusy:true});
+    recordFigureTick(frame.session, 2, true);
     expect(draw(1100,backend,gpuPasses)).toMatchObject({refreshRate:72,frameIntervalMs:549.5});
+    useMmdVrStore.setState({physicsBusy:false});
     expect(useRenderDiagnostics.getState().current).toMatchObject({requested,refreshRate:72,width:400,height:400,foveation:null,targetSamples:4,
       layerAntialias:null,contextAntialias:null});
     actors[0].visible=false;live[0].visible=false;colors.msaaTextures[0].sampleCount=1;
@@ -40,6 +44,8 @@ it('reports mounted assets, visible actor modes and actual WebGPU samples indepe
     actors[1].visible=false;live[1].visible=false;draw(3400,backend);
     recording.finish();const report=useLastPerformanceReport.getState().report!;
     expect(report).not.toHaveProperty('webgpuFirstUse');
+    expect(report.physicsRebuilds).toMatchObject([{scenery:'liveHouse',requestedEnabled:false,success:true}]);
+    expect(report.windows[1].figureWork).toEqual({ticks:1,textureUpdates:1,mainMs:2,maxMainMs:2});
     expect(report.eyeViewports.map(v=>[v.width,v.height])).toEqual([[386,384],[386,384]]);
     expect(report.windows.filter(w=>w.gpuPasses)).toEqual([expect.objectContaining({gpuFrameTimeMs:1100,actorStyle:'mixed',gpuPasses})]);
     expect(report.windows.map(w=>[w.scenery,w.models,w.objects,w.liveHouse,w.actorStyle,w.clothMode])).toEqual([

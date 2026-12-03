@@ -2,10 +2,8 @@ import { Canvas } from "@react-three/fiber";
 import { XR } from "@react-three/xr";
 import { useRef, useState } from "react";
 import { useLanguageStore } from "../../languageStore";
-import {
-  AttachPendingMmdVrSession,
-  MmdVrHeadsetHudGate,
-} from "./MmdVrSessionBridge";
+import { HeadsetHudGate } from "../../xr";
+import { AttachPendingMmdVrSession } from "./MmdVrSessionBridge";
 import { MmdVrGameRoom } from './MmdVrGameRoom';
 import { endMmdVrSession, getMmdVrSessionSnapshot, mmdVrXrStore } from "./mmdVrSession";
 import { getMmdVrRenderProfile } from "../settings/mmdVrQuality";
@@ -31,8 +29,8 @@ export function MmdVrScene() {
     if (exitingRef.current) return;
     exitingRef.current = true;
     setExiting(true);
-    if (useMmdVrStore.getState().entryEpoch === entryEpoch) closeOverlay();
     void endMmdVrSession(generation);
+    if (useMmdVrStore.getState().entryEpoch === entryEpoch) closeOverlay();
   }
 
   return (
@@ -57,13 +55,13 @@ export function MmdVrScene() {
         <XR store={mmdVrXrStore}>
           <MmdVrDiagnostics requested={requested} />
           <AttachPendingMmdVrSession />
-          <MmdVrHeadsetHudGate onHideHud={setHideExitHud} />
+          <HeadsetHudGate onHideHud={setHideExitHud} />
           {mountRoom && <MmdVrGameRoom onExit={exitVr} busy={exiting}/>}
         </XR>
       </Canvas>
       {!hideExitHud ? (
         <div className="xr-stage-hud">
-          <button type="button" className="xr-stage-exit" onClick={exitVr} disabled={exiting}>
+          <button type="button" className="xr-stage-exit" autoFocus onClick={exitVr} disabled={exiting}>
             {t("settingsVrDesktopExit")}
           </button>
         </div>

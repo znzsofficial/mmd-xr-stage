@@ -8,46 +8,92 @@ import {MilkScreenControls,MilkHudControls} from './MilkInteraction';
 import {BodyScreenControls,BodyHudControls} from '../bodyState/BodyControls';
 import {PoseScreenControls,PoseHudControls} from '../pose/PoseControls';
 import type {ObservationAtlasPart} from '../pelvic/atlas/painter';
-import type {ScreenCloseUp} from '../screen/upperBodyView';
+import type {CloseUpFocus,ScreenCloseUp} from '../screen/upperBodyView';
 
 export const actorActions=[['insert','actorInsert'],['milk','actorMilk']] as const;
 export type ActivityEntry='wardrobe'|'observe'|'body'|typeof actorActions[number][0];
-type Props={assetId:string;runtimeId:string;entry:ActivityEntry;onBack:()=>void;closeUp?:ScreenCloseUp;hud?:boolean;webgpu?:boolean;suspended?:boolean;onPeek?:()=>void};
+type Props={assetId:string;runtimeId:string;entry:ActivityEntry;onBack:()=>void;suspended?:boolean}&(
+  {hud:true;webgpu:boolean;onPeek?:()=>void}|{hud?:false;closeUp?:ScreenCloseUp}
+);
 
-function ScreenPage({page,children}:{page:ActivityEntry|'pose';children:ReactNode}){
+function ScreenPage({page,suspended,children}:{page:ActivityEntry|'pose';suspended?:boolean;children:ReactNode}){
   const host=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{
-    const panel=host.current?.closest<HTMLElement>('.screen-library');if(panel)panel.scrollTop=0;
+    if(suspended)return;
+    const panel=host.current?.closest<HTMLElement>('.screen-library');
+    if(panel)panel.scrollTop=0;
     const heading=host.current?.querySelector<HTMLElement>('h3,h4');
-    if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}
-  },[page]);
+    if(heading){
+      heading.tabIndex=-1;
+      heading.focus({preventScroll:true});
+    }
+  },[page,suspended]);
   return <div ref={host} data-actor-activity={page}>{children}</div>;
 }
 
 /** Clothing and observation can be opened from a running interaction. Back
  * returns to the invoking tool; the mounted room still owns the simulation. */
-function ActivityTrail({entry,onBack,closeUp,hud=false,webgpu=false,suspended,onPeek,...actor}:Props){
-  const {assetId,runtimeId}=actor;
+function ActivityTrail(props:Props){
+  const {assetId,runtimeId,entry,hud,suspended}=props;
+  const actor={assetId,runtimeId},webgpu=props.hud===true&&props.webgpu;
   useLayoutEffect(()=>{
     if(webgpu&&entry==='insert')return ()=>leavePelvicSheet(assetId,runtimeId);
   },[webgpu,entry,assetId,runtimeId]);
-  const t=useLanguageStore(s=>s.t),[detail,open]=useState<'wardrobe'|'observe'|'pose'|null>(null);
+  const t=useLanguageStore(s=>s.t);
+  const [detail,open]=useState<'wardrobe'|'observe'|'pose'|null>(null);
   const [part,select]=useState<ObservationAtlasPart>('uterus');
   const page=detail??entry;
-  const backLabel=t(detail&&entry==='insert'?'backToInsert':detail&&entry==='milk'?'backToMilk':'actorBack');
-  const child={...actor,onBack:detail?()=>open(null):onBack,backLabel};
-  const focus=page==='insert'?'face':'body';
-  const cameraKey=!hud&&closeUp?{label:t(closeUp.active===focus?'screenReturnView':focus==='face'?'screenFrameFace':'screenCloseUp'),press:()=>closeUp.toggle(focus,actor.assetId,actor.runtimeId)}:undefined;
+  const backLabel=t(!detail?'actorBack':entry==='insert'?'backToInsert':'backToMilk');
+  const onBack=detail?()=>open(null):props.onBack;
+  const child={...actor,onBack,backLabel};
+  const onClothing=()=>open('wardrobe');
+  function cameraKey(focus:CloseUpFocus){
+    const closeUp=props.hud?undefined:props.closeUp;
+    if(!closeUp)return;
+    const shotLabel=focus==='face'?'screenFrameFace':'screenCloseUp';
+    return {
+      label:t(closeUp.active===focus?'screenReturnView':shotLabel),
+      press:()=>closeUp.toggle(focus,assetId,runtimeId),
+    };
+  }
   let content:ReactNode;
   switch(page){
-    case 'wardrobe': {const View=hud?WardrobeHudControls:WardrobeScreenControls;content=<View {...child}/>;break;}
-    case 'observe': {const View=hud?ObservationHudControls:ObservationScreenControls;content=<View {...child}/>;break;}
-    case 'pose': {const View=hud?PoseHudControls:PoseScreenControls;content=<View {...actor} onBack={()=>open(null)}/>;break;}
-    case 'insert': {const View=hud?PelvicHudControls:PelvicScreenControls;content=<View {...child} webgpu={webgpu} lens={{part,select}} onClothing={()=>open('wardrobe')} onPose={()=>open('pose')} cameraKey={cameraKey}/>;break;}
-    case 'milk': {const View=hud?MilkHudControls:MilkScreenControls;content=<View {...child} inlineFigure={webgpu} onObserve={()=>open('observe')} onClothing={()=>open('wardrobe')} cameraKey={cameraKey}/>;break;}
-    case 'body': content=hud?<BodyHudControls {...child} suspended={suspended} onPeek={onPeek}/>:<BodyScreenControls {...child} suspended={suspended}/>;break;
+    case 'wardrobe': {
+      const View=hud?WardrobeHudControls:WardrobeScreenControls;
+      content=<View {...child}/>;
+      break;
+    }
+    case 'observe': {
+      const View=hud?ObservationHudControls:ObservationScreenControls;
+      content=<View {...child}/>;
+      break;
+    }
+    case 'pose': {
+      const View=hud?PoseHudControls:PoseScreenControls;
+      content=<View {...actor} onBack={onBack}/>;
+      break;
+    }
+    case 'insert': {
+      const insertion={...child,lens:{part,select},onClothing,onPose:()=>open('pose')};
+      content=hud
+        ? <PelvicHudControls {...insertion} webgpu={webgpu}/>
+        : <PelvicScreenControls {...insertion} cameraKey={cameraKey('face')}/>;
+      break;
+    }
+    case 'milk': {
+      const milk={...actor,onBack,onClothing,onObserve:()=>open('observe')};
+      content=hud
+        ? <MilkHudControls {...milk} inlineFigure={webgpu}/>
+        : <MilkScreenControls {...milk} cameraKey={cameraKey('body')}/>;
+      break;
+    }
+    case 'body':
+      content=props.hud
+        ? <BodyHudControls {...child} suspended={suspended} onPeek={props.onPeek}/>
+        : <BodyScreenControls {...child} suspended={suspended}/>;
+      break;
   }
-  return hud?content:<ScreenPage page={page}>{content}</ScreenPage>;
+  return hud?content:<ScreenPage page={page} suspended={suspended}>{content}</ScreenPage>;
 }
 export function ActorActivities(props:Props){
   return <ActivityTrail key={JSON.stringify([props.assetId,props.runtimeId,props.entry])} {...props}/>;

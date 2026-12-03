@@ -1,11 +1,8 @@
 import { crc32, deflateSync } from 'node:zlib';
-import { ClampToEdgeWrapping, NoColorSpace, RedFormat, RepeatWrapping } from 'three';
+import { ClampToEdgeWrapping, DataTexture, NoColorSpace, RedFormat, RepeatWrapping } from 'three';
 import { expect, it, vi } from 'vitest';
-// @ts-expect-error renderer-only JS lives outside the normal product graph
-import { inspectAzurPromiliaStyle } from '../../../scripts/webgpu-actor/azurPromiliaSlots.js';
-// @ts-expect-error optional worker-side PNG reader
+import { inspectAzurPromiliaStyle, type AzurFaceInput } from './azurPromiliaSlots.js';
 import { loadAzurFaceMaps } from '../../../scripts/webgpu-actor/azurFaceMaps.js';
-// @ts-expect-error renderer-only JS lives outside the normal product graph
 import { disposeActorStyleMaps, loadActorStyleMaps } from '../../../scripts/webgpu-actor/actorStyleMaps.js';
 
 const diffuseName = 'tex_42_09_human_d__y0a3.png';
@@ -97,26 +94,26 @@ it('round-trips only the selected pack files and disposes a shared face-only fie
   };
   vi.stubGlobal('self', endpoint);
   try {
-    // @ts-expect-error worker does not have a TypeScript declaration
     await import('../../../scripts/webgpu-actor/actorStyleMaps.worker.js');
-    const inputs = [4, 6].map(i => ({ i, role:'azurFace', ref:`tex/${diffuseName}`, width:64, height:64, ...sampling }));
+    const inputs = [4, 6].map((i): AzurFaceInput => ({ i, role:'azurFace', ref:`tex/${diffuseName}`, width:64, height:64, ...sampling }));
     const signal = new AbortController().signal;
-    const source = { file, resolver:{ resolve:() => diffuse }, companionFiles };
-    const maps = await loadActorStyleMaps(source, inputs, signal, () => worker);
+    const source = { file, resolver:{ resolve:async() => diffuse }, companionFiles };
+    const maps = await loadActorStyleMaps(source, inputs, signal, () => worker as unknown as Worker);
     const sent = worker.postMessage.mock.lastCall?.[0] as { files: { file: File }[] };
     expect(sent.files.map(entry => entry.file)).toEqual([diffuse, companion]);
     expect(worker.terminate).toHaveBeenCalledOnce();
-    const { field, ramp } = maps.face.get(4);
+    const { field, ramp } = maps.face.get(4)!;
     expect(ramp).toBeUndefined();
+    if (!(field instanceof DataTexture) || !field.image.data) throw Error('Expected decoded face texels');
     expect([...field.image.data]).toEqual(expected);
-    expect(maps.face.get(6).field).toBe(field);
+    expect(maps.face.get(6)!.field).toBe(field);
     const disposed = vi.fn(); field.addEventListener('dispose', disposed);
     disposeActorStyleMaps(maps);
     expect(disposed).toHaveBeenCalledOnce();
 
     // A lookalike File not owned by the pack cannot select its companion.
     const factory = vi.fn();
-    const result = await loadActorStyleMaps({ ...source, resolver:{ resolve:() => fileAt(diffuse.webkitRelativePath) } }, inputs, signal, factory);
+    const result = await loadActorStyleMaps({ ...source, resolver:{ resolve:async() => fileAt(diffuse.webkitRelativePath) } }, inputs, signal, factory);
     expect(result.face.size).toBe(0);
     expect(factory).not.toHaveBeenCalled();
   } finally { vi.unstubAllGlobals(); }

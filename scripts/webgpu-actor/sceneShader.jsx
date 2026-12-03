@@ -6,6 +6,7 @@ import * as programs from './roomPrograms.generated.js';
 // The authored shaders already have a mapped/ready branch while a texture is
 // being decoded. The GPU still requires a valid binding for that branch.
 const empty=new DataTexture(new Uint8Array([0,0,0,255]),1,1);empty.needsUpdate=true;
+/** @param {import('../../src/mmdVrShowcase/scenery/daylightMaterials').SceneShaderProps} props */
 export function SceneShader({effect,uniforms,defines,ref,vertexShader,fragmentShader,...props}){
   const key=effect==='mineral'&&defines?.HALITE?'mineralHalite':effect;
   const m=useMemo(()=>{

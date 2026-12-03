@@ -6,7 +6,7 @@ import {computeTimer} from './timer';
 import {makeSwatch} from './swatch';
 import {clothXR} from './xrLifecycle.js';
 import {makeXRTargets} from './xrTargets.js';
-import {xrPalms} from './xrPalms.js';
+import {xrPalms} from '../../src/mmdVrShowcase/mmdRuntime/gpuCloth/xrPalms.js';
 import {compareTake} from './danceTake.js';
 
 const $=s=>document.querySelector(s),canvas=$('canvas'),cam=new PerspectiveCamera(42,1,.025,60),vp=new Matrix4(),origin=new Matrix4().makeTranslation(0,0,-.85);

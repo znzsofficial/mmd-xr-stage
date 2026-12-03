@@ -62,13 +62,15 @@ export function findWandInput(scene:Scene,wrist:Object3D|null,toy:ContactToy,han
   if(frame&&frame.session.visibilityState!=='visible')return null;
   for(const head of mounted){
     if(head.toy!==toy)continue;
-    let usable=false,gamepad:Gamepad|null=null;
+    let usable=false,gamepad:Gamepad|null=null,source:XRInputSource|null=null;
     for(let node:Object3D|null=head.pivot;node;node=node.parent){
       if(!node.visible)break;
       if(node===wrist&&!hand)usable=true;
-      if(hand&&frame&&node.userData.heldToy===toy&&node.userData.propSource?.handedness===hand&&
-        node.userData.propUsable&&node.userData.propFrame===frame){usable=true;gamepad=node.userData.gamepad??null;}
-      if(node===scene&&usable)return {head,gamepad};
+      const data=node.userData;
+      if(hand&&frame&&data.heldToy===toy&&data.propSource?.handedness===hand&&data.propUsable&&data.propFrame===frame){
+        usable=true;source=data.propSource;gamepad=data.gamepad??null;
+      }
+      if(node===scene&&usable)return {head,gamepad,source};
     }
   }return null;
 }

@@ -31,9 +31,17 @@ function floor(room:SceneryId,x:number,z:number){
     (room==='qinhuai'&&x<=quayEnd&&x>quayEnd-.8&&Math.abs(z-laneZ)<quay.d/2);
 }
 function clear(room:SceneryId,x:number,z:number,placing:boolean){
-  const pad=placing?.28:.18;
-  if(pastOverlap(room,x)||!floor(room,x,z)||!floor(room,x-pad,z)||!floor(room,x+pad,z)||!floor(room,x,z-pad)||!floor(room,x,z+pad))return false;
-  if(placing&&(Math.abs(x-gateX)<1.13||x>bridge.west-.28&&x<bridge.east+.28&&!(x>=bridge.crownWest+.28&&x<=bridge.crownEast-.28)))return false;
+  const pad=placing ? .28 : .18;
+  if(pastOverlap(room,x))return false;
+  const supported=floor(room,x,z)&&floor(room,x-pad,z)&&floor(room,x+pad,z)&&
+    floor(room,x,z-pad)&&floor(room,x,z+pad);
+  if(!supported)return false;
+  if(placing){
+    const nearGate=Math.abs(x-gateX)<1.13;
+    const nearBridge=x>bridge.west-.28&&x<bridge.east+.28;
+    const onCrown=x>=bridge.crownWest+.28&&x<=bridge.crownEast-.28;
+    if(nearGate||(nearBridge&&!onCrown))return false;
+  }
   if(bodies.some(b=>near(b,x,z,pad)))return false;
   return !railSpans.some(r=>x>=r.a-pad&&x<=r.b+pad&&Math.abs(z-r.z)<pad+.075);
 }
@@ -62,9 +70,18 @@ const levelDeck=[{x:-17,z:laneZ,w:bridge.crownEast-bridge.crownWest,d:span.d,y:b
 export const riverStreetExtension:RouteExtension={
   rooms:['weddingCourt','qinhuai'],
   decks:room=>room==='weddingCourt'?levelDeck:[], // all other dry land is inside the common 72m pick plane
-  ground(room,x,z){if(room==='qinhuai'){x-=dx;z-=dz;}return owns(room,x,z)?(clear(room,x,z,false)?bridgeY(x):-Infinity):null;},
-  resolve(room,x,z,y){if(room==='qinhuai'){x-=dx;z-=dz;}if(!owns(room,x,z))return undefined;
-    const h=bridgeY(x);return (y===undefined||Math.abs(y-h)<.021)&&clear(room,x,z,true)?h:null;},
+  ground(room,x,z){
+    if(room==='qinhuai'){x-=dx;z-=dz;}
+    if(!owns(room,x,z))return null;
+    return clear(room,x,z,false)?bridgeY(x):-Infinity;
+  },
+  resolve(room,x,z,supportY){
+    if(room==='qinhuai'){x-=dx;z-=dz;}
+    if(!owns(room,x,z))return undefined;
+    const height=bridgeY(x);
+    const sameDeck=supportY===undefined||Math.abs(supportY-height)<.021;
+    return sameDeck&&clear(room,x,z,true)?height:null;
+  },
   visible(room,from,x,y,z){
     if(room!=='weddingCourt'&&room!=='qinhuai')return true;
     const ox=room==='qinhuai'?dx:0,oz=room==='qinhuai'?dz:0;

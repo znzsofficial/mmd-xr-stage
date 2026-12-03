@@ -11,7 +11,7 @@ it('discards superseded work and defers worker failure fallback to the owning fr
   class WorkerStub{constructor(){worker=this;}postMessage=vi.fn();terminate=vi.fn();onmessage?:Function;onerror?:Function;}
   vi.stubGlobal('Worker',WorkerStub);vi.stubGlobal('OffscreenCanvas',class {transferToImageBitmap(){}});
   const wake=vi.fn(),out=organOutput(wake),context={drawImage:vi.fn()} as unknown as CanvasRenderingContext2D;
-  function input(yaw:number){return {options:{x:0,y:0,width:344,height:250,yaw,time:1,lining:.5,shedding:0,pressure:0,zh:true,fluid:0,fantasy:false} as OrganArtOptions,
+  function input(yaw:number){return {options:{x:0,y:0,width:344,height:250,yaw,lining:.5,shedding:0,zh:true,focus:'uterus'} satisfies OrganArtOptions,
     scale:2,paint:vi.fn((draw:(c:CanvasRenderingContext2D)=>void)=>draw(context))};}
   const first=input(0),latest=input(.66);out.submit(first);out.discard();
   expect(worker!.postMessage).toHaveBeenCalledTimes(1);const bitmap={close:vi.fn()};worker!.onmessage!({data:{bitmap}});

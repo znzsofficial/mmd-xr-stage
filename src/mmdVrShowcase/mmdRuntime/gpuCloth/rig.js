@@ -33,12 +33,15 @@ function sleeveBodies(bones,bodies){
 
 // One node per authored dynamic garment bone. Edges follow the actual PMX
 // joints and skeleton, never infer neighbours from material names or UV seams.
+/** @param {import('three').SkinnedMesh} mesh */
 export function fitRig(mesh){
   const {bones,boneInverses}=mesh.skeleton,{rigidBodies:bodies,joints}=mesh.userData.mmdPhysics??{};
   const fromBind=mesh.bindMatrix.clone().invert();
   if(!bodies?.length||!joints?.length)throw Error('这个模型没有可对照的刚体和关节');
   const bindPosition=i=>xyz().setFromMatrixPosition(boneInverses[i].clone().invert()).applyMatrix4(fromBind);
-  const scale=.1, nodes=[],byBone=new Map(),byBody=new Map();
+  const scale=.1, nodes=[];
+  /** @type {Map<number, number>} */
+  const byBone=new Map(),byBody=new Map();
   // Skirt aliases are often copied onto other cloth. The authored name and
   // attachment chain take priority, even for unnamed descendants of a sleeve.
   const sleeves=sleeveBodies(bones,bodies);
@@ -88,9 +91,14 @@ export function fitRig(mesh){
 
 // Filter the physics step input, not just the rendered bones. Keep skeleton
 // indices stable. Remap both ends of retained joints AND any impulse morphs.
+/** @param {Pick<ReturnType<typeof fitRig>, 'byBone'>} rig */
 export function skirtPhysicsFilter(rig){
   let source,js,kept,map,filtered,complete;
-  return c=>{
+  /**
+   * @param {import('@yohawing/three-mmd-loader/physics').MmdPhysicsStepContext} c
+   * @returns {import('@yohawing/three-mmd-loader/physics').MmdPhysicsStepContext}
+   */
+  return function filter(c){
     if(!c.rigidBodies)return c;
     if(source!==c.rigidBodies||js!==c.joints){
       source=c.rigidBodies;js=c.joints;map=new Int32Array(source.length).fill(-1);kept=[];
@@ -111,15 +119,6 @@ export function skirtPhysicsFilter(rig){
     if(!complete)return c;
     return {...c,rigidBodies:kept,joints:filtered,morphImpulses:c.morphImpulses?.length?c.morphImpulses.filter(x=>map[x.rigidBodyIndex]>=0).map(x=>({...x,rigidBodyIndex:map[x.rigidBodyIndex]})):c.morphImpulses};
   };
-}
-
-export function skirtWorld(inner,rig,mode,counts){
-  const filter=skirtPhysicsFilter(rig);
-  return {name:'cloth-lab',disabled:false,get disposed(){return inner.disposed;},reset:c=>inner.reset(c),dispose:()=>inner.dispose(),step(c){
-    const selected=mode()==='bullet'?c:filter(c);
-    counts.bodies=selected.rigidBodies?.length??0;counts.joints=selected.joints?.length??0;
-    return inner.step(selected);
-  }};
 }
 
 export function contactPacket(rig,hands,buffer,worldToMesh,handMetric=1){

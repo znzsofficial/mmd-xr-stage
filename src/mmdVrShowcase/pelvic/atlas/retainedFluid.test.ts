@@ -2,7 +2,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {useBackpack} from '../../backpack/store';
 import {useMmdVrStore} from '../../mmdVrStore';
 import {defaultPelvicCalibration} from '../contract';
-import {drainPelvic,patchPelvic,setPelvicCapacity,usePelvic} from '../store';
+import {drainPelvic,setPelvicCapacity,usePelvic} from '../store';
 import {atlasPainter} from './painter';
 import {setAtlasView,useAtlasSettings} from './view';
 
@@ -38,11 +38,11 @@ it.each(['vagina','uterus'] as const)('repaints only the observed %s balance aft
   const frame=()=>{driver.tick(time+=100);return paper.read();};
   try{for(const degrees of [0,38,90]){
     setAtlasView('a',{degrees});usePelvic.setState({byAsset:{a:base}});const near=frame(); // other compartment selected
-    expect(patchPelvic('a',{container:key})).toBe(true);expect(drainPelvic('a',capacity[key]-2)).toBe(true);const low=frame();
-    expect(setPelvicCapacity('a',capacity[key]*2)).toBe(true);const expanded=frame();
-    expect(drainPelvic('a',1)).toBe(true);const dry=frame();
+    expect(drainPelvic('a',key,capacity[key]-2)).toBe(true);const low=frame();
+    expect(setPelvicCapacity('a',key,capacity[key]*2)).toBe(true);const expanded=frame();
+    expect(drainPelvic('a',key)).toBe(true);const dry=frame();
     expect(area(low,dry)).toBeGreaterThan(13);expect(area(near,dry)).toBeGreaterThan(3*area(low,dry));expect(area(expanded,low)).toBeGreaterThan(2);
-    expect(patchPelvic('a',{container:other})).toBe(true);expect(drainPelvic('a',capacity[other])).toBe(true);
+    expect(drainPelvic('a',other,capacity[other])).toBe(true);
     expect(area(frame(),dry)).toBe(0);
   }}finally{driver.dispose();}
 });

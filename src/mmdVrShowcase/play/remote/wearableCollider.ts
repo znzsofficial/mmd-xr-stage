@@ -16,17 +16,26 @@ export function createWearableCollider(){
   const socket=new Group(), flex=new Matrix4();
   let wearer:Object3D|null=null,epoch=-1,xr=false,previousMs=0,expression=0;
   let mesh:WandModel['mesh']|undefined,surface:ReturnType<typeof createEggSurface>|undefined,wave=0;
+  let backend:EggSurfaceBackend|undefined;
   const offset:[number,number,number]=[0,0,0];
   function begin(root:Object3D|null,nowMs:number,inXR:boolean,model?:WandModel|null,gpu?:EggSurfaceBackend){
-    const {offset:target,assetId,mode}=useRemoteEgg.getState();if(!assetId)root=null;
-    const snap=wearer!==root||epoch!==eggPlacementEpoch();
+    const {offset:target,assetId,mode,site}=useRemoteEgg.getState();if(!assetId)root=null;
+    const nextEpoch=eggPlacementEpoch(), snap=wearer!==root||epoch!==nextEpoch;
     const dx=target[0]-offset[0],dy=target[1]-offset[1],dz=target[2]-offset[2];
     // 12 cm/s, including a stream of key presses or a long suspend/resume gap.
     const length=Math.hypot(dx,dy,dz),travel=.012*Math.min(50,Math.max(0,nowMs-previousMs));
     const k=snap||length<=travel?1:travel/length;
     offset[0]+=k*dx;offset[1]+=k*dy;offset[2]+=k*dz;previousMs=nowMs;
-    wearer=root;epoch=eggPlacementEpoch();xr=inXR;
-    if(mesh!==model?.mesh){surface?.restore();mesh=model?.mesh;surface=model?createEggSurface(model,gpu):undefined;}
+    wearer=root;epoch=nextEpoch;xr=inXR;
+    if(mesh!==model?.mesh||backend!==gpu){
+      surface?.restore();
+      mesh=model?.mesh;
+      backend=gpu;
+      surface=model?createEggSurface(model,gpu):undefined;
+    }
+    // This is the one budgeted preparation pass. Bullet may read several
+    // substeps, and the post-pose draw only consumes the finished fit.
+    surface?.advance(site,offset,epoch);
     const ms=eggElapsedAt(nowMs), power=eggEnvelope(mode,ms), beat=ms*(2*Math.PI/740);
     if(!power){silence();return;}
     // The fast carrier still agitates ordinary cloth. A slower roll makes the
@@ -43,7 +52,7 @@ export function createWearableCollider(){
     const visual=wearer.userData.mmdVisualScale;
     const ratio=physics&&typeof visual==='number'&&visual>0?visual/wearer.scale.x:1;
     if(surface){
-      if(!surface.pose(group,useRemoteEgg.getState().site,offset,ratio,wave)){group.visible=false;return false;}
+      if(!surface.pose(group,useRemoteEgg.getState().site,offset,ratio,wave,epoch)){group.visible=false;return false;}
     }else poseEggReceiver(group,wearer,offset,ratio);
     group.updateMatrix();group.matrix.multiply(flex);
     return true;

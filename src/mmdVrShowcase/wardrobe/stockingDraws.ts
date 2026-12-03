@@ -1,5 +1,5 @@
-import { Box3, Ray, Triangle, Vector3, type Material, type Mesh, type Object3D, type SkinnedMesh } from 'three';
-import { modelDrawRange } from '../mmdRuntime/modelDrawRange';
+import { Box3, Ray, Triangle, Vector3, type Material, type Object3D } from 'three';
+import { modelColorDrawRanges, modelDrawBodies } from '../mmdRuntime/modelDrawRange';
 import { materialSlotKeys, sourceMaterialSlot } from '../mmdRuntime/materialSlotKey';
 import { authoredSurface } from '../play/authoredSurface';
 import { visibleTexel } from '../play/wandOpacity';
@@ -20,30 +20,21 @@ export function shownMaterial(m: Material) {
 export function stockingDraws(model: WandModel) {
   const original = model.mesh;
   const slots = [original.material].flat(), keys = materialSlotKeys(slots);
-  const splits: SkinnedMesh[] = original.userData.mmdMorphSplitBodyMeshes ?? [];
-  return (splits.length ? splits : [original]).flatMap(body => {
+  return modelDrawBodies(original).flatMap(body => {
     const g = body.geometry, source = authoredSurface.get(body);
     const position = source?.position ?? g.attributes.position, uv = source?.uv ?? g.attributes.uv;
-    const total = g.index?.count ?? position?.count ?? 0;
     let sampler: ReturnType<typeof createWandPose> | undefined, lastFrame = -1;
     function posed(frame: number) {
       sampler ??= createWandPose(body, original, source?.morphs, position);
       if (frame !== lastFrame) { sampler.begin(); lastFrame = frame; }
       return sampler;
     }
-    const ranges = (owner: Mesh) => {
-      const range = modelDrawRange(owner), mats = [owner.material].flat();
-      const groups = Array.isArray(owner.material) ? owner.geometry.groups : [{ start: 0, count: total, materialIndex: 0 }];
-      return groups.flatMap(group => {
-        const local = group.materialIndex ?? 0, mat = mats[local];
-        const start = Math.max(0, group.start, range.start), end = Math.min(total, group.start + group.count, range.start + range.count);
-        if (!mat || end <= start || mat.userData.mmdTslOutlineMaterial || mat.userData.mmdOutlineMaterial || mat.userData.mmdShadowOnlyRenderProxy || !mat.colorWrite) return [];
-        const index = sourceMaterialSlot(owner, slots, mat, local);
-        const material = () => Array.isArray(owner.material) ? owner.material[local] : owner.material;
-        return [{ body, owner, position, uv, source, material, author: slots[index] ?? mat, key: keys[index], start, end, posed }];
-      });
-    };
-    return body === original && modelDrawRange(body).count === 0 ? model.renderOrderMeshes.flatMap(ranges) : ranges(body);
+    return modelColorDrawRanges(model, body, position?.count ?? 0).flatMap(({owner,material:mat,slot,start,end}) => {
+      if (mat.userData.mmdOutlineMaterial || !mat.colorWrite) return [];
+      const index = sourceMaterialSlot(owner, slots, mat, slot);
+      const material = () => Array.isArray(owner.material) ? owner.material[slot] : owner.material;
+      return [{ body, owner, position, uv, source, material, author: slots[index] ?? mat, key: keys[index], start, end, posed }];
+    });
   });
 }
 

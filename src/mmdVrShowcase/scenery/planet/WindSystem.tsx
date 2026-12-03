@@ -5,7 +5,8 @@ import {DoubleSide,InstancedMesh,Object3D,Quaternion,Vector3,type Texture} from 
 import {ball,box,PaintedParts,ring,rod,turn} from '../../play/modelParts';
 import {useBakedSurface} from '../useBakedSurface';
 import {noPick} from '../sceneryPaint';
-import {lanes,sunDirection,windPoint,type Moon,type WindLane} from './windAtlas';
+import {lanes,windPoint,type Moon,type WindLane} from './windAtlas';
+import {sunDirection} from './planetLight';
 import {moonShell} from './moonSurface';
 import {moonLodEye,prepareDistantMoon} from './distantMoon';
 import ember from './ember-basins.webp';

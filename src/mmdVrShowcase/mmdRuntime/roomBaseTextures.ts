@@ -1,6 +1,7 @@
 import type { TextureResolver, ThreeMmdModel } from '@yohawing/three-mmd-loader';
 import { Texture, type Material, type Mesh } from 'three';
 import { isStaticPng } from './staticPng';
+import { releaseAll } from './cleanup';
 
 type MapMaterial = Material & { map?: Texture | null };
 type Variant = { texture: Texture; file: File; users: number; releaseTexture: () => void };
@@ -47,9 +48,9 @@ export function releaseRoomBaseTextures(model: ThreeMmdModel) {
   const variants = modelTextures.get(model);
   if (!variants) return;
   modelTextures.delete(model);
-  for (const variant of variants) {
+  releaseAll('Failed to release shared MMD textures', Array.from(variants, variant => () => {
     if (--variant.users === 0) variant.releaseTexture();
-  }
+  }));
 }
 
 /** A room's default-loader diffuse maps, alive only while a loaded model uses them. */

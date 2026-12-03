@@ -70,7 +70,7 @@ function canalRaster(w:number,h:number){
   vi.stubGlobal('OffscreenCanvas',Bitmap);
   const ctx=new Proxy({getTransform:()=>({a:1,b:0,c:0,d:1})},{get:(o,k)=>k==='getTransform'?o.getTransform:()=>{},set:()=>true}) as unknown as CanvasRenderingContext2D;
   const art=createOrganArt();
-  const o:OrganArtOptions={x:0,y:0,width:w,height:h,yaw:38*Math.PI/180,time:0,lining:.5,shedding:0,fluid:0,vaginalFluid:0,fantasy:false,focus:'vagina',pressure:0,zh:true};
+  const o:OrganArtOptions={x:0,y:0,width:w,height:h,yaw:38*Math.PI/180,lining:.5,shedding:0,vaginalFluid:0,focus:'vagina',zh:true};
   const draw=(patch:Partial<OrganArtOptions>={})=>{art.draw(ctx,{...o,...patch});return pixels!;};
   return {draw,get uploads(){return uploads;},dispose(){art.dispose();vi.unstubAllGlobals();}};
 }
@@ -79,11 +79,11 @@ it('rasterizes a local impression in the actual oblique brush; dwell reuses the 
   function changed(a:Uint8ClampedArray,b:Uint8ClampedArray,first:number,last:number){let diff=0;
     for(let i=4*w*Math.floor(first*h);i<4*w*Math.floor(last*h);i+=4)if(Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2])>9)diff++;return diff;}
   try{
-    const rest=draw(),deep=draw({sample:pose(60)}),before=raster.uploads;draw({sample:pose(60),time:5,pressure:1});expect(raster.uploads).toBe(before);
+    const rest=draw(),deep=draw({sample:pose(60)}),before=raster.uploads;draw({sample:pose(60)});expect(raster.uploads).toBe(before);
     const pull=draw({sample:pose(18)});
     expect(changed(rest,deep,0,.36)).toBe(0);expect(changed(rest,deep,.51,.68)).toBeGreaterThan(65);
     expect(changed(rest,pull,.51,.68)).toBe(0);expect(changed(rest,pull,.74,.89)).toBeGreaterThan(28);
-    expect(changed(rest,draw({parked:true,sample:pose(60),pressure:1}),0,1)).toBe(0);
+    expect(changed(rest,draw({parked:true,sample:pose(60)}),0,1)).toBe(0);
     const wet=draw({vaginalFluid:.4});expect(changed(rest,wet,.66,.91)).toBeGreaterThan(30);expect(changed(rest,wet,0,.40)).toBe(0);
     const side=draw({yaw:Math.PI/2}),front=draw({yaw:0});expect(changed(side,front,.15,.83)).toBeGreaterThan(400);
     expect(changed(rest,draw(),0,1)).toBe(0);

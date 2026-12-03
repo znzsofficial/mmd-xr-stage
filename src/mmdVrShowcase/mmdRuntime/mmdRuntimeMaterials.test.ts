@@ -98,30 +98,6 @@ describe("enhancement texture ownership", () => {
 });
 
 describe("material hot-path synchronization", () => {
-  it("updates fallback uniforms without repeatedly invalidating the material program", () => {
-    const material = new THREE.MeshStandardMaterial();
-    material.userData.mmdWebGpuStripped = true;
-    const entry = entryFor(material);
-    const version = material.version;
-    for (let frame = 0; frame < 120; frame += 1) applyMaterialOverrides(entry);
-    expect(material.version).toBe(version);
-    entry.materialOverrides.body.roughness = 0.2;
-    entry.materialOverrides.body.metallic = 0.7;
-    applyMaterialOverrides(entry);
-    expect(material.roughness).toBe(0.2);
-    expect(material.metalness).toBe(0.7);
-    expect(material.version).toBe(version);
-    const texture = new THREE.Texture();
-    material.envMap = texture;
-    applyMaterialOverrides(entry);
-    expect(material.envMap).toBeNull();
-    expect(material.version).toBe(version + 1);
-    applyMaterialOverrides(entry);
-    expect(material.version).toBe(version + 1);
-    texture.dispose();
-    material.dispose();
-  });
-
   it("reuses enhancement state and color uniforms while responding to changed overrides and shader replacement", () => {
     const material = new THREE.MeshToonMaterial();
     const color = new THREE.Color();

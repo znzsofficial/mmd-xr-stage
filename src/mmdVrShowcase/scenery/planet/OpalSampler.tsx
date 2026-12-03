@@ -1,9 +1,9 @@
 import {useEffect,useMemo,useRef} from 'react';
 import {useFrame} from '@react-three/fiber';
-import {Box3,Mesh,Ray,Vector3,type Group} from 'three';
+import {Mesh,Vector3,type Group} from 'three';
 import {useLanguageStore} from '../../../languageStore';
-import {useBackpack} from '../../backpack/store';
 import {useSceneAction} from '../input/useSceneAction';
+import {visibleAssetOccludes} from '../input/sceneActionOcclusion';
 import {noPick,paintedSurface} from '../sceneryPaint';
 import {cutStep,sampleBit,sampleInk,surveySight,surveySites,type SurveyPlace,type SurveyState} from './opalSurvey';
 import {chipSeat,readerFace} from './surveyHardware';
@@ -58,18 +58,9 @@ function facePrint(place:SurveyPlace,state:SurveyState,zh:boolean){
 
 function Reader({place,state,activate}:{place:SurveyPlace;state:SurveyState;activate:(p:SurveyPlace)=>void}){
   const zh=useLanguageStore(s=>s.language==='zh'),s=surveySites[place],dial=place==='dial';
-  const scratch=useMemo(()=>({ray:new Ray(),bounds:new Box3(),size:new Vector3(),p:new Vector3()}),[]);
   const sight=(from:Vector3,hit:Vector3)=>{
     if(!surveySight(from,hit)||windTerminalOccludes(from,hit,'home'))return false;
-    // Imported actors/props on the landing can hide the dock. Use the same
-    // visible world extents as the room, including scale / repositioning.
-    const {ray,bounds,size,p}=scratch,len=from.distanceTo(hit);
-    ray.set(from,p.subVectors(hit,from).normalize());
-    for(const item of Object.values(useBackpack.getState().live))if(item.visible&&item.bounds){
-      bounds.setFromCenterAndSize(p.fromArray(item.bounds.center),size.fromArray(item.bounds.size));
-      if(bounds.containsPoint(from)||(ray.intersectBox(bounds,p)&&from.distanceTo(p)<len-.01))return false;
-    }
-    return true;
+    return !visibleAssetOccludes(from,hit,.01);
   };
   const {hovered,bindings}=useSceneAction('glassPlanet',sight,()=>activate(place));
   const print=useMemo(()=>facePrint(place,state,zh),[place,state,zh]),body=useMemo(()=>readerHardware(s),[s]);

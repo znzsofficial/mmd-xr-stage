@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import {act,useLayoutEffect,type RefObject} from 'react';
+import {act,useLayoutEffect,type ContextType,type RefObject} from 'react';
 import {createRoot} from 'react-dom/client';
 import {BoxGeometry,Euler,Group,Mesh,MeshBasicMaterial,Quaternion,Scene,Vector3} from 'three';
 import {expect,it,vi} from 'vitest';
@@ -14,15 +14,16 @@ import {useMmdVrStore} from '../mmdVrStore';
 import {lanes} from '../scenery/planet/windAtlas';
 import {surveyReaderBlocks,surveySites} from '../scenery/planet/opalSurvey';
 import {useBackpack} from '../backpack/store';
+import {FloorInputContext} from '../xr/floorInput';
 
 const h=vi.hoisted(()=>{let resolve!:()=>void;const promise=new Promise<void>(r=>{resolve=r;});
-  return {module:{promise,resolve},ready:true,denied:false,session:null as EventTarget|null,frame:null as Function|null,seed:vi.fn(),step:vi.fn()};});
+  return {module:{promise,resolve},ready:true,denied:false,session:null as EventTarget|null,frame:null as Function|null,priority:0,seed:vi.fn(),step:vi.fn(),stop:vi.fn()};});
 function visit<T>(inputSources:T[]){const session=Object.assign(new EventTarget(),{inputSources,visibilityState:'visible'});h.session=session;return session;}
-vi.mock('@react-three/fiber',()=>({useFrame:(cb:Function)=>{h.frame=cb;}}));
+vi.mock('@react-three/fiber',()=>({useFrame:(cb:Function,priority:number)=>{h.frame=cb;h.priority=priority;}}));
 vi.mock('@react-three/xr',()=>({useXRInputSourceState:()=>undefined,useXR:()=>h.session}));
 vi.mock('./PlanetPhysics',async()=>{await h.module.promise;return {default:({driver}:{driver:RefObject<PlanetDriver|null>})=>{
   if(h.denied)throw new Error('optional WASM unavailable');
-  useLayoutEffect(()=>{driver.current={ready:()=>h.ready,seed:h.seed,step:h.step,stop:()=>{}};
+  useLayoutEffect(()=>{driver.current={ready:()=>h.ready,seed:h.seed,step:h.step,stop:h.stop};
     return()=>{driver.current=null;};},[driver]);return null;}};});
 
 it('keeps both sticks live with no profile and no physics module, then hands off the same foot and latched snap',async()=>{
@@ -278,7 +279,7 @@ it('re-entry, session replacement and frameless visibility / device changes requ
   const origin=new Group(),scene=new Scene(),xr={getReferenceSpace:()=>({})};
   const controller=()=>({handedness:'right',targetRayMode:'tracked-pointer',profiles:['meta-quest-touch-plus'],gamepad:{mapping:'xr-standard',axes:[0,0,1,0],buttons:Array.from({length:5},()=>({pressed:true}))}});
   const change=(session:EventTarget,removed:unknown[],added:unknown[])=>session.dispatchEvent(Object.assign(new Event('inputsourceschange'),{added,removed}));
-  const tick=(session:EventTarget)=>h.frame!({gl:{xr},scene},1/90,{session,getViewerPose:()=>({transform:{position:new Vector3(0,1.65,0),orientation:new Quaternion()}})});
+  const tick=(session:EventTarget,elapsed=1/90)=>h.frame!({gl:{xr},scene},elapsed,{session,getViewerPose:()=>({transform:{position:new Vector3(0,1.65,0),orientation:new Quaternion()}})});
   const report=()=>samplePlanetMovement()!;
   try{
     for(let entry=0;entry<2;entry++){
@@ -287,6 +288,8 @@ it('re-entry, session replacement and frameless visibility / device changes requ
       const input=(x:number,a:boolean)=>{r.gamepad.axes[2]=x;if(r.gamepad.buttons[4])r.gamepad.buttons[4].pressed=a;};
       const idle=()=>expect(report()).toMatchObject({snapTurns:0,orbitalJumps:0,location:'home'});
       tick(session);idle();input(0,false);tick(session);
+      // The external loop can send zero delta without calling this motor during loss.
+      input(1,true);tick(session,0);tick(session);idle();input(0,false);tick(session);
       // No hidden or missing-pose frame whatsoever. The event expires the edge.
       session.visibilityState='hidden';session.dispatchEvent(new Event('visibilitychange'));
       input(1,true);session.visibilityState='visible';session.dispatchEvent(new Event('visibilitychange'));tick(session);idle();
@@ -299,10 +302,51 @@ it('re-entry, session replacement and frameless visibility / device changes requ
       input(0,false);tick(session);const retired=session;r=controller();session=visit([r]);await mount();
       tick(retired);tick(session);idle();
       // A retired session can neither arm nor disarm the active visit.
-      input(0,false);tick(session);retired.dispatchEvent(new Event('visibilitychange'));input(1,true);tick(session);tick(session);
+      input(0,false);tick(session);retired.visibilityState='hidden';retired.dispatchEvent(new Event('visibilitychange'));input(1,true);tick(session);tick(session);
       expect(report()).toMatchObject({snapTurns:1,orbitalJumps:1,location:'orbit'});
     }
   }finally{await act(async()=>root.unmount());h.ready=true;useMmdVrStore.setState(old);vi.unstubAllGlobals();}
+});
+
+it('parks the home capsule when the WebGPU host skips an untracked frame and reseeds it in place',async()=>{
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+  const old=useMmdVrStore.getState();
+  useMmdVrStore.setState({prefs:{...old.prefs,movementMode:'normal',normalEyeOffset:0}});
+  const root=createRoot(document.createElement('div')),origin=new Group(),scene=new Scene();
+  const p=new Vector3(.12,1.65,-.16),pose={transform:{position:p,orientation:new Quaternion()}};
+  const a={pressed:false},right={handedness:'right',targetRayMode:'tracked-pointer',profiles:['meta-quest-touch-plus'],
+    gamepad:{mapping:'xr-standard',axes:[0,0,0,0],buttons:[{},{},{},{},a]}};
+  const session=visit([right]);
+  type RoomInput=NonNullable<ContextType<typeof FloorInputContext>>;
+  const feed:{notify?:Parameters<RoomInput['subscribe']>[0]}={};
+  const floor:RoomInput={tracked:()=>true,subscribe(listener){feed.notify=listener;return()=>{delete feed.notify;};}};
+  const tick=(elapsed=1/90)=>{
+    h.frame!({gl:{xr:{getReferenceSpace:()=>({})}},scene},elapsed,{session,getViewerPose:()=>pose});
+  };
+  h.ready=true;h.module.resolve();h.stop.mockClear();h.seed.mockClear();
+  try{
+    await act(async()=>root.render(<FloorInputContext.Provider value={floor}>
+      <PlanetMotor originRef={{current:origin}} dragging={false}/>
+    </FloorInputContext.Provider>));
+    expect(h.priority).toBe(-60);
+    tick(0);tick();
+    const before=origin.matrixWorld.clone();
+    a.pressed=true;right.gamepad.axes[2]=1;
+    feed.notify?.('visible-frame-gap');tick(0);
+    expect(h.stop).not.toHaveBeenCalled();
+    a.pressed=false;right.gamepad.axes[2]=0;tick();
+    feed.notify?.('viewer-pose-lost'); // The host does not advance Fiber for this frame.
+    expect(h.stop).toHaveBeenCalledOnce();
+    expect(origin.matrixWorld.equals(before)).toBe(true);
+
+    a.pressed=true;right.gamepad.axes[2]=1;tick(0);tick();
+    expect(origin.matrixWorld.equals(before)).toBe(true);
+    expect(h.seed).toHaveBeenCalledTimes(2);
+    expect(samplePlanetMovement()).toMatchObject({location:'home',orbitalJumps:0,snapTurns:0});
+    a.pressed=false;right.gamepad.axes[2]=0;tick();
+    a.pressed=true;right.gamepad.axes[2]=1;tick();tick();
+    expect(samplePlanetMovement()).toMatchObject({location:'orbit',orbitalJumps:1,snapTurns:1});
+  }finally{await act(async()=>root.unmount());useMmdVrStore.setState(old);vi.unstubAllGlobals();}
 });
 
 it('checks a 6 cm roof over the actual offset eye for calibration and A; moving the headset stays 1:1',async()=>{

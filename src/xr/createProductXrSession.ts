@@ -3,13 +3,12 @@ import type { XRStoreOptions } from "@react-three/xr";
 import { createAppXrStore, type AppXrStore } from "./createAppXrStore";
 import { createPendingSessionSlot, type PendingSessionSlot } from "./pendingSessionSlot";
 import type { ImmersiveFrameRate } from "./qualityAxes";
+import { requestXrFrameRate } from "./requestXrFrameRate";
 
 export type ProductXrSession<Q> = {
   xrStore: AppXrStore;
   slot: PendingSessionSlot;
-  peek: () => XRSession | null;
   beginFromClick: (init?: XRSessionInit) => Promise<XRSession>;
-  applyFrameRate: (quality: Q) => void;
   attachToRenderer: (gl: WebGLRenderer, quality?: Q, signal?: AbortSignal) => Promise<boolean>;
   end: (generation?: number) => Promise<void>;
 };
@@ -27,25 +26,16 @@ export function createProductXrSession<Q>(opts: {
   const xrStore = createAppXrStore({ controller: opts.controller });
   const slot = createPendingSessionSlot({ onSessionEnd: opts.onSessionEnd });
 
-  function applyFrameRate(quality: Q) {
-    try {
-      xrStore.setFrameRate(opts.resolveFrameRate(quality));
-    } catch {
-      // ignore if no session yet
-    }
-  }
-
   return {
     xrStore,
     slot,
-    peek: () => slot.peek(),
-    beginFromClick: (init) => slot.beginFromClick(init),
-    applyFrameRate,
-    attachToRenderer: (gl, quality, signal) => slot.attachToRenderer(
-      gl,
-      quality !== undefined ? () => applyFrameRate(quality) : undefined,
-      { signal, beforeAttach: () => { if (quality !== undefined) opts.configureRenderer?.(gl, quality); } },
-    ),
-    end: (generation) => slot.end(generation),
+    beginFromClick: slot.beginFromClick,
+    attachToRenderer(gl, quality, signal) {
+      if (quality === undefined) return slot.attachToRenderer(gl, undefined, { signal });
+      return slot.attachToRenderer(gl, (session) => {
+        void requestXrFrameRate(session, opts.resolveFrameRate(quality));
+      }, { signal, beforeAttach: () => opts.configureRenderer?.(gl, quality) });
+    },
+    end: slot.end,
   };
 }

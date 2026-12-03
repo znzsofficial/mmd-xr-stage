@@ -1,5 +1,6 @@
 import type Rapier from '@dimforge/rapier3d-compat';
 import {Matrix4,Vector3,type BufferGeometry,type InstancedMesh,type Object3D} from 'three';
+import {trackPlanetPropRoots} from './planetPropRoots';
 
 type Triangles={positions:Float32Array|Float64Array; indices:Uint32Array};
 type Surface={triangles:Triangles; matrix:Matrix4};
@@ -15,8 +16,8 @@ function matches(previous:Triangles,g:BufferGeometry,start:number,length:number)
 }
 
 // These are CPU collision inputs. setXYZ, direct index writes and setMatrixAt
-// need not bump a GPU upload version. Check each prop's local geometry on
-// a roster publication, never per instance, eye or walking frame.
+// need not bump a GPU upload version. Check the local geometry of a dirty prop
+// once, even if many visible instances share it.
 function localTriangles(g:BufferGeometry,previous:Triangles|null|undefined):Triangles|null {
   const p=g.attributes.position,i=g.index;
   if(!p)return null;
@@ -35,7 +36,7 @@ function localTriangles(g:BufferGeometry,previous:Triangles|null|undefined):Tria
 }
 
 /** Owned by one mounted prop in one walking world, including its instances. */
-export function createPlanetPropSolids(rapier:typeof Rapier,world:Rapier.World,root:Object3D){
+function createPlanetPropSolids(rapier:typeof Rapier,world:Rapier.World,root:Object3D){
   let body:Rapier.RigidBody|null=null;
   let geometries=new Map<BufferGeometry,Triangles|null>(),surfaces:Surface[]=[];
 
@@ -76,6 +77,34 @@ export function createPlanetPropSolids(rapier:typeof Rapier,world:Rapier.World,r
   function dispose(){
     if(body?.isValid())world.removeRigidBody(body);
     body=null;geometries.clear();surfaces=[];
+  }
+  return {update,dispose};
+}
+
+/** One room's imported GLBs. Actor edits never need to walk their meshes. */
+export function createLandingPropSolids(rapier:typeof Rapier,world:Rapier.World,scene:Object3D){
+  const props=new Map<Object3D,ReturnType<typeof createPlanetPropSolids>>(),tracker=trackPlanetPropRoots();
+
+  function update(actorsChanged:boolean){
+    const {dirty,removed}=tracker.update(scene,actorsChanged);
+    for(const root of removed){
+      props.get(root)?.dispose();
+      props.delete(root);
+    }
+    for(const root of dirty){
+      let solids=props.get(root);
+      if(!solids){
+        solids=createPlanetPropSolids(rapier,world,root);
+        props.set(root,solids);
+      }
+      solids.update();
+    }
+  }
+
+  function dispose(){
+    for(const solids of props.values())solids.dispose();
+    props.clear();
+    tracker.clear();
   }
   return {update,dispose};
 }

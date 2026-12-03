@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {ThreeMmdLoader,FallbackCore,disposeMmdModel} from '@yohawing/three-mmd-loader';
 import {Vector3} from 'three';
-import {fitRig,contactPacket,skirtPhysicsFilter} from './rig.js';
-import {makeHandSamples} from './handSamples.js';
+import {fitRig,contactPacket,skirtPhysicsFilter} from '../../src/mmdVrShowcase/mmdRuntime/gpuCloth/rig.js';
+import {makeHandSamples} from '../../src/mmdVrShowcase/mmdRuntime/gpuCloth/handSamples.js';
 import {encodeSwatch} from './swatch.js';
 import {mixedMaskPmx} from './fixtures/mixed-mask.mjs';
 

@@ -8,7 +8,7 @@ import { useMmdVrStore } from "../mmdVrStore";
 import { PageControls } from "./BackpackPanels";
 import { isWebgpuStageSession } from './sessionAssets';
 import { HudButton, HudLine, HudSheet } from "../hud/PorcelainControls";
-import { useHudWorldInput } from "../hud/hudWorldInput";
+import { inspectWorldAsset, useHudWorldInput } from "../hud/hudWorldInput";
 import { hasToyStation, TOYS, toyLabel } from '../play/propCatalog';
 import {useKiteStore} from '../play/kite/kiteStore';
 import { canGiveTo, useStagePlay } from '../play/stagePlay';
@@ -107,7 +107,8 @@ function SelectedTools({ entry, instance, blocked, preview, styles }: {
     </>:<>
       <HudLine position={[0, 0.225, 0]} width={1.24} role="muted" text={busy ? t("hudWorking") : `${t(instance.visible ? "hudOnStage" : "hudOnStageHidden")} · ${Math.round(rotation)}° · ${formatMmdVrModelScale(scale)}`} />
       <HudButton position={[-0.315, 0.06, 0]} label={t("hudMove")} size={[0.59, 0.15]} disabled={locked} onPress={() => useBackpack.getState().beginPlace(entry.id)} />
-      <HudButton position={[.315,.06,0]} label={t('watchDetails')} size={[.59,.15]} disabled={locked} onPress={()=>useHudWorldInput.setState({inspect:instance.runtimeId})}/>
+      <HudButton position={[.315,.06,0]} label={t('watchDetails')} size={[.59,.15]} disabled={locked}
+        onPress={()=>inspectWorldAsset(instance.runtimeId)}/>
       <HudButton position={[-0.465, -0.145, 0]} label={t("hudTurnLeft")} size={[0.3, 0.14]} disabled={locked || !transform} onPress={() => useMmdVrStore.getState().requestModelRotation(instance.runtimeId, rotation - 15)} />
       <HudButton position={[-0.15, -0.145, 0]} label={t("hudTurnRight")} size={[0.3, 0.14]} disabled={locked || !transform} onPress={() => useMmdVrStore.getState().requestModelRotation(instance.runtimeId, rotation + 15)} />
       <HudButton position={[0.165, -0.145, 0]} label={t("hudSmaller")} size={[0.29, 0.14]} disabled={locked || !transform || previousMmdVrModelScale(scale) === scale} onPress={() => useMmdVrStore.getState().requestModelScale(instance.runtimeId, previousMmdVrModelScale(scale))} />

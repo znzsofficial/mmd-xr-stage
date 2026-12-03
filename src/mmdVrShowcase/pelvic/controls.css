@@ -7,7 +7,7 @@
 @media (max-width:650px) {
   .screen-library:has(.pelvic-screen) { max-height:57%; }
 }
-.screen-library .screen-tools:has(> .pelvic-screen) { padding-top:.55rem; }
+.screen-library .screen-tools:has(> [data-actor-activity="insert"] > .pelvic-screen) { padding-top:.55rem; }
 .pelvic-screen {
   container:pelvic-sheet / inline-size;
   position:relative; isolation:isolate; min-width:0; padding:clamp(.75rem,1.45vw,1.3rem);

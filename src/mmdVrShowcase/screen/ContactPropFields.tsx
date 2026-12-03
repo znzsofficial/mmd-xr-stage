@@ -3,7 +3,7 @@ import type {BackpackLive} from '../backpack/store';
 import {useRemoteEgg,bindRemoteEgg,adjustRemoteEgg,selectEggPattern,stopRemoteEgg,removeRemoteEgg,onEggWearer,resetEggOffset} from '../play/remoteEgg';
 import {eggPatterns,eggAxes,eggAxesIndices,eggSites} from '../play/propControlLabels';
 import {selectEggSite} from '../play/remoteEgg';
-import {useStagePlay} from '../play/stagePlay';
+import {useStagePlay,type CharacterToy} from '../play/stagePlay';
 import {cycleWand,useWandMotor} from '../play/wandMotor';
 import {defaultWandResponse,useWandResponse,setWandResponse,setWandResponseEnabled} from '../play/wandResponse';
 
@@ -23,12 +23,14 @@ export function EggFields({id,locked}:{id:string;locked:boolean}){
     </div>)}<button disabled={locked} onClick={act(resetEggOffset)}>{t('eggReset')}</button></details>
   </>;
 }
-export function WandFields({live,locked}:{live:BackpackLive;locked:boolean}){
+export function WandFields({live,prop,locked}:{live:BackpackLive;prop:CharacterToy|null;locked:boolean}){
   const t=useLanguageStore(s=>s.t),enabled=useWandResponse(s=>s.enabled),choice=useWandResponse(s=>s.byActor[live.runtimeId]);
-  const active=useStagePlay(s=>s.character?.toy==='wand'),speed=useWandMotor(s=>s.speed);
+  const speed=useWandMotor(s=>s.speed);
   const {morph,strength}=choice??defaultWandResponse,names=live.propMorphs??[];
   return <details className="screen-stage-options"><summary>{t('wandResponse')}</summary>
-    {active&&<button disabled={locked} onClick={cycleWand}>{t('wandMotor')}: {t((['eggOff','wandLow','wandHigh'] as const)[speed])}</button>}
+    {prop?.toy==='wand'&&<button disabled={locked} onClick={()=>{
+      if(useStagePlay.getState().character===prop)cycleWand();
+    }}>{t('wandMotor')}: {t((['eggOff','wandLow','wandHigh'] as const)[speed])}</button>}
     <label><input type="checkbox" checked={enabled} disabled={locked} onChange={e=>setWandResponseEnabled(e.target.checked)}/>{t('wandEnabled')}</label>
     {enabled&&(names.length?<><label className="screen-field">{t('wandMorph')}<select aria-label={t('wandMorph')} disabled={locked} value={morph??''} onChange={e=>setWandResponse(live.runtimeId,e.target.value||null,strength)}>
       <option value="">{t('wandNone')}</option>{names.map(n=><option key={n}>{n}</option>)}

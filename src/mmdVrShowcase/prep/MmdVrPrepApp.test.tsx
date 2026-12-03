@@ -11,6 +11,7 @@ import { emptyAssetLoadProgress } from "../stage/loading/mmdAssetLoadQueue";
 import type { StageSnapshot } from "../stage/stageSnapshot";
 import { resolveCompanion, withAssetPath } from "../../mmdImport/assetPaths";
 import { clearBackpack, useBackpack } from "../backpack/store";
+import { useStageMusic } from "../music/stageMusic";
 import { MMD_VR_MAX_MODELS, MMD_VR_MAX_OBJECTS } from "../backpack/sessionAssets";
 import type {StartFloorSession} from '../xr/floorBackend';
 import {ownImmersiveSession} from '../../xr/immersiveSessionRetirement';
@@ -25,9 +26,10 @@ let root: Root;
 let container: HTMLDivElement;
 beforeEach(() => {
   clearBackpack();
+  useStageMusic.getState().select(null);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
-  useMmdVrStore.setState({ savedStage: null, resumeStage: null, captureStage: null, phase: "idle", overlayOpen: false, assetLoad: emptyAssetLoadProgress() });
+  useMmdVrStore.setState({ savedStage: null, resumeStage: null, captureStage: null, phase: "idle", overlayOpen: false, presentation: "xr", assetLoad: emptyAssetLoadProgress() });
   vi.mocked(expandAssetFiles).mockReset();
   vi.mocked(inspectAssets).mockResolvedValue({ models: 1, objects: 0, motions: 0, textures: 0, issues: [] });
   vi.mocked(requestMmdVrEnter).mockClear();
@@ -115,6 +117,24 @@ describe("prep import and resume controls", () => {
     expect(requestMmdVrEnter).toHaveBeenCalledWith(expect.objectContaining({ assets: [], resume: false }));
   });
 
+  it("makes prep inert for the WebGL XR overlay and restores launch focus on exit", async () => {
+    await mount();
+    const prep = container.querySelector(".stage-app")!;
+    const launch = fresh();
+    vi.mocked(requestMmdVrEnter).mockImplementationOnce(async () => {
+      useMmdVrStore.getState().openOverlay();
+      useMmdVrStore.getState().setPhase("entering");
+      return "entered";
+    });
+    launch.focus();
+    await act(async () => launch.click());
+    expect(prep.hasAttribute("inert")).toBe(true);
+    launch.blur(); // The scene owns focus on its exit button while this prep is inert.
+    await act(async () => useMmdVrStore.getState().closeOverlay());
+    expect(prep.hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe(launch);
+  });
+
   it("keeps an existing catalog usable after a later ZIP fails", async () => {
     await mount();
     const model = new File(["model"], "character.pmx");
@@ -133,7 +153,7 @@ describe("prep import and resume controls", () => {
     expect(vi.mocked(requestMmdVrEnter).mock.lastCall?.[0].assets).toEqual([]);
   });
 
-  it("keeps the backpack on exit, protects saved stage files and allows clearing everything explicitly", async () => {
+  it("keeps the backpack on exit, protects saved files and clears assets separately from music", async () => {
     await mount();
     const file = new File(["pmx"], "saved.pmx"), unused = new File(["pmx"], "unused.pmx"), motion = new File(["vmd"], "walk.vmd");
     vi.mocked(expandAssetFiles).mockResolvedValueOnce([file, unused, motion]);
@@ -156,10 +176,15 @@ describe("prep import and resume controls", () => {
     expect(requestMmdVrEnter).toHaveBeenCalledWith(expect.objectContaining({ resume: true }));
     await act(async () => fresh().click());
     expect(vi.mocked(requestMmdVrEnter).mock.lastCall?.[0]).toMatchObject({ resume: false, assets: [] });
+    await act(async () => useStageMusic.setState({ name: "track.wav" }));
     await act(async () => button("清空资产与上次舞台")!.click());
     expect(useBackpack.getState().files).toEqual([]);
     expect(button("继续上次舞台")).toBeUndefined();
     expect(fresh().disabled).toBe(false);
+    expect(useStageMusic.getState().name).toBe("track.wav");
+    container.querySelector<HTMLDetailsElement>(".stage-settings")!.open = true;
+    await act(async () => button("移除音乐")!.click());
+    expect(useStageMusic.getState().name).toBeNull();
   });
 
   it("catalogs every model, object and motion without filling stage slots or assigning a global motion", async () => {
@@ -208,26 +233,49 @@ describe("prep import and resume controls", () => {
     expect(fresh().disabled).toBe(false);
   });
 
-  it("binds a loose resource explicitly to the missing ZIP reference", async () => {
+  it("keeps same-name repairs scoped to the selected reference and supports replacement and removal", async () => {
     const model = withAssetPath(new File(["model"], "character.pmx"), "model.zip/character.pmx", "model.zip");
-    vi.mocked(inspectAssets).mockResolvedValueOnce({ models: 1, objects: 0, motions: 0, textures: 0,
+    const other = new File(["model"], "other.pmx");
+    vi.mocked(inspectAssets).mockResolvedValueOnce({ models: 2, objects: 0, motions: 0, textures: 0,
       issues: [{ kind: "missing", file: "model.zip/character.pmx", reference: "textures/face.png" }] });
     await mount();
-    vi.mocked(expandAssetFiles).mockResolvedValueOnce([model]);
+    vi.mocked(expandAssetFiles).mockResolvedValueOnce([model, other]);
     await choose(new File(["zip"], "model.zip"));
     expect(fresh().disabled).toBe(false);
-    expect(useBackpack.getState().entries[0].warning).toContain("textures/face.png");
-    const selectResource = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "为此引用选择资源文件")!;
+    const modelWarning = () => useBackpack.getState().entries.find(entry => entry.file === model)?.warning;
+    expect(modelWarning()).toContain("textures/face.png");
     const repairInput = container.querySelectorAll<HTMLInputElement>('input[type="file"]')[2];
     const click = vi.spyOn(repairInput, "click").mockImplementation(() => {});
-    await act(async () => selectResource.click());
+    async function repair(file: File) {
+      await act(async () => button("为此引用选择资源文件")!.click());
+      Object.defineProperty(repairInput, "files", { configurable: true, value: [file] });
+      await act(async () => repairInput.dispatchEvent(new Event("change", { bubbles: true })));
+    }
+    const files = () => useBackpack.getState().files;
+    const texture = new File(["chosen"], "face.png");
+    await repair(texture);
     expect(click).toHaveBeenCalledOnce();
-    const texture = new File(["png"], "chosen.png");
-    Object.defineProperty(repairInput, "files", { configurable: true, value: [texture] });
-    await act(async () => repairInput.dispatchEvent(new Event("change", { bubbles: true })));
-    const backpack = useBackpack.getState();
-    expect(backpack.entries[0].warning).toBeUndefined();
-    expect(resolveCompanion(model, "textures/face.png", backpack.files).matches).toEqual([texture]);
+    expect(modelWarning()).toBeUndefined();
+    expect(files()).toContain(texture);
+    expect(resolveCompanion(model, "textures/face.png", files()).matches[0]).toBe(texture);
+    expect(resolveCompanion(other, "face.png", files()).matches).toEqual([]);
+
+    const regular = new File(["regular"], "face.png");
+    vi.mocked(expandAssetFiles).mockResolvedValueOnce([regular]);
+    await choose(regular);
+    expect(resolveCompanion(model, "textures/face.png", files()).matches[0]).toBe(texture);
+    expect(resolveCompanion(other, "face.png", files()).matches[0]).toBe(regular);
+
+    const replacement = new File(["replacement"], "face.png");
+    await repair(replacement);
+    expect(files()).not.toContain(texture);
+    expect(resolveCompanion(model, "textures/face.png", files()).matches[0]).toBe(replacement);
+    expect(resolveCompanion(other, "face.png", files()).matches[0]).toBe(regular);
+    const remove = container.querySelector<HTMLButtonElement>('[aria-label="移除: face.png (model.zip/character.pmx · textures/face.png)"]')!;
+    await act(async () => remove.click());
+    expect(files()).not.toContain(replacement);
+    expect(resolveCompanion(model, "textures/face.png", files()).matches).toEqual([]);
+    expect(resolveCompanion(other, "face.png", files()).matches[0]).toBe(regular);
     click.mockRestore();
   });
 

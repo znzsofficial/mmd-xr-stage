@@ -2,10 +2,12 @@ import type { PelvicCalibration, PelvicXYZ } from './contract';
 import type {RailTechnique} from './railTechnique';
 import type {RimMode} from './vulvaForm';
 
+const railPosition=[-.2,1] as const;
 export const PELVIC_LIMITS = {
   offsetM:[-.5,.5], pitchDeg:[-90,90], yawDeg:[-180,180], radiusM:[.008,.08], lengthM:[.035,.20],
-  unitsPerMeter:[.01,10000], speedHz:[.1,2], stroke:[.05,1], position:[-.2,1], replayRate:[.5,2], capacity:[1,100], dose:1,
+  unitsPerMeter:[.01,10000], speedHz:[.1,2], stroke:[.05,railPosition[1]], position:railPosition, replayRate:[.5,2], capacity:[1,100], dose:1,
 } as const;
+export const DEFAULT_REPLAY_RATE = 1;
 
 /** Relative game units, not physiological measurements. Each bottle has its own
  * balance and capacity. Switching the section being simulated never moves liquid. */
@@ -35,6 +37,7 @@ export type PelvicProfile = {
 };
 export type PelvicPatch = Partial<Pick<PelvicProfile,'clothingClear'|'clothed'|'container'|'speedHz'|'stroke'|'replayRate'|'replayLoop'|'rimMode'|'standAppearance'>> & {
   calibration?:Partial<PelvicCalibration>;
+  resetCalibration?:true;
 };
 export type PelvicActive = {
   assetId:string; runtimeId:string; mode:PelvicMode; source:'screen'|'xr';

@@ -1,5 +1,4 @@
 import {useFrame} from '@react-three/fiber';
-import {useXRInputSourceState} from '@react-three/xr';
 import {useEffect,useLayoutEffect,useState,type RefObject} from 'react';
 import {Quaternion,Vector3,type Group,type Object3D} from 'three';
 import {useBackpack} from '../backpack/store';
@@ -13,64 +12,60 @@ import {createGroundMotor,groundedBody} from './groundMotor';
 import {roomEntry,roomGround} from './roomGround';
 import {createSolidColumns,playerSolidRoots,type Column} from './solidColumns';
 import {actorBodies,sampleBodies} from './actorBodies';
-import {newStick,readStick,stickAxis as axis} from './controllerInput';
+import {stickAxis as axis} from './controllerInput';
+import {movementPriority,useMovementInput} from './movementInput';
 import {eyeLift,headMargin} from './eyeHeight';
 import {arcadePassage} from '../scenery/arcade/arcadeTravel';
 import {observeStance,stanceProbe} from './stanceDiagnostics';
 import {shoreWalkingPace} from '../scenery/terminus/stationTide';
 
 export function usePlayerMovement(originRef:RefObject<Group|null>,dragging:boolean,{jumpOnPrimary=true}={}){
-  const left=useXRInputSourceState('controller','left'),right=useXRInputSourceState('controller','right');
+  const input=useMovementInput();
   const [s]=useState(()=>({body:groundedBody(0,0,0),safe:{x:0,y:0,z:0},mode:null as MovementMode|null,
-    room:null as SceneryId|null,epoch:-1,xDown:false,gate:new RoomGate(),motor:createGroundMotor(),solids:createSolidColumns(),
+    room:null as SceneryId|null,epoch:-1,gate:new RoomGate(),motor:createGroundMotor(),solids:createSolidColumns(),
     roots:[] as Object3D[],root:undefined as Object3D|undefined,live:null as unknown,people:true,bodies:[] as ReturnType<typeof actorBodies>,stance:stanceProbe(),lift:0,setting:NaN,
-    direction:new Vector3(),q:new Quaternion(),left:newStick(),right:newStick(),headroom:{floor:0,ceiling:Infinity,blocked:false},snapReady:true,aDown:false}));
+    direction:new Vector3(),q:new Quaternion(),headroom:{floor:0,ceiling:Infinity,blocked:false}}));
   useEffect(()=>()=>{s.solids.invalidate();s.roots=[];},[s]);
   useLayoutEffect(()=>observeStance(s.stance),[s]);
   useFrame(({gl,scene},elapsed,frame)=>{
-    const origin=originRef.current,space=gl.xr.getReferenceSpace();if(!origin||!frame||!space)return;
-    const pose=(!frame.session.visibilityState||frame.session.visibilityState==='visible')&&frame.getViewerPose(space);
-    // An externally advanced room can skip untracked frames and resume at dt=0.
-    // Retain its foot, but don't turn a held stick/button into a new edge.
-    if(!pose||elapsed===0){s.aDown=s.xDown=true;s.snapReady=false;if(!pose)return;}
+    const origin=originRef.current;
+    if(!origin||!frame||frame.session!==input.session)return;
+    const pose=input.pose(frame,gl.xr.getReferenceSpace());
+    if(!pose)return;
     const {prefs,viewEpoch}=useMmdVrStore.getState(),{scenery:room,movementMode:mode}=prefs;
     const local=pose.transform.position,q=pose.transform.orientation;
     const dt=Math.min(.1,Math.max(0,elapsed)),speed=WALK_SPEED[prefs.walkSpeedPref==='auto'?'normal':prefs.walkSpeedPref];
-    readStick(frame.session.inputSources,'left',left,s.left);readStick(frame.session.inputSources,'right',right,s.right);
-    const pressed=s.right.primary;
-    const passage=room==='arcadeHall'&&s.left.primary&&!s.xDown&&!dragging;
-    s.xDown=s.left.primary;
-    let jump=jumpOnPrimary&&pressed&&!s.aDown&&!dragging;s.aDown=pressed;
-    const turn=s.right.x;
-    if(Math.abs(turn)<.5)s.snapReady=true;
-    if(dragging)s.snapReady=false;
+    const entry=roomEntry(room);
+    const reset=s.room!==room||s.epoch!==viewEpoch,returning=s.mode==='free'&&mode==='normal';
+    if(reset)input.interrupt();
+    const {left,right}=input,edges=input.sample(frame,elapsed,dragging);
+    const passage=room==='arcadeHall'&&edges.leftPrimary;
+    const jump=jumpOnPrimary&&edges.jump&&!reset&&!returning;
 
     let yaw=origin.rotation.y,cos=Math.cos(yaw),sin=Math.sin(yaw);
     // The reference-space pose is current for THIS XRFrame, before Three's
     // render pass. Compensate snap turns about the eye, not the room origin.
     let x=origin.position.x+cos*local.x+sin*local.z,z=origin.position.z-sin*local.x+cos*local.z;
-    const entry=roomEntry(room),changedRoom=s.room!==room;
-    const reset=changedRoom||s.epoch!==viewEpoch,returning=s.mode==='free'&&mode==='normal';
     if(reset||(mode==='free'&&s.mode!=='free')){s.root=undefined;s.live=null;s.roots=[];s.bodies=[];s.solids.invalidate();}
     if(reset){
       s.room=room;s.epoch=viewEpoch;s.gate.reset();
       x=entry.x;z=entry.z;yaw=0;origin.position.y=roomGround(room,x,z);
-      Object.assign(s.body,groundedBody(x,origin.position.y,z));Object.assign(s.safe,{x,y:s.body.y,z});jump=false;
+      Object.assign(s.body,groundedBody(x,origin.position.y,z));Object.assign(s.safe,{x,y:s.body.y,z});
     }else if(returning){
       // Free flight may end inside a wall, below a floor, or outside the set.
       // Return to the last grounded foot in this room, preserving the headset yaw.
-      ({x,z}=s.safe);origin.position.y=s.safe.y;Object.assign(s.body,groundedBody(x,s.safe.y,z));s.gate.reset();jump=false;
+      ({x,z}=s.safe);origin.position.y=s.safe.y;Object.assign(s.body,groundedBody(x,s.safe.y,z));s.gate.reset();
     }
     s.mode=mode;
-    if(!dragging&&Math.abs(turn)>.65&&s.snapReady){yaw-=Math.sign(turn)*prefs.snapTurnDegrees*Math.PI/180;s.snapReady=false;}
+    if(edges.turn)yaw-=Math.sign(edges.turn)*prefs.snapTurnDegrees*Math.PI/180;
     cos=Math.cos(yaw);sin=Math.sin(yaw);
     s.direction.set(0,0,-1).applyQuaternion(s.q.set(q.x,q.y,q.z,q.w));
     const heading=yaw+Math.atan2(-s.direction.x,-s.direction.z),cx=Math.cos(heading),sx=Math.sin(heading);
-    const ax=dragging?0:axis(s.left.x),az=dragging?0:axis(s.left.y),scale=speed*dt/Math.max(1,Math.hypot(ax,az));
+    const ax=dragging?0:axis(left.x),az=dragging?0:axis(left.y),scale=speed*dt/Math.max(1,Math.hypot(ax,az));
     const dx=(cx*ax+sx*az)*scale,dz=(-sx*ax+cx*az)*scale;
     let lift=0;
     if(mode==='free'){
-      x+=dx;z+=dz;if(!dragging)origin.position.y-=axis(s.right.y)*speed*dt;
+      x+=dx;z+=dz;if(!dragging)origin.position.y-=axis(right.y)*speed*dt;
       s.gate.reset();
     }else{
       const live=useBackpack.getState().live,root=scene.children.find(o=>o.name==='player:room-solids');
@@ -139,5 +134,5 @@ export function usePlayerMovement(originRef:RefObject<Group|null>,dragging:boole
     origin.rotation.set(0,yaw,0);origin.updateMatrixWorld(true);
     const d=s.stance;d.frame=frame;d.mode=mode;d.grounded=mode==='normal'&&s.body.grounded;if(returning)d.returns++;
     d.foot.set(s.body.x,s.body.y,s.body.z);d.wanted=prefs.normalEyeOffset;d.lift=lift;
-  },-60); // after tracked spaces (-100), before ray picks (-50) and contact
+  },movementPriority);
 }

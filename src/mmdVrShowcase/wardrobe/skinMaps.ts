@@ -35,11 +35,17 @@ export function bindSkinMaps(actor:File,slots:SlotBinding[],load:(file:File)=>Pr
     }
     const previous=e.texture;e.texture=next;previous?.dispose();
   }
+  function save(index:number,file:File){
+    let prefs=library.get(actor);if(!prefs)library.set(actor,prefs=new Map());
+    let saved=prefs.get(index);if(!saved)prefs.set(index,saved={choices:[],selected:null});
+    if(!saved.choices.includes(file))saved.choices.push(file);
+    saved.selected=file;
+  }
   async function select(key:string,file:File|null,current:()=>boolean=()=>true){
     const e=byKey.get(key);if(disposed||!e||!current()||file&&!isSkinImage(file))return false;
     const epoch=++e.epoch;e.pending=null;e.error=false;
     if(file===null){assign(e,null);e.active=null;const saved=library.get(actor)?.get(e.slot.index);if(saved)saved.selected=null;publish();return true;}
-    if(file===e.active){publish();return true;}
+    if(file===e.active){save(e.slot.index,file);publish();return true;}
     e.pending=file;publish();let next:Texture;
     try{next=await load(file);}catch{
       if(epoch===e.epoch&&!disposed){e.pending=null;e.error=current();publish();}return false;
@@ -48,15 +54,20 @@ export function bindSkinMaps(actor:File,slots:SlotBinding[],load:(file:File)=>Pr
       next.dispose();if(!disposed&&epoch===e.epoch){e.pending=null;publish();}return false;
     }
     fitMap(next,e.originals[0]);assign(e,next);e.active=file;e.pending=null;
-    let prefs=library.get(actor);if(!prefs)library.set(actor,prefs=new Map());
-    let saved=prefs.get(e.slot.index);if(!saved)prefs.set(e.slot.index,saved={choices:[],selected:null});
-    if(!saved.choices.includes(file))saved.choices.push(file);saved.selected=file;publish();return true;
+    save(e.slot.index,file);publish();return true;
   }
-  for(const e of entries){const file=library.get(actor)?.get(e.slot.index)?.selected;if(file)void select(e.slot.key,file);}
+  for(const e of entries){
+    const saved=()=>library.get(actor)?.get(e.slot.index)?.selected;
+    const file=saved();
+    if(file)void select(e.slot.key,file,()=>saved()===file);
+  }
   return {
     select, subscribe:(fn:()=>void)=>{listeners.add(fn);return ()=>{listeners.delete(fn);};},snapshot:()=>version,
-    status:(key:string)=>{const e=byKey.get(key);return {active:e?.active??null,pending:e?.pending??null,error:e?.error??false,
-      choices:e?library.get(actor)?.get(e.slot.index)?.choices??[]:[]};},
+    status(key:string){
+      const e=byKey.get(key),saved=e&&library.get(actor)?.get(e.slot.index);
+      return {active:e?.active??null,pending:e?.pending??null,error:e?.error??false,
+        selected:saved?.selected??null,choices:saved?.choices??[]};
+    },
     cancel(key:string){const e=byKey.get(key);if(!e?.pending)return;++e.epoch;e.pending=null;e.error=false;publish();},
     dispose(){disposed=true;listeners.clear();for(const e of entries){e.epoch++;if(e.texture)assign(e,null);}},
   };

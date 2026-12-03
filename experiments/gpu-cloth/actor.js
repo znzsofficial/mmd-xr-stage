@@ -4,9 +4,9 @@ import {Matrix4,Quaternion,Vector3} from 'three';
 import {createControllerColliderPhysicsBackend,createPhysicsDiagnosticsBackend} from '../../src/mmdVrShowcase/mmdRuntime/mmdPhysics';
 import {createLocalTextureResolver} from '../../src/mmdVrShowcase/mmdRuntime/localTextureResolver';
 import {createPoseSolver} from '../../src/mmdVrShowcase/pose/poseSolver';
-import {fitRig,skirtWorld} from './rig';
+import {fitRig,skirtPhysicsFilter} from '../../src/mmdVrShowcase/mmdRuntime/gpuCloth/rig.js';
 import {makeGpu} from './gpu';
-import {trackedGrip} from './handMotion.js';
+import {trackedGrip} from '../../src/mmdVrShowcase/mmdRuntime/gpuCloth/handMotion.js';
 import {hemSites,takeAt,takeLength,takePalms} from './danceTake.js';
 import {getMmdAnimationDurationSeconds} from '../../src/mmdVrShowcase/mmdRuntime/mmdUtils';
 import {bakeHeldThigh} from './heldThigh';
@@ -19,8 +19,13 @@ export async function loadActor(device,format,pmx,files){
   const counts={bodies:0,joints:0,worldMs:0},hands=[new Vector3(0,-100,0),new Vector3(0,-100,0)],matrices=hands.map(()=>new Matrix4().elements);
   let model,solver,gpu,rig,mode='gpu',stepDt=0,raised=false,stroke=null,reseed=true,disposed=false;
   const native=createCustomBulletMmdPhysicsBackend(await moduleForLab(),{fixedTimeStep:1/60,maxSubSteps:2,onStepWork:(_f,t,_o,seed)=>{counts.worldMs=seed?null:t;}});
-  const inner=createControllerColliderPhysicsBackend(createPhysicsDiagnosticsBackend(native,()=>stepDt,undefined,()=>.1),()=>matrices,.55);
-  let filter;const backend={name:'cloth comparison',disabled:false,get disposed(){return native.disposed;},step(c){return (filter??=skirtWorld(inner,rig,()=>mode,counts)).step(c);},reset:c=>inner.reset(c),dispose:()=>inner.dispose()};
+  const inner=createControllerColliderPhysicsBackend(createPhysicsDiagnosticsBackend(native,()=>stepDt,undefined,()=>.1),()=>matrices,{radius:.55});
+  let filter;
+  const backend={name:'cloth comparison',disabled:false,get disposed(){return native.disposed;},reset:c=>inner.reset(c),dispose:()=>inner.dispose(),step(c){
+    const selected=mode==='bullet'?c:(filter??=skirtPhysicsFilter(rig))(c);
+    counts.bodies=selected.rigidBodies?.length??0;counts.joints=selected.joints?.length??0;
+    return inner.step(selected);
+  }};
   const runtime={physics:'external',physicsBackend:backend,captureStageSnapshots:false,coalescePhysicsWorldUpdates:true};
   function dispose(){disposed=true;try{solver?.dispose();}finally{gpu?.dispose();if(model)disposeMmdModel(model);if(!native.disposed)native.dispose();}}
   try{

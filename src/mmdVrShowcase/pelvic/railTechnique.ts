@@ -5,14 +5,14 @@ import {PELVIC_LIMITS} from './stateTypes';
  * even when Save landed between two sample times. No pose or event stream. */
 export type RailTechnique={readonly seconds:number;readonly positions:readonly number[]};
 export const MAX_TAKE_SECONDS=20;
-const hz=60,home=PELVIC_LIMITS.position[0];
-const bounded=(p:number)=>Math.min(1,Math.max(home,p));
+const hz=60,[home,endPosition]=PELVIC_LIMITS.position;
+const bounded=(p:number)=>Math.min(endPosition,Math.max(home,p));
 const mix=(a:number,b:number,k:number)=>a+(b-a)*k;
 export function createRailRecorder(){
   const positions:number[]=[];let time=0,last:number=home,extent:number=home;
   const savable=()=>time>=.15&&extent>home+.01;
   function sample(dt:number,measured:number){
-    if(!Number.isFinite(dt)||dt<0||!Number.isFinite(measured)||measured<home-1e-6||measured>1+1e-6)return false;
+    if(!Number.isFinite(dt)||dt<0||!Number.isFinite(measured)||measured<home-1e-6||measured>endPosition+1e-6)return false;
     const p=bounded(measured);
     if(!positions.length){
       if(p>home+1e-6)return false;

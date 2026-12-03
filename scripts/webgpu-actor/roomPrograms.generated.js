@@ -129,8 +129,8 @@ return {vertexNode,fragmentNode};
 }
 
 export function basin(read){
-const rr_p=varyingProperty('vec2','scene_p');
-const rr_eye=varyingProperty('vec3','scene_eye');
+const rr_basinPoint=varyingProperty('vec2','scene_basinPoint');
+const rr_toEye=varyingProperty('vec3','scene_toEye');
 const rr_builtin_position=positionGeometry;
 const rr_builtin_cameraPosition=varying(transpose(mat3(cameraViewMatrix)).mul(cameraViewMatrix.element(3).xyz.negate()));
 const rr_builtin_viewMatrix=cameraViewMatrix;
@@ -141,10 +141,10 @@ const rr_t=read('t','float');
 const vertexNode=(()=>{const roomMain = /*@__PURE__*/ Fn( () => {
 
 	const rrResult = property( 'vec4' );
-	rr_p.assign( rr_builtin_position.xy );
-	const w = rr_builtin_modelMatrix.mul( vec4( rr_builtin_position, 1. ) ).toVar();
-	rr_eye.assign( rr_builtin_cameraPosition.sub( w.xyz ) );
-	rrResult.assign( rr_builtin_projectionMatrix.mul( rr_builtin_viewMatrix ).mul( w ) );
+	rr_basinPoint.assign( rr_builtin_position.xy );
+	const worldPoint = rr_builtin_modelMatrix.mul( vec4( rr_builtin_position, 1. ) ).toVar();
+	rr_toEye.assign( rr_builtin_cameraPosition.sub( worldPoint.xyz ) );
+	rrResult.assign( rr_builtin_projectionMatrix.mul( rr_builtin_viewMatrix ).mul( worldPoint ) );
 
 	return rrResult;
 
@@ -153,20 +153,23 @@ return roomMain();})();
 const fragmentNode=(()=>{const roomMain = /*@__PURE__*/ Fn( () => {
 
 	const rrResult = property( 'vec4' );
-	const r = length( rr_p ).toVar();
-	const w = sin( r.mul( 28. ).sub( rr_t.mul( 2. ) ) ).mul( .5 ).add( .5 ).toVar();
-	const d = normalize( rr_p.add( .00001 ) ).mul( mul( .035, cos( r.mul( 28. ).sub( rr_t.mul( 2. ) ) ) ) ).add( mul( .021, vec2( sin( rr_p.y.mul( 12. ).add( rr_t ) ), cos( rr_p.x.mul( 15. ).sub( rr_t ) ) ) ) ).toVar();
-	const n = normalize( vec3( d.x, 1., d.y.negate() ) ).toVar(), v = normalize( rr_eye ).toVar();
-	const fr = pow( sub( 1., max( dot( v, n ), 0. ) ), 3. ).toVar();
-	const refl = reflect( v.negate(), n ).toVar();
-	const sky = smoothstep( - .06, .65, refl.y ).toVar();
-	const water = mix( vec3( .074, .258, .244 ), vec3( .22, .48, .41 ), smoothstep( .3, 1.7, r ) ).toVar();
-	const tile = fract( rr_p.add( d.mul( .43 ) ).mul( 8. ) ).toVar();
+	const radius = length( rr_basinPoint ).toVar();
+	const phase = radius.mul( 28. ).sub( rr_t.mul( 2. ) ).toVar();
+	const wave = sin( phase ).mul( .5 ).add( .5 ).toVar();
+	const slope = normalize( rr_basinPoint.add( .00001 ) ).mul( mul( .035, cos( phase ) ) ).add( mul( .021, vec2( sin( rr_basinPoint.y.mul( 12. ).add( rr_t ) ), cos( rr_basinPoint.x.mul( 15. ).sub( rr_t ) ) ) ) ).toVar();
+	const surfaceNormal = normalize( vec3( slope.x, 1., slope.y.negate() ) ).toVar();
+	const eye = normalize( rr_toEye ).toVar();
+	const fresnel = pow( sub( 1., max( dot( eye, surfaceNormal ), 0. ) ), 3. ).toVar();
+	const reflected = reflect( eye.negate(), surfaceNormal ).toVar();
+	const sky = smoothstep( - .06, .65, reflected.y ).toVar();
+	const water = mix( vec3( .074, .258, .244 ), vec3( .22, .48, .41 ), smoothstep( .3, 1.7, radius ) ).toVar();
+	const tile = fract( rr_basinPoint.add( slope.mul( .43 ) ).mul( 8. ) ).toVar();
 	const grout = smoothstep( .015, .08, min( tile.x, tile.y ) ).toVar();
 	water.mulAssign( add( .86, mul( .14, grout ) ) );
-	const col = mix( water, mix( vec3( .78, .63, .42 ), vec3( .50, .72, .81 ), sky ), add( .14, mul( .66, fr ) ) ).toVar();
-	col.addAssign( vec3( .15, .19, .14 ).mul( pow( w, 12. ) ).mul( exp( r.negate().mul( .7 ) ) ) );
-	rrResult.assign( vec4( col, 1. ) );
+	const reflection = mix( vec3( .78, .63, .42 ), vec3( .50, .72, .81 ), sky ).toVar();
+	const shadedWater = mix( water, reflection, add( .14, mul( .66, fresnel ) ) ).toVar();
+	shadedWater.addAssign( vec3( .15, .19, .14 ).mul( pow( wave, 12. ) ).mul( exp( radius.negate().mul( .7 ) ) ) );
+	rrResult.assign( vec4( shadedWater, 1. ) );
 
 	return rrResult;
 

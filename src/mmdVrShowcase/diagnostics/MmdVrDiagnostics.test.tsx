@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MmdVrDiagnostics } from "./MmdVrDiagnostics";
 import { useRenderDiagnostics } from "./renderDiagnostics";
 import { beginPerformanceAttempt, useLastPerformanceReport } from "./performanceReport";
-// @ts-expect-error WebGPU renderer modules live outside the WebGL entry graph.
 import {recordFloorPerformance} from '../../../scripts/webgpu-actor/floorPerformance.js';
 
 const harness = vi.hoisted(() => ({ before: (_time: number) => {},

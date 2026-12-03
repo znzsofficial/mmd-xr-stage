@@ -52,7 +52,7 @@
 
 ### 先解释作者底色，再分脸、发和衣料
 
-**选槽契约。** [材质识别](../../scripts/webgpu-actor/actorStyleSlots.js)只看作者标明的 draw。任一语言的眉睫、眼、口、表情等细节名优先保护；编号脸主名（如 `face2`）不能被译名 `Face` 升格。其余按明确的主名或译名选角色，两者冲突则保留 MMD。译名的 `.001` 一类导出后缀只能佐证已知的同类主名，例如「面／face.001」，不能单独建立用途。只有确定材质用途后才匹配专图，贴图名、颜色、槽位号都不能单独选槽。
+**选槽契约。** [材质识别](../../src/mmdVrShowcase/mmdRuntime/actorStyleSlots.js)只看作者标明的 draw。任一语言的眉睫、眼、口、表情等细节名优先保护；编号脸主名（如 `face2`）不能被译名 `Face` 升格。其余按明确的主名或译名选角色，两者冲突则保留 MMD。译名的 `.001` 一类导出后缀只能佐证已知的同类主名，例如「面／face.001」，不能单独建立用途。只有确定材质用途后才匹配专图，贴图名、颜色、槽位号都不能单独选槽。
 
 **底色契约。** [共享底色层](../../scripts/webgpu-actor/mmdStylePigment.js)读取 fork 的实时材质 uniform。fork 在 `webgpu/material-core.js` 里先把 `ambient + diffuse × 主光` 截至 0–1（没有 toon 图时主光还乘法线项），再在 PMX 色彩空间乘底色图和 `mix(1, textureFactor.rgb, textureFactor.a)`。因此，画风用单位正对的白光得到逐通道参考色系数 `N = clamp(ambient + diffuse)`，乘作者贴图和当前材质 morph 因子后解码为线性底色；无图用白色输入。**这里的 ambient 是 PMX 材质值，不是房间环境光。** 画风分支另按真实舞台主光着色，脸影、发束和衣料专图仍各自工作。
 

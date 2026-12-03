@@ -76,11 +76,42 @@ it('flies from the selected wrist in the classroom; the actor-free bench and its
   expect(wind()).toEqual({active:true,wind:'right'});await click(t('storyWindLeft'));await click(t('propRight'));
   expect(button(t('storyWindLeft')).getAttribute('aria-pressed')).toBe('true');
   expect(useStagePlay.getState().character).toMatchObject({toy:'kite',assetId:'b',hand:'right'});
-  await click(t('storyWindRight'));await click(t('toyStow'));expect(wind().active).toBe(false);
+  await click(t('storyWindRight'));
+  await act(()=>{choice.value='wand';choice.dispatchEvent(new Event('change',{bubbles:true}));});
+  expect(button(t('storyWindLeft'))).toBeUndefined();
+  expect(button(`${t('propTurn')} 0°`)).toBeUndefined();
+  expect(useStagePlay.getState().character).toMatchObject({toy:'kite',assetId:'b'});
+  await click(t('toyStow'));expect(wind().active).toBe(false);
   // Changing rooms closes the previous actor sheet onto the new room's bag.
   await act(()=>stage.setPrefs({scenery:'seasideTerminus'}));expect(button(t('storyView'))).toBeDefined();
   await click(t('storyWindLeft'));expect(wind()).toEqual({active:true,wind:'left'});expect(useStagePlay.getState().character).toBeNull();
   await click(t('toyStow'));
+});
+
+it('shows a wrist action only while the selected prop is held by this actor',async()=>{
+  const t=useLanguageStore.getState().t,play=useStagePlay.getState;
+  await act(()=>{
+    play().reset();
+    useBackpack.setState(s=>({live:{...s.live,b:{...s.live.b,wrists:{left:false,right:true}}}}));
+  });
+  try{
+    await click('pick b');
+    const choice=activeSheet()!.querySelector<HTMLSelectElement>('.screen-props select')!;
+    const choose=(toy:string)=>act(()=>{choice.value=toy;choice.dispatchEvent(new Event('change',{bubbles:true}));});
+    await choose('ribbonPen');
+    await click(t('propRight'));
+    expect(button(t('toyCueRibbon'))).toBeDefined();
+    const held=play().character;
+    await choose('wand');
+    expect(button(t('toyCueRibbon'))).toBeUndefined();
+    expect(activeSheet()?.querySelector('.screen-props details button')).toBeNull();
+    expect(play().character).toBe(held);
+    await choose('ribbonPen');
+    expect(button(t('toyCueRibbon'))).toBeDefined();
+    await click(t('toyStow'));
+    expect(button(t('toyCueRibbon'))).toBeUndefined();
+    expect(play().character).toBeNull();
+  }finally{await act(()=>play().reset());}
 });
 
 it('shows each bound file even with duplicate basenames and unbinds the selected actor’s face',async()=>{
@@ -107,8 +138,11 @@ it('opens insertion on the whole uterus, keeps a chosen view across clothing and
   await click('pick b');await act(()=>{useMmdVrStore.setState({overlayOpen:true,presentation:'screen'});expect(enablePelvic('b',true)).toBe(true);});
   const profile=usePelvic.getState().byAsset.b;
   expect([...host.querySelectorAll('.screen-actor-activities button')].map(k=>k.textContent)).toEqual(['插入','泌乳']);
-  await click('插入');expect(button('子宫').getAttribute('aria-pressed')).toBe('true');expect(activeSheet()?.querySelector('canvas[data-part="uterus"]:not([data-encounter])')).toBeTruthy();
+  await click('插入');
+  expect(document.activeElement).toBe(activeSheet()?.querySelector('[data-actor-activity="insert"] h3'));
+  expect(button('子宫').getAttribute('aria-pressed')).toBe('true');expect(activeSheet()?.querySelector('canvas[data-part="uterus"]:not([data-encounter])')).toBeTruthy();
   await click('外阴');await click('斜面');await click('调整服装');await click('返回插入');
+  expect(document.activeElement).toBe(activeSheet()?.querySelector('[data-actor-activity="insert"] h3'));
   expect(button('外阴').getAttribute('aria-pressed')).toBe('true');expect(button('斜面').getAttribute('aria-pressed')).toBe('true');
   expect(activeSheet()?.querySelector('[data-encounter]')).toBeNull();expect(activeSheet()?.querySelector('input[aria-label="受孕率（游戏）"]')).toBeNull();
   await click('卵子');expect(activeSheet()?.querySelector('input[aria-label="受孕率（游戏）"]')).toBeTruthy();

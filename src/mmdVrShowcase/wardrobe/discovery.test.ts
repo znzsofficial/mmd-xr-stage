@@ -1,14 +1,16 @@
-import { BufferGeometry, Float32BufferAttribute, Group, Matrix4, MeshBasicMaterial, MeshDepthMaterial, RepeatWrapping, SkinnedMesh, Texture } from 'three';
+import { BufferGeometry, Float32BufferAttribute, Group, Matrix4, MeshBasicMaterial, MeshDepthMaterial, RepeatWrapping, SkinnedMesh, Texture, TextureLoader } from 'three';
 import type { ThreeMmdModel } from '@yohawing/three-mmd-loader';
 import { expect, it, vi } from 'vitest';
 import { materialSlotKeys } from '../mmdRuntime/materialSlotKey';
 import { createGarmentGuard } from '../pelvic/garment';
+import { useBackpack } from '../backpack/store';
+import { useMmdVrStore } from '../mmdVrStore';
+import { hasWardrobeUndo, restoreOutfit, selectSkin } from './actions';
 import { configureDraws, presentDraws, restoreDraws } from './draws';
 import { createWardrobeModel, resumeWardrobeModel } from './model';
 import { bindSkinMaps } from './skinMaps';
 
-function fixture(shared=false){
-  const file=new File([],'actor.pmx');
+function fixture(shared=false,file=new File([],'actor.pmx')){
   const g=new BufferGeometry().setAttribute('position',new Float32BufferAttribute([2,2,0,2,3,0,3,2,0, -.01,-.01,.02,.01,-.01,.02,0,.01,.02],3))
     .setAttribute('uv',new Float32BufferAttribute([0,0,1,0,1,1,0,0,1,0,1,1],2));
   g.addGroup(0,3,0);g.addGroup(3,3,1);g.setDrawRange(0,0);
@@ -66,4 +68,38 @@ it('swaps just one UV-matched base map and its shadow draw; cancelling, failing 
   await skins.select(f.key,null);expect(second.dispose).toHaveBeenCalledOnce();expect(f.cloth.map).toBe(f.original);expect(f.depth.map).toBe(f.original);
   const pending=skins.select(f.key,b);skins.dispose();requests[4].resolve(retired);expect(await pending).toBe(false);expect(retired.dispose).toHaveBeenCalledOnce();
   const other=bindSkinMaps(new File([],'actor.pmx'),f.model.slots,load);expect(other.status(f.key).choices).toEqual([]);
+});
+
+it.each(['undo','original'] as const)('clears the saved skin before its room-restoration decode commits (%s)',async mode=>{
+  const first=fixture(), file=first.file, image=new File(['skin'],'skin.png');
+  const bag=useBackpack.getState(),stage=useMmdVrStore.getState(),actor={assetId:'a',runtimeId:'r'};
+  const requests:((texture:Texture<HTMLImageElement>)=>void)[]=[];
+  vi.stubGlobal('URL',class extends URL {static createObjectURL(){return 'blob:wardrobe';}static revokeObjectURL(){}});
+  const decode=vi.spyOn(TextureLoader.prototype,'loadAsync').mockImplementation(()=>new Promise(resolve=>requests.push(resolve)));
+  let current=first.model;
+  useBackpack.setState({selected:'a',live:{a:{runtimeId:'r',visible:true,position:[0,0,0]}},
+    entries:[{id:'a',file,kind:'model',path:file.name}]});
+  useMmdVrStore.setState({overlayOpen:true,presentation:'screen',materialModels:{r:[]},
+    runtimeRef:{getWardrobe:()=>current,setMaterialVisible:vi.fn(),setMaterialOverride:vi.fn()}});
+  try {
+    const apply=selectSkin(actor,current,first.key,image,()=>true);
+    requests[0](new Texture<HTMLImageElement>());await apply;
+    expect(hasWardrobeUndo(current)).toBe(true);
+    first.model.dispose();
+    const resumed=fixture(false,file);current=resumed.model;
+    expect(current.skin.status(resumed.key)).toMatchObject({active:null,selected:image,pending:image});
+    restoreOutfit(actor,current,mode);
+    if(mode==='original')useBackpack.getState().select(null);
+    await Promise.resolve();
+    expect(hasWardrobeUndo(current)).toBe(false);
+    expect(current.skin.status(resumed.key)).toMatchObject({active:null,selected:null,pending:null});
+
+    const late=new Texture<HTMLImageElement>(),dispose=vi.spyOn(late,'dispose');
+    requests[1](late);await vi.waitFor(()=>expect(dispose).toHaveBeenCalledOnce());
+    expect(resumed.cloth.map).toBe(resumed.original);
+    const next=fixture(false,file);next.model.dispose();
+    expect(decode).toHaveBeenCalledTimes(2);
+  }finally{
+    current.dispose();useBackpack.setState(bag);useMmdVrStore.setState(stage);vi.restoreAllMocks();vi.unstubAllGlobals();
+  }
 });

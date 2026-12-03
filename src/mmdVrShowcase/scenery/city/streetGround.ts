@@ -7,8 +7,11 @@ import {arcadeVestibule,CITY_ORIGINS,cityPavements,type CityVenue} from './site'
 import {besideSchoolWalk} from './brickMargin';
 
 export type StreetRoom=CityVenue|'seasideTerminus';
+const nearbyFacades:Record<CityVenue,readonly CityVenue[]>={
+  clinic:['classroom'],classroom:['arcadeHall','clinic'],pool:[],arcadeHall:[],
+};
 export function venueOnStreet(room:StreetRoom,venue:CityVenue){
-  return room==='seasideTerminus'||room===venue||room==='clinic'&&venue==='classroom'||room==='classroom'&&(venue==='arcadeHall'||venue==='clinic');
+  return room==='seasideTerminus'||room===venue||nearbyFacades[room].includes(venue);
 }
 type Bounds={l:number;r:number;b:number;f:number};
 const area=(l:number,r:number,b:number,f:number):Bounds=>({l,r,b,f});

@@ -1,6 +1,4 @@
 import { useLayoutEffect, useState } from 'react';
-import { useHudWorldInput } from '../hud/hudWorldInput';
-import { useMmdVrStore } from '../mmdVrStore';
 import { poseActions, usePoseSession } from './poseSession';
 import { posePresets, presetGroups, type PosePresetId } from './presetCatalog';
 import type { PoseText } from './poseText';
@@ -8,8 +6,6 @@ import type { PoseText } from './poseText';
 export type PoseControlsProps = { assetId: string; runtimeId: string; onBack?: () => void };
 export type QuickPoseProps = PoseControlsProps & { t: PoseText; busy: boolean; canUndo: boolean; undo: () => boolean };
 const empty: readonly string[] = [];
-const begin = (assetId: string, runtimeId: string) =>
-  !(useMmdVrStore.getState().presentation === 'xr' && useHudWorldInput.getState().blocked) && poseActions.begin(assetId, runtimeId);
 
 /** Only mounted by an explicit visit to this actor's pose tools. Returning to another
  * character tool holds the pose; only Restore motion explicitly unbinds the edit. */
@@ -20,7 +16,7 @@ export function usePoseEditor({ assetId, runtimeId, onBack }: PoseControlsProps)
     return s.assetId === assetId && s.runtimeId === runtimeId;
   };
   useLayoutEffect(() => {
-    begin(assetId, runtimeId);
+    poseActions.begin(assetId, runtimeId);
     return () => poseActions.hold(assetId,runtimeId);
   }, [assetId, runtimeId]);
   const own = state.assetId === assetId && state.runtimeId === runtimeId;
@@ -34,7 +30,7 @@ export function usePoseEditor({ assetId, runtimeId, onBack }: PoseControlsProps)
     savedNames: state.names[assetId] ?? empty,
     save: (name:string) => owns() && poseActions.save(name),
     undo: () => owns() && poseActions.undo(),
-    begin: () => begin(assetId, runtimeId),
+    begin: () => poseActions.begin(assetId, runtimeId),
     leave: () => { poseActions.hold(assetId,runtimeId); onBack?.(); },
     restore: () => { if (owns()) poseActions.end(); onBack?.(); },
   };
@@ -45,7 +41,8 @@ export function useQuickPoses({ assetId, runtimeId, t, busy, undo }: QuickPosePr
   const [receipt, setReceipt] = useState<PosePresetId | 'undone' | 'unavailable' | null>(null);
   const [group, setGroup] = useState<keyof typeof presetGroups>('basic');
   const groups = (['basic','teasing'] as const).map(id => ({id, label: t[id], active: group === id, select: () => setGroup(id)}));
-  const choices = presetGroups[group].map(p => ({ id: p.id, label: t.presetName(p), supported: poseActions.canPreset(p.id) }));
+  const presets = presetGroups[group], supported = poseActions.availablePresets(assetId, runtimeId, presets);
+  const choices = presets.map(p => ({ id: p.id, label: t.presetName(p), supported: supported.has(p.id) }));
   const last = posePresets.find(p => p.id === receipt);
   const status = last ? `${t.applied} · ${t.presetName(last)}` : receipt === 'undone' ? t.undone : receipt === 'unavailable' ? t.unavailable :
     !busy && choices.some(p => !p.supported) ? t.unsupported : '';

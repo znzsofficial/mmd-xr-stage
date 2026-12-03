@@ -36,12 +36,32 @@ function finish(resume:boolean){
     if(resume&&!held.size&&!suspendedHeld.size&&a.wasPlaying&&useMmdVrStore.getState().duration>0)useMmdVrStore.getState().setPlaying(true);
   }
 }
-function valid(asset:string,id:string){
-  const b=useBackpack.getState(),s=useMmdVrStore.getState();
-  return !!room&&s.overlayOpen&&!s.physicsFatal&&!s.physicsBusy&&!s.assetLoad.running&&!b.busy&&!b.draft&&b.live[asset]?.visible&&b.live[asset]?.runtimeId===id&&b.entries.some(e=>e.id===asset&&e.kind==='model');
+type BackpackState=ReturnType<typeof useBackpack.getState>;
+function livePoseActor(bag:BackpackState,asset:string,id:string){
+  const live=bag.live[asset];
+  return live?.runtimeId===id&&live.visible;
+}
+function acceptsPoseInput(asset:string,selected:string|null,presentation=useMmdVrStore.getState().presentation){
+  return selected===asset&&(presentation!=='xr'||!useHudWorldInput.getState().blocked);
+}
+function poseActorReady(asset:string,id:string,access:'bind'|'input'){
+  const bag=useBackpack.getState(),stage=useMmdVrStore.getState();
+  if(!room||!stage.overlayOpen||stage.physicsFatal||stage.physicsBusy||stage.assetLoad.running) return false;
+  if(bag.busy||bag.draft||!livePoseActor(bag,asset,id)) return false;
+  // Binding checks the library once. Tracked handles only query the live actor.
+  return access==='bind' ? bag.entries.some(e=>e.id===asset&&e.kind==='model')
+    : acceptsPoseInput(asset,bag.selected,stage.presentation);
+}
+export function poseInputReady(){
+  const {editing,assetId,runtimeId}=ui();
+  return editing&&assetId!==null&&runtimeId!==null&&poseActorReady(assetId,runtimeId,'input');
+}
+function presetEditor(asset:string,id:string){
+  const a=active;
+  return a?.asset===asset&&a.id===id&&!a.drag&&poseInputReady() ? a : null;
 }
 function bind(asset:string,id:string,editing:boolean){
-  if(!valid(asset,id))return false;
+  if(!poseActorReady(asset,id,'bind'))return false;
   if(active?.id===id&&active.asset===asset){usePoseSession.setState({editing});return true;}
   const wasPlaying=active?.wasPlaying||suspended?.wasPlaying||[...held.values()].some(e=>e.wasPlaying)||useMmdVrStore.getState().playing;
   const prior=held.get(id);if(prior&&prior.asset!==asset)return false;
@@ -57,7 +77,7 @@ function bind(asset:string,id:string,editing:boolean){
   room?.dirty();return true;
 }
 function begin(asset:string,id:string){
-  if(useBackpack.getState().selected!==asset)return false;
+  if(!acceptsPoseInput(asset,useBackpack.getState().selected))return false;
   if(suspended?.asset===asset&&suspended.id===id){suspended.editing=true;return false;} // wait for afterPhysics to bind
   const waiting=suspendedHeld.get(id);
   if(waiting?.asset===asset){
@@ -97,9 +117,16 @@ export const poseActions={begin,end:()=>finish(true),
   select(key:PoseKey){if(ui().editing&&!ui().dragging&&ui().keys.includes(key))usePoseSession.setState({selected:key});},
   canMove(key:PoseKey){return active?.solver.canMove(key)??false;},
   canBend(key:PoseKey){return active?.solver.canBend(key)??false;},
-  canPreset(id:PosePresetId){const a=active;return !!a&&ui().editing&&!a.drag&&useBackpack.getState().selected===a.asset&&!!valid(a.asset,a.id)&&a.solver.canPreset(id);},
+  availablePresets(asset:string,runtimeId:string,presets:readonly {id:PosePresetId}[]){
+    const supported=new Set<PosePresetId>();
+    const editor=presetEditor(asset,runtimeId);
+    if(!editor)return supported;
+    for(const {id} of presets) if(editor.solver.canPreset(id)) supported.add(id);
+    return supported;
+  },
   applyPreset(asset:string,runtimeId:string,id:PosePresetId){
-    const a=active;if(!a||a.asset!==asset||a.id!==runtimeId||!poseActions.canPreset(id))return false;
+    const a=presetEditor(asset,runtimeId);
+    if(!a||!a.solver.canPreset(id))return false;
     const changed=change(s=>s.applyPreset(id),true);usePoseSession.setState(locks(a.solver));return changed;
   },
   point(key:PoseKey,out:Vector3){return active?.solver.point(key,out)??false;},
@@ -144,7 +171,11 @@ export function mountPoseRoom(host:Room){
     if(room!==host)return;
     // Clearing a different actor's slot neither restarts the clock nor rebinds this rig.
     const unbinding=b.command?.type==='motion' && !b.command.file ? b.command.runtimeId : null;
-    const gone=(asset:string,id:string)=>b.busy&&(!unbinding||unbinding===id)||b.draft||!b.live[asset]?.visible||b.live[asset].runtimeId!==id||b.entries!==p.entries&&!b.entries.some(e=>e.id===asset);
+    const gone=(asset:string,id:string)=>{
+      if(b.busy&&(unbinding===null||unbinding===id)) return true;
+      if(b.draft||!livePoseActor(b,asset,id)) return true;
+      return b.entries!==p.entries&&!b.entries.some(e=>e.id===asset&&e.kind==='model');
+    };
     for(const [id,a] of held)if(gone(a.asset,id)){held.delete(id);host.close(id);host.dirty();}
     for(const [id,a] of suspendedHeld)if(gone(a.asset,id))suspendedHeld.delete(id);
     if(suspended&&gone(suspended.asset,suspended.id))suspended=null;
@@ -157,13 +188,13 @@ export function mountPoseRoom(host:Room){
   return {afterPhysics(){
     if(room!==host)return;
     for(const [id,a] of suspendedHeld){
-      suspendedHeld.delete(id);if(!valid(a.asset,id)||active?.id===id)continue;
+      suspendedHeld.delete(id);if(!poseActorReady(a.asset,id,'bind')||active?.id===id)continue;
       const solver=host.open(id);if(!solver)continue;
       solver.apply(a.pose);held.set(id,{asset:a.asset,id,solver,history:a.history,wasPlaying:a.wasPlaying,moved:false,drag:null});host.dirty(true,id);
     }
-    const saved=suspended;suspended=null;if(!saved||!valid(saved.asset,saved.id))return;
+    const saved=suspended;suspended=null;if(!saved)return;
     if(active&&active.id!==saved.id)return;
-    const editing=saved.editing&&useBackpack.getState().selected===saved.asset&&!useHudWorldInput.getState().blocked;
+    const editing=saved.editing&&acceptsPoseInput(saved.asset,useBackpack.getState().selected);
     if(!bind(saved.asset,saved.id,editing)||!active)return;
     active.solver.apply(saved.pose);active.history=saved.history;active.wasPlaying=saved.wasPlaying;
     usePoseSession.setState({selected:active.solver.keys.includes(saved.selected)?saved.selected:ui().selected,...locks(active.solver),canUndo:saved.history.length>0});host.dirty(true,saved.id);

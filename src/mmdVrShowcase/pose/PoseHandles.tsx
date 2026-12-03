@@ -7,9 +7,9 @@ import { useMmdVrStore } from '../mmdVrStore';
 import { carryPoseCenter, poseDial, screenPoseTranslation } from './poseGesture';
 import { PoseGuide, type PoseGuideUpdate } from './PoseGuide';
 import { confirmPosePress, posePicker, type PoseHit } from './posePick';
-import { xrPoseSampler } from './xrPoseSample';
+import { xrActionFrame, xrPoseSampler } from './xrPoseSample';
 import { poseHandleArt } from './poseHandleArt';
-import { poseActions, type PoseKey, usePoseSession } from './poseSession';
+import { poseActions, poseInputReady, type PoseKey, usePoseSession } from './poseSession';
 import { usePoseTool } from './poseTool';
 import { bindScreenPosePointer } from './screenPosePointer';
 import { FloorInputContext } from '../xr/floorInput';
@@ -20,13 +20,6 @@ type Drag = { id: number; assetId: string; runtimeId: string; target: Capture; s
 type XRPointer = ThreeEvent<PointerEvent> & { pointerState?: { inputSource?: XRInputSource } };
 const rays = { allow: ['ray'] };
 const noRaycast = () => null;
-
-function ready() {
-  const p = usePoseSession.getState(), b = useBackpack.getState(), s = useMmdVrStore.getState();
-  return p.editing && !!p.assetId && b.selected === p.assetId && b.live[p.assetId]?.runtimeId === p.runtimeId && b.live[p.assetId].visible
-    && !b.busy && !b.draft && s.overlayOpen && !s.assetLoad.running && !s.physicsBusy && !s.physicsFatal
-    && (s.presentation !== 'xr' || !useHudWorldInput.getState().blocked);
-}
 
 export function PoseHandles() {
   const runtimeId = usePoseSession(s => s.editing ? s.runtimeId : null);
@@ -57,7 +50,7 @@ function MountedHandles() {
   },[]);
 
   const acquire = useCallback((hit: PoseHit, ray: Ray, point: Vector3, id: number, target: Capture, source?: XRInputSource, grip?: Vector3, beganEmulated=false) => {
-    if (drag.current || !ready()) return false;
+    if (drag.current || !poseInputReady()) return false;
     const p = usePoseSession.getState(), joint = joints.current.get(hit.key);
     if (!joint?.visible || !p.keys.includes(hit.key) || !poseActions.point(hit.key,scratch.center)) return false;
     const looking = source ? gl.xr.getCamera() : camera;
@@ -93,7 +86,7 @@ function MountedHandles() {
 
   useFrame((_,__,frame) => {
     const group = root.current; if (!group) return;
-    group.visible = ready();
+    group.visible = poseInputReady();
     if (!group.visible) { release(true); return; }
     const d = drag.current;
     if (d?.source) {
@@ -122,7 +115,7 @@ function MountedHandles() {
   useLayoutEffect(() => {
     const canvas = gl.domElement;
     const unbindScreen = bindScreenPosePointer(canvas,camera,{
-      enabled: () => !gl.xr.isPresenting && ready() && !!root.current?.visible,
+      enabled: () => !gl.xr.isPresenting && poseInputReady() && !!root.current?.visible,
       target: () => root.current,
       begin: (mesh,ray,point,e) => acquire(mesh.userData.poseHit,ray,point,e.pointerId,canvas),
       owner: () => drag.current?.source ? undefined : drag.current?.id,
@@ -134,7 +127,7 @@ function MountedHandles() {
     const session = gl.xr.getSession();
     const xrVisible = () => { if (session?.visibilityState !== 'visible') cancel(); };
     const sources = (e: XRInputSourcesChangeEvent) => { const d = drag.current; if (d?.source && e.removed.includes(d.source)) cancel(); };
-    const changed = () => { if (drag.current && !ready()) cancel(); };
+    const changed = () => { if (drag.current && !poseInputReady()) cancel(); };
     const off = [useBackpack.subscribe(changed),useHudWorldInput.subscribe(changed),useMmdVrStore.subscribe((s,prev) => {
       if (s.entryEpoch !== prev.entryEpoch || s.prefs.scenery !== prev.prefs.scenery) cancel(); else changed();
     }),usePoseSession.subscribe(changed)];
@@ -151,20 +144,25 @@ function MountedHandles() {
   },[camera,gl,acquire,release,floorInput]);
 
   const ownsXR = (e: XRPointer) => drag.current?.source && e.pointerId===drag.current.id && e.pointerState?.inputSource===drag.current.source;
-  const eventFrame = (e: XRPointer) => (e.nativeEvent as unknown as Partial<XRInputSourceEvent>).frame;
+  const eventFrame = (e: XRPointer, source: XRInputSource) => {
+    const session = gl.xr.getSession();
+    const event = (e.nativeEvent as unknown as Partial<XRInputSourceEvent>).frame;
+    return session ? xrActionFrame(gl, session, source, event) : undefined;
+  };
   return <group ref={root} name="pose:handles" pointerEventsType={rays} pointerEventsOrder={.5} intersectChildren={false}
     raycast={(caster,out) => { if (root.current?.visible) pick(caster,joints.current,usePoseSession.getState().selected,out); }}
     onPointerDown={(e:XRPointer) => {
-      if (!gl.xr.isPresenting || e.pointerType!=='ray' || !ready() || e.button!==0) return;
+      if (!gl.xr.isPresenting || e.pointerType!=='ray' || !poseInputReady() || e.button!==0) return;
       e.stopPropagation(); const source=e.pointerState?.inputSource;
       if (drag.current || !root.current || source?.targetRayMode!=='tracked-pointer') return;
-      const sample=tracked(source,eventFrame(e));
+      const sample=tracked(source,eventFrame(e,source));
       if (!sample) return;
       const hit=confirmPosePress(pressCaster,root.current,sample.ray,e.object);
       if (hit) acquire(hit.object.userData.poseHit,sample.ray,hit.point,e.pointerId,e.target as unknown as Capture,source,sample.grip,sample.emulated);
     }} onPointerUp={(e:XRPointer) => {
       e.stopPropagation(); if (!ownsXR(e) || e.button!==0) return;
-      const d=drag.current!, sample=ready() && tracked(d.source!,eventFrame(e));
+      const d=drag.current!, source=d.source!;
+      const sample=poseInputReady() && tracked(source,eventFrame(e,source));
       const valid=sample && (d.beganEmulated || !sample.emulated);
       if (valid) d.update(sample.ray,0,sample.grip); release(!valid);
     }} onPointerCancel={(e:XRPointer) => { if (ownsXR(e)) release(true); }}

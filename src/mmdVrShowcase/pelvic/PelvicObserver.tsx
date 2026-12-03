@@ -9,6 +9,7 @@ import {PelvicLiveSection} from './Section';
 import {DepthHudReadout} from './StrokeReadout';
 import {PRIVATE_COLORS} from './palette';
 import type {PelvicRigHandle} from './PelvicRig';
+import {actorBinding} from './actorSamples';
 
 // Closing the controls frees the holding hand's grip. Leave the section beside
 // that actor: it can be read while moving the tool and never consumes a ray.
@@ -23,8 +24,8 @@ function SectionStand({assetId,runtimeId,rig}:{assetId:string;runtimeId:string}&
   const group=useRef<Group>(null),s=useMemo(()=>({eye:new Vector3(),look:new Vector3(),right:new Vector3(),up:new Vector3(0,1,0)}),[]);
   useFrame(({gl})=>{
     const live=useBackpack.getState().live[assetId],node=group.current;if(!node)return;
-    const {active,sample}=usePelvic.getState();
-    node.visible=active?.assetId===assetId&&active.runtimeId===runtimeId&&!!sample&&!!live?.visible&&live.runtimeId===runtimeId&&
+    const sPelvic=usePelvic.getState(),a=actorBinding(sPelvic,assetId,runtimeId);
+    node.visible=!!a?.running&&!!sPelvic.sample&&!!live?.visible&&live.runtimeId===runtimeId&&
       gl.xr.isPresenting&&!!rig.current?.getObserverAnchor(node.position);if(!node.visible)return;
     gl.xr.getCamera().getWorldPosition(s.eye);
     const b=live.bounds;

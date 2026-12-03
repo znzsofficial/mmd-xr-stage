@@ -10,6 +10,7 @@ import type { PhysicsPoseDisplay } from './physicsPoseDisplay';
 import { fitPoseSkirt } from './poseSkirtClearance';
 import { FINGERTIP_MASK, TrackedPressure } from './trackedPressure';
 import { fitSleeveClearance } from './sleeveClearance';
+import { releaseAll } from './cleanup';
 
 export type ActorDisplayEntry = RuntimeEntry & {
   actorBinding?: RoomActorBinding;
@@ -51,12 +52,17 @@ export function restorePoseBeforeFrame(entry: ActorDisplayEntry, physicsOn: bool
 // A new evaluator or explicit physics reset must not inherit any filter history.
 export function clearPoseForRebind(entry: ActorDisplayEntry) {
   entry.skirtRefitPending=false;
-  entry.poseSkirt?.clear();
-  restoreBodyLayers(entry);
-  entry.chest?.reset();
-  entry.sleeveClearance?.reset();
-  entry.fingertip?.reset();
-  entry.physicsDisplay?.restore(true);
+  releaseAll('Failed to restore MMD display layers', [
+    () => entry.poseSkirt?.clear(),
+    () => entry.sleeveClearance?.restore(),
+    () => entry.chest?.restore(),
+    () => entry.bodyDisplay?.restore(),
+    () => entry.wardrobe?.restore(),
+    () => entry.chest?.reset(),
+    () => entry.sleeveClearance?.reset(),
+    () => entry.fingertip?.reset(),
+    () => entry.physicsDisplay?.restore(true),
+  ]);
 }
 
 export function restoreHiddenPose(entry: ActorDisplayEntry) {
@@ -69,13 +75,17 @@ export function restoreHiddenPose(entry: ActorDisplayEntry) {
 }
 
 export function releaseRemovedPose(entry: ActorDisplayEntry) {
-  entry.sleeveClearance?.reset();
-  entry.fingertip?.reset();
-  entry.chest?.restore();
-  entry.bodyDisplay?.restore();
+  const fingertip = entry.fingertip;
   entry.fingertip = null;
   entry.fingertipFit = undefined;
   // Wardrobe restoration belongs to model disposal, after the backend is released.
+  releaseAll('Failed to release MMD display layers', [
+    () => entry.sleeveClearance?.reset(),
+    () => fingertip?.reset(),
+    () => entry.chest?.restore(),
+    () => entry.bodyDisplay?.restore(),
+    () => entry.physicsDisplay?.restore(true),
+  ]);
 }
 
 export type RecordSkirtWork = (phase:'fit'|'display', ms:number)=>void;

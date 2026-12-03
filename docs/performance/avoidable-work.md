@@ -15,7 +15,7 @@
 
 **玩家目标：**保持眼图、衣着、表情和物理精度，让人站在原机位看同一段舞时少做 GPU 工作。这项只针对可选的 WebGPU XR。
 
-**实际链路。** [舞台](../../scripts/webgpu-actor/stageActorBackend.js)已把两眼、多人共用的材质准备合到每跟踪帧至多一次。但只要这次需要准备，[loader 仍遍历已挂接的模型](https://github.com/znzsofficial/three-mmd-loader/blob/c4d56e8/src/webgpu/pipeline.ts#L318-L337)，[写权重并提交稀疏形态计算](https://github.com/znzsofficial/three-mmd-loader/blob/c4d56e8/src/webgpu/sparse-morph-runtime.ts#L139-L161)。骨骼随舞移动，不意味着这一步蒙皮之前的顶点／UV 偏移也在变。
+**实际链路。** [舞台](../../src/mmdVrShowcase/xr/webgpu/stageActorBackend.ts)已把两眼、多人共用的材质准备合到每跟踪帧至多一次。但只要这次需要准备，[loader 仍遍历已挂接的模型](https://github.com/znzsofficial/three-mmd-loader/blob/c4d56e8/src/webgpu/pipeline.ts#L318-L337)，[写权重并提交稀疏形态计算](https://github.com/znzsofficial/three-mmd-loader/blob/c4d56e8/src/webgpu/sparse-morph-runtime.ts#L139-L161)。骨骼随舞移动，不意味着这一步蒙皮之前的顶点／UV 偏移也在变。
 
 [已有两组不同口径的证据](./README.md#webgpu-单人播舞)：30,653 顶点的原件，在固定舞段的 240 次求值里，239 对相邻权重完全相同。若首帧算一次、没有外部写入，单是位置输出理论上可少处理 `239 × 30,653 = 7,326,067` 个顶点。另一组实际双眼回放中，1,205 帧里有 1,137 帧在权重不变时仍观察到 Three compute；后者是整组计数，并非每次都已归因给形态。
 

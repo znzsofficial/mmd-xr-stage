@@ -1,12 +1,11 @@
-import {portalRooms} from './catalog';
+import {portalSlots} from './catalog';
 import {COURT_PIERS} from './ObservatoryLayout';
 
 // Two wings around the landing rose, with a clear aisle under the old orrery.
-// Atlas cells follow the same destination order as the doorway geometry.
-export const courtPortals=portalRooms.map((room,cell)=>{
-  const a=[-18,18,-43,43,-68,68][cell]*Math.PI/180;
+export const courtPortals=Object.entries(portalSlots).map(([cell,{room,angle}])=>{
+  const a=angle*Math.PI/180;
   const x=4.42*Math.sin(a),z=-4.42*Math.cos(a);
-  return {room,cell,x,z,yaw:Math.atan2(-x,2.4-z),w:1.44,d:.38,top:2.45};
+  return {room,cell:Number(cell),x,z,yaw:Math.atan2(-x,2.4-z),w:1.44,d:.38,top:2.45};
 });
 type Point={x:number;y:number;z:number};
 type Obstacle={x:number;z:number;yaw:number;w:number;d:number;top:number};

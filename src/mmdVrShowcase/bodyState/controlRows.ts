@@ -1,5 +1,6 @@
 export type Action = { label: string; short?:string; run: () => void; active?: boolean; primary?: boolean; disabled?: boolean; quiet?: boolean; danger?:boolean };
-export type Field = { kind: 'field'; label: string; formatted: string; value: number; min: number; max: number; step: number; change: (n: number) => void; disabled?: boolean; scrub?: boolean };
+export type Field = { kind: 'field'; label: string; formatted: string; value: number; min: number; max: number;
+  step: number; screenStep?:number; change: (n: number) => void; disabled?: boolean; scrub?: boolean };
 export type BreastReading = {
   kind: 'breast'; caption: string; detail: string; readings: {label: string; value: string}[]; fullness: Field;
 };

@@ -10,3 +10,4 @@ export type PropView = {
   HeldEffect?:ComponentType<FrameEffectProps>;
   Station?:ComponentType;
 };
+export type ScreenPropView = PropView & Required<Pick<PropView, 'outlet' | 'HeldEffect'>>;

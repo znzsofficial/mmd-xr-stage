@@ -37,12 +37,11 @@ export async function captureRetainedFluid(){
         const canvas=await mounted(part,angle),full=scaled(canvas);
         // The first shot already shows near full while the dose destination is
         // the OTHER compartment. Observe real drain, then drain the other one.
-        setProfile({...usePelvic.getState().byAsset[id],container:key});
-        if(!drainPelvic(id,capacity[key]-2))throw Error('First drain rejected');
+        if(!drainPelvic(id,key,capacity[key]-2))throw Error('First drain rejected');
         const low=await nextFrame(canvas,full);
-        if(!drainPelvic(id,1))throw Error('Second drain rejected');const empty=await nextFrame(canvas,low);
+        if(!drainPelvic(id,key))throw Error('Second drain rejected');const empty=await nextFrame(canvas,low);
         const current=usePelvic.getState().byAsset[id];if(current.fluid[key]!==0||current.fluid[other]!==capacity[other])throw Error('Drain crossed compartments');
-        setProfile({...current,container:other});if(!drainPelvic(id,capacity[other]))throw Error('Control drain rejected');
+        if(!drainPelvic(id,other,capacity[other]))throw Error('Control drain rejected');
         // Remount so equality cannot pass by comparing an obsolete bitmap.
         await tab('vulva');await tab(part);const isolated=scaled(await mounted(part,angle));
         const small=changed(low.pixels,empty.pixels),near=changed(full.pixels,empty.pixels),cross=changed(isolated.pixels,empty.pixels);

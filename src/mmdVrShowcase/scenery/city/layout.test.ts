@@ -4,7 +4,7 @@ import {roomLinks,RoomGate} from '../connections';
 import {resolvePlacementHeight,roomPickDecks,visiblePick} from '../placementAreas';
 import {tourShots} from '../roomViews';
 import {cityLinks} from './connections';
-import {CITY_ORIGINS,cityDecks,type CityVenue} from './site';
+import {CITY_ORIGINS,cityDecks,cityVenues,type CityVenue} from './site';
 
 const station='seasideTerminus';
 const marks:Record<CityVenue,readonly (readonly [number,number])[]>={
@@ -30,8 +30,8 @@ it.each(Object.keys(marks) as CityVenue[])('walks the whole paved route to %s an
 });
 
 it('has one screen arrival for each directed doorway, with original heading and a distinct reverse threshold',()=>{
-  expect(cityLinks).toHaveLength(8);
-  for(const room of Object.keys(marks) as CityVenue[]){
+  expect(cityLinks).toHaveLength(2*cityVenues.length);
+  for(const room of cityVenues){
     const o=CITY_ORIGINS[room],into=cityLinks.find(l=>l.to===room)!,out=cityLinks.find(l=>l.from===room)!;
     expect(roomLinks.filter(l=>l.from===station&&l.to===room)).toEqual([into]);
     expect(roomLinks.filter(l=>l.from===room&&l.to===station)).toEqual([out]);

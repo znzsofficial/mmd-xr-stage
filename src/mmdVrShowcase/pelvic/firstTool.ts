@@ -4,18 +4,19 @@ import {useMmdVrStore} from '../mmdVrStore';
 import {useStagePlay} from '../play/stagePlay';
 import {assignPelvic,enablePelvic,usePelvic,type PelvicMode} from './store';
 import type {Hand} from '../play/propCatalog';
+import {canEditPelvicControls} from './controlOwner';
 
 /** The first click both opts in and asks for the chosen tool. The room can
  * only report its fitted opening on a subsequent frame. The sheet owns this
  * one-shot request; cancelling never undoes the player's opt-in. */
 export function prepareFirstTool(assetId:string,runtimeId:string,source:'screen'|'xr',mode:PelvicMode='standManual',hand?:Hand){
   const stage=useMmdVrStore.getState(),play=useStagePlay.getState();
+  const owner={assetId,runtimeId,source,entryEpoch:stage.entryEpoch,scenery:stage.prefs.scenery};
   const valid=()=>{
-    const s=useMmdVrStore.getState(),b=useBackpack.getState(),p=useStagePlay.getState();
-    return (typeof document==='undefined'||!document.hidden)&&s.overlayOpen&&s.presentation===source&&s.entryEpoch===stage.entryEpoch&&s.prefs.scenery===stage.prefs.scenery&&
-      !s.assetLoad.running&&!s.physicsBusy&&!s.physicsFatal&&b.selected===assetId&&b.live[assetId]?.visible&&
-      b.live[assetId].runtimeId===runtimeId&&!b.busy&&!b.draft&&p.stand===play.stand&&p.held===play.held&&p.character===play.character&&
-      (source!=='xr'||!useHudWorldInput.getState().blocked);
+    const p=useStagePlay.getState();
+    const inputBlocked=(typeof document!=='undefined'&&document.hidden)||source==='xr'&&useHudWorldInput.getState().blocked;
+    return canEditPelvicControls(owner,useMmdVrStore.getState(),useBackpack.getState(),inputBlocked)&&
+      p.stand===play.stand&&p.held===play.held&&p.character===play.character;
   };
   const off:(()=>void)[]=[];
   const cancel=()=>{while(off.length)off.pop()!();};

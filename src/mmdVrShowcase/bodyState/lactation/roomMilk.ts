@@ -6,24 +6,23 @@ import { useMmdVrStore } from '../../mmdVrStore';
 import {debitActorMilk, useBodyState} from '../store';
 import { createMilkDroplets } from './droplets';
 import type {OutletDetail} from './outlets';
-import { subscribeMilkEffects } from './events';
+import { subscribeMilkClear } from './events';
 import {publishOutlets, releaseMilk, retireMilkReading, useMilkInteraction, type MilkPanel, type OutletState, type Side} from './interaction';
 
 type Runtime = Pick<MmdRuntimeHandle,'getModelRoot'|'sampleMilkOutlet'>;
-const frameGap=.50,betweenFramesMaxAge=.20;
+const frameGap=.50;
 const sides=['left','right'] as const, beat=.16, dose=.034;
 
-/** Button offers arrive between renders. Only the last visible, evaluated
- * instance can accept one. No file, renderer, or active pose escapes this room. */
+/** A hold only debits and draws on a visible, evaluated frame of its actor. */
 export function mountRoomMilk(scene:Scene, gl:WebGLRenderer, runtime:Runtime, isRoomStale:()=>boolean){
   let assetId:string|null=null, runtimeId:string|null=null, root:Object3D|null=null, lastFrame=-Infinity;
   let session:XRSession|null=null, ended:XRSession|null=null, contextLost=false, disposed=false;
   const room={},interaction=useMilkInteraction.getState;
   let lastProbe=-Infinity,previousHold:ReturnType<typeof interaction>['hold']=null,elapsed=0;
   const flowing={left:false,right:false};
-  const profile=(s:ReturnType<typeof useBodyState.getState>,id=assetId)=>id?(s.draft?.assetId===id?s.draft.value:s.byAsset[id]):undefined;
-  // Read each skinned/occlusion result once per evaluated frame. Between
-  // frames (legacy presses or material changes) always take a fresh sample.
+  const profile=(s:ReturnType<typeof useBodyState.getState>)=>assetId?s.byAsset[assetId]:undefined;
+  // Read each skinned/occlusion result once per evaluated frame. Material
+  // invalidation between frames still takes a fresh sample for existing drops.
   const port=()=>({frame:-1,ok:false,pos:new Vector3(),axis:new Vector3(),detail:{} as OutletDetail});
   const samples={left:[port(),port()],right:[port(),port()]};let evaluating=false,stamp=0;
   function sample(side:Side,confirmed:boolean,pos:Vector3,axis:Vector3,size?:{span?:number}){
@@ -37,8 +36,8 @@ export function mountRoomMilk(scene:Scene, gl:WebGLRenderer, runtime:Runtime, is
     if(cache.ok){pos.copy(cache.pos);axis.copy(cache.axis);if(size)size.span=cache.detail.span;}return cache.ok;
   }
   const drops=createMilkDroplets(scene,(side,pos,normal,size)=>{
-    const p=profile(useBodyState.getState()),confirmed=side==='left'?p?.bareLeft:p?.bareRight;
-    return sample(side,confirmed===true,pos,normal,size);
+    const p=profile(useBodyState.getState());if(!p?.lactating)return false;
+    return sample(side,side==='left'?p.bareLeft:p.bareRight,pos,normal,size);
   });
   function interrupt(){
     if(root)drops.clear();
@@ -88,15 +87,7 @@ export function mountRoomMilk(scene:Scene, gl:WebGLRenderer, runtime:Runtime, is
       retireMilkReading(room);lastProbe=-Infinity;drops.advance(0);
     }
   });
-  const stopEvents=subscribeMilkEffects(e=>{
-    if(e.kind==='clear'){if(e.assetId===assetId)drops.clear();return;}
-    if(!root||e.assetId!==assetId||e.runtimeId!==runtimeId)return false;
-    const b=useBackpack.getState(),live=b.live[e.assetId];
-    if(blocked()||pending(e.runtimeId)||performance.now()-lastFrame>betweenFramesMaxAge*1000||b.selected!==assetId||!live?.visible||live.runtimeId!==runtimeId||
-       !b.entries.some(entry=>entry.id===assetId&&entry.kind==='model')||visibleRoot(e.runtimeId)!==root||gl.getContext?.()?.isContextLost?.()||
-      (useMmdVrStore.getState().presentation==='xr'&&(!session||session===ended||gl.xr.getSession()!==session||session.visibilityState!=='visible'))){interrupt();return false;}
-    return drops.emit(e.side,e.amount);
-  });
+  const stopClear=subscribeMilkClear(id=>{if(id===assetId)drops.clear();});
   const point=new Vector3(),axis=new Vector3();
   function probe(side:Side):OutletState{
     const p=useBodyState.getState().byAsset[assetId!],bare=side==='left'?p?.bareLeft:p?.bareRight;
@@ -136,7 +127,7 @@ export function mountRoomMilk(scene:Scene, gl:WebGLRenderer, runtime:Runtime, is
     if(!debit){releaseMilk(hold);return;}hold.debited=debit.left>0||debit.right>0;
     for(const side of selected){
       if(interaction().hold!==hold)return;
-      if(interaction().reading?.[side]==='ready'&&debit[side]>0)drops.emit(side,debit[side],true);
+      if(interaction().reading?.[side]==='ready'&&debit[side]>0)drops.emit(side,debit[side]);
       if(stock[side]<=dose)flowing[side]=false; // refilling after empty doesn't re-arm a held side
     }
     if(!flowing.left&&!flowing.right)releaseMilk(hold);
@@ -148,9 +139,8 @@ export function mountRoomMilk(scene:Scene, gl:WebGLRenderer, runtime:Runtime, is
       // Ordinary stage roaming (including a selected, configured actor) does
       // not need an extra XR pose, root walk, or garment/skin sampling pass.
       const panel=interaction().panel,watch=panel&&panel.assetId===id&&live&&panel.runtimeId===live.runtimeId?panel:null;
-      if(!drops.active&&!(watch&&profile(useBodyState.getState(),watch.assetId)?.lactating)){
-        const body=useBodyState.getState(),editing=id&&(body.inspection?.assetId===id||body.draft?.assetId===id);
-        if(!editing||!profile(body,id)?.lactating){if(root)interrupt();return;}
+      if(!drops.active&&!(watch&&useBodyState.getState().byAsset[watch.assetId]?.lactating)){
+        if(root)interrupt();return;
       }
       if(!id||!live||!live.visible||!runtime.sampleMilkOutlet||blocked()||pending(live.runtimeId)||!(dt>=0&&dt<frameGap)){interrupt();return;}
       if(useMmdVrStore.getState().presentation==='xr'){
@@ -167,7 +157,7 @@ export function mountRoomMilk(scene:Scene, gl:WebGLRenderer, runtime:Runtime, is
       try{drops.advance(dt);if(watch)advancePanel(watch,dt,now,frame);}finally{evaluating=false;}
     },
     dispose(){
-      disposed=true;stopEvents();stopStage();stopBag();stopBody();stopHud();stopPress();bindSession(null);interrupt();drops.dispose();
+      disposed=true;stopClear();stopStage();stopBag();stopBody();stopHud();stopPress();bindSession(null);interrupt();drops.dispose();
       gl.domElement?.removeEventListener('webglcontextlost',lost);gl.domElement?.removeEventListener('webglcontextrestored',restored);
       document.removeEventListener('visibilitychange',interrupt);window.removeEventListener('pagehide',interrupt);window.removeEventListener('blur',interrupt);
     },

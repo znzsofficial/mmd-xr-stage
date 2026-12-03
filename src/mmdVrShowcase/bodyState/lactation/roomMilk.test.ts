@@ -4,9 +4,8 @@ import { Group, InstancedMesh, Matrix4, Scene, Vector3, type WebGLRenderer } fro
 import { clearBackpack, syncBackpackFiles, useBackpack } from '../../backpack/store';
 import { useMmdVrStore } from '../../mmdVrStore';
 import {advanceLiveBodies,setActorMilk,useBodyState} from '../store';
-import {openMilkPanel,pressMilk,releaseMilk,useMilkInteraction} from './interaction';
+import {openMilkPanel,pressMilk,releaseMilk,useMilkInteraction,type MilkMode} from './interaction';
 import { DEFAULT_BODY_PROFILE } from '../data';
-import { clearMilkEffects, offerMilkDrain } from './events';
 import { mountRoomMilk } from './roomMilk';
 
 let dispose:(()=>void)|null=null;
@@ -30,66 +29,80 @@ function fixture(xr=false){
   const room=mountRoomMilk(scene,gl,{sampleMilkOutlet:sample,getModelRoot},()=>!useMmdVrStore.getState().overlayOpen);
   dispose=room.dispose;
   const tick=(dt=1/90)=>{now+=dt*1000;room.advance(dt,xr?frame:undefined);};
-  const emit=(side:'left'|'right'='left',amount=.25)=>offerMilkDrain({kind:'drain',assetId,runtimeId,side,amount});
+  const panel={assetId,runtimeId},source={} as XRInputSource;
+  const press=(mode:MilkMode='left')=>pressMilk(panel,mode,()=>true,xr?source:undefined);
   const mesh=()=>scene.getObjectByName('body:milk-droplets') as InstancedMesh|undefined;
   const matrix=(i=0)=>{const m=new Matrix4();mesh()!.getMatrixAt(i,m);return m;};
-  return {scene,room,assetId,runtimeId,live,tick,emit,sample,hidden,session,gl,actor,mesh,matrix,getModelRoot,getViewerPose,get count(){return mesh()?.count??0;},
+  return {scene,room,assetId,runtimeId,live,tick,panel,press,sample,hidden,session,gl,actor,mesh,matrix,getModelRoot,getViewerPose,
+    stock:()=>useBodyState.getState().byAsset[assetId],get count(){return mesh()?.count??0;},
     idle:(ms:number)=>{now+=ms;},track:(t:boolean)=>{track=t;},replace:()=>{actor.removeFromParent();actor=new Group();scene.add(actor);}};
 }
 
 it('forms a small bead even for the last fraction, follows the evaluated side until release, then falls independently in world space',()=>{
-  const f=fixture();expect(f.emit()).toBe(false);f.tick();expect(f.emit('left',.00001)).toBe(true);
-  expect(f.count).toBe(1);const at=new Vector3().setFromMatrixPosition(f.matrix()),small=f.matrix().elements[0];
-  f.actor.position.x=.3;f.actor.rotation.y=Math.PI/2;f.actor.scale.setScalar(1.4);f.tick(.1);
-  const following=new Vector3().setFromMatrixPosition(f.matrix());expect(following.x).toBeGreaterThan(at.x+.35);
-  expect(following.y).toBeGreaterThan(at.y+.45);f.tick(.101);
-  const released=new Vector3().setFromMatrixPosition(f.matrix());f.actor.position.x+=2;f.tick(.1);
-  const airborne=new Vector3().setFromMatrixPosition(f.matrix());expect(airborne.x-released.x).toBeCloseTo(.0042,4);
-  expect(released.y-airborne.y).toBeCloseTo(.05,3);expect(f.count).toBe(1);
-  f.tick(.15);f.tick(.15);expect(f.count).toBe(0);
-  expect(f.emit('right',.25)).toBe(true);expect(f.matrix().elements[0]).toBeGreaterThan(small);f.tick(.12);f.tick(.12);expect(f.count).toBe(2);
-  expect(f.sample.mock.calls.at(-1)?.[1]).toBe('right');clearMilkEffects(f.assetId);f.tick();expect(f.count).toBe(0);
+  const f=fixture(),close=openMilkPanel(f.panel);
+  try{
+    useBodyState.setState({byAsset:{[f.assetId]:{...f.stock(),left:.00001}}});
+    expect(f.press()).toBeNull();f.tick();expect(f.press()).not.toBeNull();f.tick();
+    expect(f.stock().left).toBe(0);expect(f.count).toBe(1);
+    const at=new Vector3().setFromMatrixPosition(f.matrix()),small=f.matrix().elements[0];
+    f.actor.position.x=.3;f.actor.rotation.y=Math.PI/2;f.actor.scale.setScalar(1.4);f.tick(.1);
+    const following=new Vector3().setFromMatrixPosition(f.matrix());expect(following.x).toBeGreaterThan(at.x+.35);
+    expect(following.y).toBeGreaterThan(at.y+.45);f.tick(.101);
+    const released=new Vector3().setFromMatrixPosition(f.matrix());f.actor.position.x+=2;f.tick(.1);
+    const airborne=new Vector3().setFromMatrixPosition(f.matrix());expect(airborne.x-released.x).toBeCloseTo(.012,4);
+    expect(released.y-airborne.y).toBeCloseTo(.05,3);expect(f.count).toBe(1);
+    f.tick(.15);f.tick(.15);expect(f.count).toBe(0);
+    const hold=f.press('right');expect(hold).not.toBeNull();f.tick();releaseMilk(hold);
+    expect(f.matrix().elements[0]).toBeGreaterThan(small);f.tick(.12);f.tick(.12);expect(f.count).toBe(1);
+    expect(f.sample.mock.calls.at(-1)?.[1]).toBe('right');
+    setActorMilk(f.panel,{lactating:false});expect(f.count).toBe(0);
+  }finally{close();}
 });
 
-it('rejects uncertain poses and uses only this side’s current exposure confirmation, including withdrawal and saved fallback',()=>{
-  const f=fixture();f.tick();f.sample.mockImplementation((_id,side,p,n,bare)=>{p.set(side==='left'?.1:-.1,1,0);n.set(0,0,1);return side==='left'||bare===true;});
-  expect(f.emit('right')).toBe(false);expect(f.emit('left')).toBe(true);clearMilkEffects(f.assetId);
-  const saved={...DEFAULT_BODY_PROFILE,lactating:true,bareLeft:false,bareRight:true};
-  useBodyState.setState({byAsset:{[f.assetId]:saved}});f.tick();expect(f.count).toBe(0);
-  expect(f.emit('right',.04)).toBe(true);useBodyState.setState({draft:{assetId:f.assetId,value:{...saved,bareLeft:true,bareRight:false}}});
-  expect(f.count).toBe(0);expect(f.emit('right')).toBe(false);expect(f.emit('left',.04)).toBe(true);
-  useBodyState.setState({draft:null});f.tick();expect(f.count).toBe(1); // Explicit left outlet is independent of the override.
-  f.sample.mockImplementation((_id,_side,p,n)=>{p.set(0,0,NaN);n.set(0,0,1);return true;});f.tick();expect(f.count).toBe(0);
-  expect(f.emit()).toBe(false);f.sample.mockReturnValue(false);f.tick();expect(f.count).toBe(0);
+it('debits a blocked side without queuing an effect; only a fresh verified hold can draw later',()=>{
+  const f=fixture(),close=openMilkPanel(f.panel);
+  f.sample.mockImplementation((_id,side,p,n,bare)=>{p.set(side==='left'?.1:-.1,1,0);n.set(0,0,1);return side==='left'||bare===true;});
+  const pressRight=()=>{const hold=f.press('right');expect(hold).not.toBeNull();f.tick();releaseMilk(hold);};
+  try{
+    f.tick();pressRight();expect(f.stock().right).toBeCloseTo(.466);expect(f.count).toBe(0);
+    setActorMilk(f.panel,{bareRight:true});f.tick();expect(f.count).toBe(0);
+    pressRight();expect(f.stock().right).toBeCloseTo(.432);expect(f.count).toBe(1);
+    f.sample.mockImplementation((_id,_side,p,n)=>{p.set(0,0,NaN);n.set(0,0,1);return true;});
+    f.tick();expect(f.count).toBe(0);
+    const saved=f.stock();
+    useBodyState.setState({draft:{assetId:f.assetId,value:{...saved,left:.2}}});f.tick();
+    expect(f.press()).toBeNull();expect(f.stock()).toBe(saved);
+  }finally{close();}
 });
 
-it('does no garment sampling, XR tracking or render allocation while roaming past a configured actor',()=>{
-  const f=fixture(true);useBodyState.setState({inspection:null});
+it('does no garment sampling, XR tracking or render allocation outside the interaction, even when inspecting a configured actor',()=>{
+  const f=fixture(true);
   for(let i=0;i<90;i++)f.tick();
   expect(f.sample).not.toHaveBeenCalled();expect(f.getViewerPose).not.toHaveBeenCalled();expect(f.getModelRoot).not.toHaveBeenCalled();expect(f.mesh()).toBeUndefined();
-  useBodyState.setState({inspection:{assetId:f.assetId,runtimeId:f.runtimeId}});f.tick();
-  expect(f.getViewerPose).toHaveBeenCalledOnce();expect(f.sample).not.toHaveBeenCalled();
 });
 
-it('clears synchronously on transient selection/hide, rejects stale runtime roots and never catches up after frame stalls',()=>{
-  const f=fixture();f.tick();expect(f.emit()).toBe(true);
-  useBackpack.setState({selected:null});useBackpack.setState({selected:f.assetId});expect(f.count).toBe(0);expect(f.emit()).toBe(false);
-  f.tick();expect(f.emit()).toBe(true);useMmdVrStore.getState().enqueueVisibilityToggle(f.runtimeId);expect(f.count).toBe(0);
-  useMmdVrStore.getState().takeVisibilityToggles();f.tick();expect(f.emit()).toBe(true);
-  f.replace();expect(f.emit()).toBe(false);expect(f.count).toBe(0);f.tick();expect(f.count).toBe(0);
-  expect(f.emit()).toBe(true);f.idle(500);expect(f.emit()).toBe(false);f.tick(.6);expect(f.count).toBe(0);expect(f.emit()).toBe(false);
-  f.tick();expect(f.emit()).toBe(true);f.hidden.mockReturnValue(true);document.dispatchEvent(new Event('visibilitychange'));f.hidden.mockReturnValue(false);
-  expect(f.emit()).toBe(false);f.tick();expect(f.count).toBe(0);expect(f.emit()).toBe(true);
-  f.room.dispose();expect(f.mesh()).toBeUndefined();expect(f.emit()).toBe(false);dispose=null;
+it('clears on a pending visibility change and never carries a hold over to a replacement with the same runtime ID',()=>{
+  const f=fixture(),close=openMilkPanel(f.panel);
+  try{
+    f.tick();expect(f.press()).not.toBeNull();f.tick();expect(f.count).toBe(1);
+    useMmdVrStore.getState().enqueueVisibilityToggle(f.runtimeId);expect(f.count).toBe(0);
+    expect(useMilkInteraction.getState().hold).toBeNull();useMmdVrStore.getState().takeVisibilityToggles();
+    f.tick();expect(f.press()).not.toBeNull();f.tick();const before=f.stock();
+    f.replace();f.tick(.2);expect(f.count).toBe(0);expect(f.stock()).toBe(before);
+    expect(useMilkInteraction.getState().hold).toBeNull();
+    expect(f.press()).not.toBeNull();f.tick();expect(f.stock().left).toBeLessThan(before.left);expect(f.count).toBe(1);
+  }finally{close();}
 });
 
-it('requires a tracked XR frame in the current visible session; a hidden→visible transition or context loss cannot replay',()=>{
-  const f=fixture(true);f.tick();expect(f.emit()).toBe(true);
-  f.track(false);f.tick();expect(f.count).toBe(0);expect(f.emit()).toBe(false);f.track(true);f.tick();expect(f.count).toBe(0);
-  expect(f.emit()).toBe(true);f.session.dispatchEvent(new Event('visibilitychange'));expect(f.count).toBe(0);expect(f.emit()).toBe(false);
-  f.tick();expect(f.emit()).toBe(true);f.gl.domElement.dispatchEvent(new Event('webglcontextlost'));f.tick();expect(f.count).toBe(0);expect(f.emit()).toBe(false);
-  f.gl.domElement.dispatchEvent(new Event('webglcontextrestored'));f.tick();expect(f.emit()).toBe(true);
-  f.session.dispatchEvent(new Event('end'));f.tick();expect(f.emit()).toBe(false);expect(f.count).toBe(0);
+it('does not replay an XR hold after context recovery or a session end',()=>{
+  const f=fixture(true),close=openMilkPanel(f.panel);
+  try{
+    f.tick();expect(f.press()).not.toBeNull();f.tick();const before=f.stock();
+    f.gl.domElement.dispatchEvent(new Event('webglcontextlost'));expect(f.count).toBe(0);
+    f.gl.domElement.dispatchEvent(new Event('webglcontextrestored'));f.tick();expect(f.stock()).toBe(before);
+    expect(f.press()).not.toBeNull();f.session.dispatchEvent(new Event('end'));f.tick();
+    expect(f.press()).toBeNull();expect(f.count).toBe(0);expect(f.stock()).toBe(before);
+  }finally{close();}
 });
 
 it('checks both displayed sides before pressing; beats debit actual stock, never schedule another bead on release, and survive observation',()=>{
@@ -122,6 +135,7 @@ it('revokes the complete held clock on tracking/pose loss, coverage, stalls, hid
       ()=>{f.session.dispatchEvent(Object.assign(new Event('inputsourceschange'),{removed:[source]}));},
       ()=>{f.sample.mockReturnValueOnce(false).mockReturnValueOnce(false);f.tick();},
       ()=>{useBackpack.setState({live:{[f.assetId]:{...f.live,visible:false}}});useBackpack.setState({live:{[f.assetId]:f.live}});},
+      ()=>{f.hidden.mockReturnValue(true);document.dispatchEvent(new Event('visibilitychange'));f.hidden.mockReturnValue(false);},
       ()=>{window.dispatchEvent(new Event('blur'));},()=>f.room.dispose()]){
       f.tick();expect(pressMilk(panel,'left',()=>tracked,source)).not.toBeNull();f.tick();f.tick(.11);const before=stock();interrupt();
       expect(useMilkInteraction.getState().hold).toBeNull();for(let i=0;i<5;i++)f.tick(.12);expect(stock()).toBe(before);expect(f.count).toBe(0);

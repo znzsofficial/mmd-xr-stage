@@ -1,8 +1,10 @@
 import { Matrix4, Quaternion, Vector3, type Object3D, type Scene } from 'three';
 import type { MmdPhysicsRigidBodyShape } from '@yohawing/three-mmd-loader/physics';
 import { PARK_Y } from '../mmdRuntime/colliderReentry';
+import { observeHeldSource } from './heldInput';
 import { centerZ } from './siliconeProfile';
-import type { Hand, Toy } from './propCatalog';
+import type { Toy } from './propCatalog';
+import type { HeldToy } from './stagePlay';
 import { eggUnitSize } from './remote/eggSocket';
 import { eggCapsule, wearableIn, type WearableCollider } from './remote/wearableCollider';
 
@@ -36,22 +38,32 @@ export function propColliderShape(slot:number,inverseModelScale:number,wearer?:O
 }
 
 const heldByScene=new WeakMap<Scene,Object3D>();
-/** No traversal of the stage or retention of an XRFrame beyond its producing holder. */
-export function mountHeldColliderSource(scene:Scene,root:Object3D,session:XRSession|null){
-  heldByScene.set(scene,root);
-  const invalidate=()=>{root.userData.propFrame=null;root.userData.trackingEpoch=(root.userData.trackingEpoch??0)+1;};
-  session?.addEventListener('visibilitychange',invalidate);
-  session?.addEventListener('inputsourceschange',invalidate);
-  session?.addEventListener('end',invalidate);
-  return ()=>{invalidate();session?.removeEventListener('visibilitychange',invalidate);session?.removeEventListener('inputsourceschange',invalidate);
-    session?.removeEventListener('end',invalidate);if(heldByScene.get(scene)===root)heldByScene.delete(scene);};
+export function invalidateHeldPose(root:Object3D){
+  const data=root.userData;
+  if(data.propFrame)data.trackingEpoch=(data.trackingEpoch??0)+1;
+  data.propFrame=null;
+  data.propUsable=false;
+  data.gamepad=null;
 }
 
-type Owner={toy:Toy;hand:Hand};
+/** No traversal of the stage or retention of an XRFrame beyond its producing holder. */
+export function mountHeldColliderSource(scene:Scene,root:Object3D,session:XRSession|null,onLoss?:()=>void){
+  heldByScene.set(scene,root);
+  const unobserve=session&&observeHeldSource(session,()=>root.userData.propSource??null,()=>{
+    invalidateHeldPose(root);
+    onLoss?.();
+  });
+  return ()=>{
+    unobserve?.();
+    invalidateHeldPose(root);
+    if(heldByScene.get(scene)===root)heldByScene.delete(scene);
+  };
+}
+
 export type StandCollider={pieceWorld:Matrix4;binding:object};
 export const isContactTool=(toy:Toy|undefined):toy is Tool=>toy==='wand'||toy==='dildo';
 
-function trackedRoot(scene:Scene,owner:Owner,frame:XRFrame|undefined,requireUsable=true){
+function trackedRoot(scene:Scene,owner:HeldToy,frame:XRFrame|undefined,requireUsable=true){
   const root=heldByScene.get(scene),d=root?.userData;
   return root?.visible&&frame?.session.visibilityState==='visible'&&d?.propFrame===frame&&(!requireUsable||d.propUsable)&&
     d.heldToy===owner.toy&&d.propSource?.handedness===owner.hand?root:null;
@@ -59,7 +71,7 @@ function trackedRoot(scene:Scene,owner:Owner,frame:XRFrame|undefined,requireUsab
 
 // A menu owns the trigger, not tracking. The motor and the clothing proxy
 // both require a real, current transmitter pose in XR, even with Bullet off.
-export const hasEggTransmitterPose=(scene:Scene,held:Owner|null,frame:XRFrame|undefined)=>
+export const hasEggTransmitterPose=(scene:Scene,held:HeldToy|null,frame:XRFrame|undefined)=>
   held?.toy==='remoteEgg'&&!!trackedRoot(scene,held,frame,false);
 
 export function createPropColliderFeed(){
@@ -74,7 +86,7 @@ export function createPropColliderFeed(){
     if(owner===prevOwner&&root===prevRoot&&tracked===prevTracked&&source===prevSource&&boundary===epoch&&receiver===egg&&at===placement)return true;
     clear();revision++;prevOwner=owner;prevRoot=root;prevTracked=tracked;prevSource=source;epoch=boundary;egg=receiver;placement=at;return false;
   }
-  function sample(scene:Scene,wrist:Object3D|null,held:Owner|null,character:Owner|null,frame?:XRFrame,stand?:StandCollider|null){
+  function sample(scene:Scene,wrist:Object3D|null,held:HeldToy|null,character:HeldToy|null,frame?:XRFrame,stand?:StandCollider|null){
     tick++;
     if(stand&&!held&&!character){
       if(!select(stand.binding,null,null))return false;

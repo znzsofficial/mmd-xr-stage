@@ -1,22 +1,24 @@
 import {CAMPUS_DOOR,SCHOOL_GATE,campusPassageParts,schoolExterior} from '../CampusLayout';
-import {forecourtEdge} from '../arcade/westGallery';
+import {forecourtEdge,westStreetDoor} from '../arcade/westGallery';
 import {APRON,EAST_FACE,GARDEN_DOOR,approachSolids} from '../clinic/clinicApproach';
 import {LIDO_ENTRY,LIDO_GATE,arcadeParts,distantLido,poolBarrierParts} from '../LidoLayout';
-import {shell,westStreetDoor as arcadeDoor} from '../routes/campusArcade/site';
+import {shell} from '../routes/campusArcade/site';
 import type {Part} from '../SceneryBatch';
+import type {SceneryId} from '../catalog';
 import {laneMouth} from '../terminus/parkLayout';
 import type {PickDeck} from '../routes/types';
 import {cityGreenBlocks,cityGreenDeck} from './green';
 import {cityStreetFurnitureBlocks} from './streetFurniture';
-export {westStreetDoor as arcadeDoor} from '../routes/campusArcade/site';
 
-export type CityVenue='clinic'|'classroom'|'pool'|'arcadeHall';
 export const CITY_ORIGINS={
   clinic:{x:0,z:51},classroom:{x:44,z:48},pool:{x:-30.4,z:63.7},arcadeHall:{x:20,z:68.6},
-} as const satisfies Record<CityVenue,{x:number;z:number}>;
+} as const satisfies Partial<Record<Exclude<SceneryId,'seasideTerminus'>,{x:number;z:number}>>;
+export type CityVenue=keyof typeof CITY_ORIGINS;
+export const cityVenues=Object.keys(CITY_ORIGINS) as readonly CityVenue[];
+export const isCityVenue=(room:SceneryId):room is CityVenue=>Object.hasOwn(CITY_ORIGINS,room);
 
 const c=CITY_ORIGINS.clinic,s=CITY_ORIGINS.classroom,p=CITY_ORIGINS.pool,a=CITY_ORIGINS.arcadeHall;
-const clinicZ=c.z+GARDEN_DOOR.z, schoolX=s.x+CAMPUS_DOOR, poolX=p.x+LIDO_ENTRY.x, arcadeX=a.x+arcadeDoor.x;
+const clinicZ=c.z+GARDEN_DOOR.z, schoolX=s.x+CAMPUS_DOOR, poolX=p.x+LIDO_ENTRY.x, arcadeX=a.x+westStreetDoor.x;
 const apronEnd=Math.min(c.x+APRON.x+APRON.w/2,cityGreenDeck.x-cityGreenDeck.w/2);
 const laneLeft=laneMouth.x-laneMouth.w/2,laneRight=laneMouth.x+laneMouth.w/2;
 
@@ -42,15 +44,15 @@ export const cityPavements=[
   paving('sports-street',poolX-2.1,arcadeX+2.1,85.2,88.8),
   paving('pool-walk',poolX-1.85,poolX+1.85,75.7,85.2),
   paving('pool-gate',poolX-LIDO_GATE.half,poolX+LIDO_GATE.half,p.z+LIDO_GATE.in-.40,75.7),
-  paving('arcade-gate',arcadeX-arcadeDoor.half,arcadeX+arcadeDoor.half,a.z+arcadeDoor.inGate-.40,85.2),
+  paving('arcade-gate',arcadeX-westStreetDoor.half,arcadeX+westStreetDoor.half,a.z+westStreetDoor.inGate-.40,85.2),
 ] as const;
 
 export type CityBlock={x:number;z:number;w:number;d:number;bottom:number;top:number};
 
 // A separate piece drawn by the west forecourt connects its last metre to
 // the city paving. It must also support a translated foot from either room.
-export const arcadeVestibule=paving('arcade-vestibule',arcadeX-arcadeDoor.half,arcadeX+arcadeDoor.half,
-  a.z+forecourtEdge,a.z+arcadeDoor.inGate-.40);
+export const arcadeVestibule=paving('arcade-vestibule',arcadeX-westStreetDoor.half,arcadeX+westStreetDoor.half,
+  a.z+forecourtEdge,a.z+westStreetDoor.inGate-.40);
 export const cityDecks:readonly PickDeck[]=[...cityPavements,arcadeVestibule,cityGreenDeck];
 
 function partBlock(part:Part):CityBlock{
@@ -68,11 +70,13 @@ const clinicBlocks=[...EAST_FACE,...approachSolids,
 ];
 const lidoBlocks=[...arcadeParts(),...poolBarrierParts(),...distantLido()].map(partBlock).filter(b=>b.top>.06);
 const arcadeBlocks=shell.map(b=>({x:b.x,z:b.z,w:b.w,d:b.d,bottom:b.y-b.h/2,top:b.y+b.h/2})).filter(b=>b.top>.04);
-export const localFacades={classroom:schoolBlocks,clinic:clinicBlocks,pool:lidoBlocks,arcadeHall:arcadeBlocks};
+export const localFacades:Record<CityVenue,readonly CityBlock[]>={
+  clinic:clinicBlocks,classroom:schoolBlocks,pool:lidoBlocks,arcadeHall:arcadeBlocks,
+};
 function translate(blocks:readonly CityBlock[],origin:{x:number;z:number}){
   return blocks.map(b=>({...b,x:b.x+origin.x,z:b.z+origin.z}));
 }
-export const cityFacadeBlocks=[...translate(schoolBlocks,s),...translate(clinicBlocks,c),...translate(localFacades.pool,p),...translate(arcadeBlocks,a)];
+export const cityFacadeBlocks=cityVenues.flatMap(venue=>translate(localFacades[venue],CITY_ORIGINS[venue]));
 
 export const cityBlocks=[...cityGreenBlocks,...cityStreetFurnitureBlocks,
   ...[{x:20.13,z:44.48},{x:30.65,z:42.30}].map(pole=>({...pole,w:.21,d:.17,bottom:0,top:5.77})),

@@ -24,7 +24,7 @@ function ScreenRow({ row, blocked }:RowProps) {
       {row.value&&!row.names.includes(row.value)&&<option value={row.value} disabled>{row.value}</option>}
       {row.names.map(n=><option key={n} value={n}>{n}</option>)}</select></label>;
     case 'field': return <label className="body-range"><span>{row.label}<output>{row.formatted}</output></span><input
-      aria-label={row.label} aria-valuetext={row.formatted} type="range" min={row.min} max={row.max} step={row.step} value={row.value}
+      aria-label={row.label} aria-valuetext={row.formatted} type="range" min={row.min} max={row.max} step={row.screenStep??row.step} value={row.value}
       disabled={blocked||row.disabled} onChange={e=>row.change(e.currentTarget.valueAsNumber)}/></label>;
   }
 }

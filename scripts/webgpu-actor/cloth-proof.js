@@ -3,7 +3,7 @@
 import * as T from 'three/webgpu';
 import { ThreeMmdLoader, disposeMmdModel } from '@yohawing/three-mmd-loader';
 import { createLocalTextureResolver } from '../../src/mmdVrShowcase/mmdRuntime/localTextureResolver';
-import { fitRig } from '../../experiments/gpu-cloth/rig.js';
+import { fitRig } from '../../src/mmdVrShowcase/mmdRuntime/gpuCloth/rig.js';
 import { makeSwatch } from '../../experiments/gpu-cloth/swatch.js';
 import { createActorMaterialAdapter } from './materialAdapter.js';
 import { createClothSurface } from './clothSurface.js';

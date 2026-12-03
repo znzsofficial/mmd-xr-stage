@@ -1,15 +1,48 @@
-import { relativeDir, relativePath } from "./folderFiles";
+export type CompanionBinding = { model: File; reference: string; file: File };
 
 const packageRoots = new WeakMap<File, string>();
-const companionBindings = new WeakMap<File, Map<string, File>>();
+const companionBindings = new WeakMap<File, Map<string, CompanionBinding>>();
+const repairOnlyFiles = new WeakSet<File>();
 
 const referenceKey = (value: string) => value.replaceAll("\\", "/").normalize("NFC").toLowerCase();
 const unsafeRelativePath = /^(?:\/|[a-z][a-z\d+.-]*:)|[\x00-\x1f\x7f]/i;
 
-export function bindCompanion(model: File, reference: string, file: File) {
+export function relativePath(file: File) {
+  return (file.webkitRelativePath || file.name).replaceAll("\\", "/");
+}
+
+function relativeDir(file: File) {
+  const path = relativePath(file);
+  const slash = path.lastIndexOf("/");
+  return slash < 0 ? "" : path.slice(0, slash);
+}
+
+export function isRepairOnlyFile(file: File) {
+  return repairOnlyFiles.has(file);
+}
+
+export function bindCompanion(model: File, reference: string, file: File, { repairOnly = false } = {}) {
+  if (repairOnly) repairOnlyFiles.add(file);
   let bindings = companionBindings.get(model);
   if (!bindings) companionBindings.set(model, bindings = new Map());
-  bindings.set(referenceKey(reference), file);
+  bindings.set(referenceKey(reference), { model, reference, file });
+}
+
+export function unbindCompanion(binding: CompanionBinding) {
+  const bindings = companionBindings.get(binding.model);
+  const key = referenceKey(binding.reference);
+  if (bindings?.get(key) === binding) bindings.delete(key);
+}
+
+export function listCompanionBindings(files: readonly File[]): CompanionBinding[] {
+  const members = new Set(files);
+  const result: CompanionBinding[] = [];
+  for (const model of members) {
+    for (const binding of companionBindings.get(model)?.values() ?? []) {
+      if (members.has(binding.file)) result.push(binding);
+    }
+  }
+  return result;
 }
 
 export function normalizeAssetPath(path: string): string | null {
@@ -24,6 +57,15 @@ export function normalizeAssetPath(path: string): string | null {
     } else parts.push(part);
   }
   return parts.join("/");
+}
+
+/** The same local reference is used in preflight and in GLTFLoader's URL modifier. */
+export function localGltfReference(uri: string): string | null {
+  if (/^(?:blob:|data:|https?:|\/\/)/i.test(uri)) return null;
+  let [path] = uri.split(/[?#]/, 1);
+  try { path = decodeURIComponent(path); } catch { /* Use the literal path, without the URL suffix. */ }
+  // The loader also prefixes its resource path ("./") before calling the modifier.
+  return path.replace(/^(?:\.\/)+/, "");
 }
 
 function decodeFilenameAlias(reference: string): string | undefined {
@@ -58,12 +100,14 @@ export function createCompanionIndex(files: readonly File[]) {
     const list = map.get(key); if (list) list.push(f); else map.set(key, [f]);
   }
   for (const f of members) {
+    // A repair remains eligible for its explicit binding, but is never an automatic candidate.
+    if (isRepairOnlyFile(f)) continue;
     const path = normalizeAssetPath(relativePath(f));
     if (path) add(byPath, path.toLowerCase(), f);
     add(byName, referenceKey(f.name), f);
   }
   return (model: File, reference: string) => {
-    const bound = companionBindings.get(model)?.get(referenceKey(reference));
+    const bound = companionBindings.get(model)?.get(referenceKey(reference))?.file;
     if (bound && members.has(bound)) return { matches: [bound], fallback: false };
     const referencePath = reference.replaceAll("\\", "/");
     const isMmd = /\.(?:pmd|pmx)$/i.test(model.name);
@@ -105,9 +149,11 @@ export function resolveCompanion(model: File, reference: string, files: readonly
 export function mergeAssetFiles(previous: readonly File[], incoming: readonly File[]) {
   const files = [...previous];
   const accepted: File[] = [];
-  const paths = new Map(files.map((file) => [normalizeAssetPath(relativePath(file))?.toLowerCase(), file]));
+  const paths = new Map(previous.filter(file => !isRepairOnlyFile(file))
+    .map((file) => [normalizeAssetPath(relativePath(file))?.toLowerCase(), file]));
   const conflicts: string[] = [];
   for (const file of incoming) {
+    if (isRepairOnlyFile(file)) continue;
     const path = normalizeAssetPath(relativePath(file));
     if (!path) { conflicts.push(relativePath(file)); continue; }
     const key = path.toLowerCase();

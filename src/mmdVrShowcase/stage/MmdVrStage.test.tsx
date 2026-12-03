@@ -16,7 +16,8 @@ import { createMmdVrGltfLoader } from "./loading/mmdVrGltf";
 import * as bullet from '../mmdRuntime/bulletModule';
 import {xrRoomRestoreTiming} from '../diagnostics/roomRestoreTiming';
 import {runtimeTiming} from '../diagnostics/runtimeTiming';
-import { beginBodyPreview, drainBodySide, patchBodyPreview } from '../bodyState/store';
+import { setActorMilk, useBodyState } from '../bodyState/store';
+import { openMilkPanel, pressMilk } from '../bodyState/lactation/interaction';
 import { makeOutletFixture } from '../bodyState/lactation/outletFixture.test-support';
 import type {SavedModel,SavedObject,StageSnapshot} from './stageSnapshot';
 import {planetPlace} from '../scenery/planet/planetLayout';
@@ -372,16 +373,30 @@ it('evaluates a paused actor at the hidden seek time on its first visible frame 
   } finally {await exit();}
 });
 
-it('moves an actor between coincident XZ supports and restores the chosen floor',async()=>{
-  const actor=file('arcade.pmx'),{id,store,bag,exit}=await setupBag([actor]);
+it('restores coincident XZ supports and resets objects to their actual floor',async()=>{
+  const actor=file('arcade.pmx'), prop=file('arcade.glb');
+  const {id,store,bag,exit}=await setupBag([actor,prop]);
+  mockObjectLoad();
   const room=async(scenery:'arcadeHall'|'floor')=>act(async()=>store().setPrefs({scenery}));
-  const place=async(y:number)=>act(async()=>{bag().beginPlace(id(actor));bag().confirmPlace(id(actor),.65,2.83,35,y);});
+  const drop=(asset:File,x:number,z:number,y:number)=>act(async()=>{
+    bag().beginPlace(id(asset));bag().confirmPlace(id(asset),x,z,35,y);
+  });
+  const place=(y:number)=>drop(actor,.65,2.83,y);
   try{
     await room('arcadeHall');await place(0);const initial=bag().live[id(actor)];expect(initial.position).toEqual([.65,0,2.83]);
     await place(3.4);expect(bag().live[id(actor)]).toMatchObject({runtimeId:initial.runtimeId,position:[.65,3.4,2.83]});
     await place(2);expect(bag().error).toBeTruthy();expect(bag().live[id(actor)].position[1]).toBe(3.4);
     await room('floor');expect(bag().live[id(actor)]).toBeUndefined();await room('arcadeHall');
     expect(bag().live[id(actor)].position).toEqual([.65,3.4,2.83]);expect(store().models[0].rotationY).toBe(35);
+    await drop(prop,-10,0,-.68);
+    await drop(prop,.65,2.83,0);
+    expect(bag().live[id(prop)].position).toEqual([.65,0,2.83]);
+    await act(async()=>{
+      for (const asset of [actor,prop]) store().requestModelReset(bag().live[id(asset)].runtimeId);
+      harness.frame!({},1/90);
+    });
+    expect(bag().live[id(actor)].position).toEqual([0,0,0]);
+    expect(bag().live[id(prop)].position).toEqual([-10,-.68,0]);
   }finally{await exit();}
 });
 
@@ -390,29 +405,49 @@ function runtimeWith(actor: File) {
     .reverse().find(rt => rt.exportProjectModels().some(m => m.modelFile === actor))!;
 }
 
-it('accepts a drain only in its evaluated room and never transfers its visible drops across a batched return',async()=>{
+function failAfterModelRemoval(runtime: ReturnType<typeof createMmdRuntimeHandle>, error: Error) {
+  const remove = runtime.removeModel;
+  vi.spyOn(runtime, "removeModel").mockImplementationOnce(id => {
+    remove(id);
+    throw error;
+  });
+}
+
+it('debits a held press only in its evaluated room and never transfers its drops across a batched return',async()=>{
   // These are explicit simulated render frames; CPU contention in a suite
   // must not stand in for the frame stall tested separately in roomMilk.
   let now=0;vi.spyOn(performance,'now').mockImplementation(()=>now);
+  vi.spyOn(document,'hidden','get').mockReturnValue(false);
   const actor=file('outlet.pmx'),{load,id,place,exit,bag,scene,store}=await setupBag([actor]);
   load.mockImplementation(async()=>Object.assign(loadedCharacter(),makeOutletFixture().model));
   const assetId=id(actor),tick=()=>act(async()=>{now+=1000/90;harness.frame?.({},1/90);});
+  const stock=()=>useBodyState.getState().byAsset[assetId];
+  let closePanel=()=>{};
   try{
     await act(async()=>useMmdVrStore.setState({presentation:'screen'}));await place(actor);
     const old=bag().live[assetId].runtimeId,oldFrame=harness.frame!;
-    await act(async()=>store().setMaterialVisible(old,'outer',false));
-    expect(beginBodyPreview(assetId,true)).toBe(true);patchBodyPreview(assetId,{lactating:true,left:.08});
+    const oldPanel={assetId,runtimeId:old};
+    await act(async()=>{
+      bag().select(assetId);store().setMaterialVisible(old,'outer',false);
+      setActorMilk(oldPanel,{lactating:true});closePanel=openMilkPanel(oldPanel);
+    });
     await tick();
-    expect(drainBodySide(assetId,'left')).toEqual({before:.08,after:0,visible:true});
+    expect(pressMilk(oldPanel,'left',()=>true)).not.toBeNull();await tick();
+    expect(stock().left).toBeCloseTo(.466);
     const drops=scene.getObjectByName('body:milk-droplets') as THREE.InstancedMesh;expect(drops.count).toBe(1);
     await act(async()=>{store().setPrefs({scenery:'pool'});store().setPrefs({scenery:'floor'});});
-    expect(bag().live[assetId].runtimeId).not.toBe(old);expect(drops.parent).toBe(null);expect(drops.count).toBe(0);
-    await act(async()=>{bag().select(assetId);oldFrame({},1/90);});
-    expect(beginBodyPreview(assetId,true)).toBe(true);patchBodyPreview(assetId,{lactating:true});
-    expect(drainBodySide(assetId,'right')?.visible).toBe(false);await tick();expect(scene.getObjectByName('body:milk-droplets')).toBeUndefined();
-    expect(drainBodySide(assetId,'right')?.visible).toBe(true);
+    const newPanel={assetId,runtimeId:bag().live[assetId].runtimeId};
+    expect(newPanel.runtimeId).not.toBe(old);expect(drops.parent).toBe(null);expect(drops.count).toBe(0);
+    await act(async()=>{
+      closePanel();bag().select(assetId);closePanel=openMilkPanel(newPanel);oldFrame({},1/90);
+    });
+    expect(pressMilk(newPanel,'right',()=>true)).toBeNull();
+    await tick();expect(scene.getObjectByName('body:milk-droplets')).toBeUndefined();
+    expect(pressMilk(newPanel,'right',()=>true)).not.toBeNull();await tick();
+    expect(stock().left).toBeCloseTo(.466);expect(stock().right).toBeCloseTo(.466);
+    expect((scene.getObjectByName('body:milk-droplets') as THREE.InstancedMesh).count).toBe(1);
     await act(async()=>store().closeOverlay());expect((scene.getObjectByName('body:milk-droplets') as THREE.InstancedMesh)?.count??0).toBe(0);
-  }finally{await exit();}
+  }finally{closePanel();await exit();}
 });
 
 for (const initial of [false, true]) {
@@ -853,8 +888,9 @@ it("owns GLB resources through failure, move, put-away, and completion after a s
   } finally { await exit(); }
 });
 
-it("rejects water and fixtures on a move, and uses the actual floor rather than a square near the origin", async () => {
-  const a = file("a.pmx"), { id, place, exit, store, bag, load } = await setupBag([a]);
+it("checks the actual floor for both a move and an asset-detail reset", async () => {
+  const a = file("a.pmx"), b = file("b.pmx"), c = file("c.pmx");
+  const { id, place, exit, store, bag, load } = await setupBag([a,b,c]);
   try {
     await act(async () => store().setPrefs({scenery:"pool"}));
     await place(a);
@@ -869,6 +905,14 @@ it("rejects water and fixtures on a move, and uses the actual floor rather than 
     await act(async () => store().setPrefs({scenery:'floor'}));
     await place(a); await place(a, 7, 90, 0);
     expect(bag().live[id(a)].position).toEqual([7,0,0]);
+    await act(async () => store().setPrefs({scenery:'seasideTerminus'}));
+    await place(a, -2); await place(b, -1); await place(c, 0, 90);
+    const model = bag().live[id(c)].runtimeId;
+    await act(async () => { store().requestModelScale(model, 2); harness.frame!({}, 1 / 90); });
+    // The third reset mark (1.1, 0) lies inside the station's ticket booth.
+    await act(async () => { store().requestModelReset(model); harness.frame!({}, 1 / 90); });
+    expect(bag().live[id(c)].position).toEqual([0,0,-2]);
+    expect(store().models.find(entry => entry.id === model)).toMatchObject({ scale: 1, rotationY: 0 });
   } finally { await exit(); }
 });
 
@@ -925,9 +969,14 @@ it("repairs a dynamic actor with texture warnings without replacing either the l
     expect(bag().live[id(a)].runtimeId).toBe(idA);
     expect(runtimeWith(b).getModelRoot(idB)).toBe(neighborRoot);
     expect(scene.children).toHaveLength(3);
+    const cleanupError = new Error("old actor cleanup failed after detaching");
+    const reportCleanup = vi.spyOn(console, "error").mockImplementation(() => {});
+    failAfterModelRemoval(runtimeWith(a), cleanupError);
     await act(async () => store().retryFailedAssets());
+    expect(reportCleanup).toHaveBeenCalledWith("[mmdVr] model cleanup failed", cleanupError);
     expect(store().assetLoad.failures).toEqual([]);
     expect(bag().live[id(a)].runtimeId).not.toBe(idA);
+    expect(runtimeWith(a).getModelRoot(idA)).toBeNull();
     expect(bag().bindings[id(a)].body).toBe(dance);
     expect(store().materialModels[bag().live[id(a)].runtimeId][0].roughness).toBe(.3);
     expect(bag().live[id(b)].runtimeId).toBe(idB);
@@ -936,6 +985,46 @@ it("repairs a dynamic actor with texture warnings without replacing either the l
     expect(neighborSource.reads).toHaveBeenCalledOnce();
     expect(load.mock.calls.filter(([source]) => neighborSource.owns(source))).toHaveLength(1);
   } finally { await exit(); }
+});
+
+it("retires failed restore motions for the edited slot or removed File before saving", async () => {
+  const a = file("dancer.pmx"), b = file("dancer.pmx");
+  const clip = file("old.vmd"), replacement = file("new.vmd");
+  const { id, place, exit, store, bag, motion } = await setupBag([a,b,clip,replacement]);
+  const bind = (actor: File, file: File, slot: "body" | "face") =>
+    act(async () => bag().applyMotion(id(actor), file, slot));
+  const room = (scenery: "floor" | "liveHouse") => act(async () => store().setPrefs({ scenery }));
+  const errors = () => store().assetLoad.failures.map(failure => failure.message);
+  motion.mockResolvedValue(loadedMotion(90));
+  try {
+    await place(a); await place(b, -1);
+    await bind(a, clip, "body"); await bind(a, clip, "face"); await bind(b, clip, "body");
+    await room("liveHouse");
+    const previous = bag().layouts.floor;
+    motion.mockRejectedValueOnce(Error("first body")).mockRejectedValueOnce(Error("first face"))
+      .mockRejectedValueOnce(Error("second body"));
+    await room("floor");
+    expect(errors()).toEqual(["first body", "first face", "second body"]);
+
+    motion.mockRejectedValueOnce(Error("replacement rejected"));
+    await bind(a, replacement, "body");
+    expect(errors()).toEqual(["first body", "first face", "second body"]);
+    await bind(a, replacement, "body");
+    expect(errors()).toEqual(["first face", "second body"]);
+    await bind(a, replacement, "face");
+    expect(errors()).toEqual(["second body"]);
+    expect(bag().layouts.floor).toBe(previous);
+
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    failAfterModelRemoval(runtimeWith(b), Error("put-away cleanup failed after detaching"));
+    await act(async () => bag().putAway(id(b)));
+    expect(errors()).toEqual([]);
+    expect(bag().live[id(b)]).toBeUndefined();
+    expect(bag().layouts.floor?.models.map(model => model.file)).toEqual([a]);
+  } finally { await exit(); }
+  expect(store().savedStage?.assets).toMatchObject([
+    { modelFile: a, bodyMotionFile: replacement, faceMotionFile: replacement },
+  ]);
 });
 
 it('commits detail removals only after the last outstanding actor repair is gone',async()=>{

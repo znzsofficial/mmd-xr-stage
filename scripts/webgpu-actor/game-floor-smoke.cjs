@@ -15,12 +15,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const {createRequire} = require('node:module');
+const {pathToFileURL} = require('node:url');
 const stereo = require('../../experiments/gpu-cloth/stereoShim.cjs');
 const extend = require('./xr-room-shim.cjs');
-const probes = require('./stage-smoke-probes.cjs');
-const hands = require('./stage-smoke-hands.cjs');
 const root = path.resolve(__dirname, '../..'), temp = path.join(os.tmpdir(), 'opencode');
 const first = 'A-swatch.pmx', second = 'B-actor.pmx', motion = 'body.vmd', landing = [0, 0, -1.85];
+const stillTakes = new Set(['--milk-covered', '--milk-exposed', '--lunar-post', '--story-props', '--stand-covered',
+  '--stand-exposed', '--partner', '--handheld', '--remote-egg', '--environment']);
 
 // Observe the status returned by the public host, never call it from the test.
 function hostProbe() {
@@ -34,70 +36,84 @@ function hostProbe() {
 
 // Import a normal folder, including the original texture tree. Keep unrelated
 // actors and animations in the user's source folder outside this two-row take.
-async function makeImport(folder, pmx, vmd) {
-  const {makeSwatch} = await import('../../experiments/gpu-cloth/swatch.js');
+async function makeImport(folder, pmx, vmd, duplicateActor) {
   await fs.cp(path.dirname(pmx), folder, {recursive:true, filter:async file => {
     const stat = await fs.lstat(file);
     return stat.isDirectory() || stat.isFile() && /\.(png|tga|bmp|jpe?g|gif|webp|dds|spa|sph)$/i.test(file);
   }});
-  await Promise.all([fs.writeFile(path.join(folder,first), new Uint8Array(await makeSwatch().arrayBuffer())),
-    fs.copyFile(pmx,path.join(folder,second)), vmd&&fs.copyFile(vmd,path.join(folder,motion))]);
+  // The byte-identical control must still enter the backpack as its own File.
+  if (duplicateActor) await fs.copyFile(pmx, path.join(folder, first));
+  else {
+    const {makeSwatch} = await import('../../experiments/gpu-cloth/swatch.js');
+    await fs.writeFile(path.join(folder, first), new Uint8Array(await makeSwatch().arrayBuffer()));
+  }
+  await Promise.all([fs.copyFile(pmx,path.join(folder,second)), vmd&&fs.copyFile(vmd,path.join(folder,motion))]);
 }
 
-async function main() {
-  const milk=['--milk-covered','--milk-exposed'].includes(process.argv[3]);
-  const post=process.argv[3]==='--lunar-post';
-  const stories=process.argv[3]==='--story-props';
-  const stand=['--stand-covered','--stand-exposed'].includes(process.argv[3]);
-  const partner=process.argv[3]==='--partner';
-  const partnerFlags=partner?process.argv.slice(4):[];
+function parseCli([pmx, motionOrPlan, planOrFlag, ...rest]) {
+  if (stillTakes.has(motionOrPlan)) return {pmx, plan:motionOrPlan, args:planOrFlag ? [planOrFlag, ...rest] : []};
+  return {pmx, vmd:motionOrPlan, plan:planOrFlag, args:rest};
+}
+
+// A take receives the same tracked-input helpers as the standalone CLI. Probe
+// scripts are installed after the simulated display, before the product loads.
+async function runGameFloorSmoke({pmx:pmxPath, vmd:vmdPath, plan, args=[], productRoot=root,
+  cacheDir=path.join(temp, 'vite-game-floor-smoke'), duplicateActor=false, gpuTiming=false,
+  pageScripts=[], diagnostic, take}) {
+  assert(pmxPath && (vmdPath || stillTakes.has(plan)) && plan, 'Expected a PMX and a smoke take');
+  const pmx=path.resolve(pmxPath), vmd=vmdPath && path.resolve(vmdPath);
+  const milk=['--milk-covered','--milk-exposed'].includes(plan);
+  const post=plan==='--lunar-post';
+  const stories=plan==='--story-props';
+  const stand=['--stand-covered','--stand-exposed'].includes(plan);
+  const partner=plan==='--partner';
+  const partnerFlags=partner?args:[];
   if(partner)assert(partnerFlags.every(f=>['--covered','--exposed','--partner-poses'].includes(f)) &&
     new Set(partnerFlags).size===partnerFlags.length && !(partnerFlags.includes('--covered')&&partnerFlags.includes('--exposed')),
     'Use --partner [--covered | --exposed] [--partner-poses]');
-  const handheld=process.argv[3]==='--handheld';
-  const remote=process.argv[3]==='--remote-egg';
-  const environment=process.argv[3]==='--environment';
-  const withoutMotion=milk||post||stories||stand||partner||handheld||remote||environment;
-  const [pmx,vmd,plan]=(withoutMotion?[process.argv[2],null,process.argv[3]]:process.argv.slice(2,5)).map(v=>!v||v.startsWith('--')?v:path.resolve(v));
-  assert(pmx && (vmd||withoutMotion) && plan, 'Expected a PMX and a smoke take');
+  const handheld=plan==='--handheld';
+  const remote=plan==='--remote-egg';
+  const environment=plan==='--environment';
+  const withoutMotion=stillTakes.has(plan);
   const singleActor=plan==='--single-actor';
   const timing=plan==='--gpu-timing', sparse=plan==='--sparse-morphs';
-  const stockingsOnly=singleActor && process.argv.length===6 && process.argv[5]==='stockings';
+  const stockingsOnly=singleActor && args.length===1 && args[0]==='stockings';
   const strinova=plan==='--strinova-style';
   const basic=plan==='--basic-style',styleOnly=basic||strinova||plan==='--actor-style',classroom=plan==='--classroom',portrait=plan==='--room-light', json = !withoutMotion && !styleOnly && !classroom && !portrait && !singleActor && !timing && !sparse && JSON.parse(await fs.readFile(plan, 'utf8'));
-  const entryRoom=stories?'pool':post?'astralCourt':portrait?process.argv[5]:classroom?'classroom':'floor';
+  const entryRoom=stories?'pool':post?'astralCourt':portrait?args[0]:classroom?'classroom':'floor';
   if(portrait)assert(['classroom','seasideTerminus'].includes(entryRoom),'Expected a lit portrait room');
   const sites = json && (json.plan ?? json).sites.map(({start,end,spot,radial,marks,mat}) => ({start,end,spot,radial,marks,mat}));
   if(json)assert.equal(sites.length, 2);
+  const productPath = path.resolve(productRoot);
+  // Use the target checkout's dependencies and product-specific observers for
+  // an archived baseline. The tracked controller driver stays the same.
+  const requireProduct = createRequire(path.join(productPath, 'package.json'));
+  const {createServer} = await import(pathToFileURL(requireProduct.resolve('vite')).href);
+  const probes = requireProduct('./scripts/webgpu-actor/stage-smoke-probes.cjs');
+  const hands = requireProduct('./scripts/webgpu-actor/stage-smoke-hands.cjs');
   const {chromium} = require(process.env.PLAYWRIGHT_CORE || path.join(process.env.XR_SMOKE_DIR || path.join(temp,'xr-browser-smoke'),'node_modules/playwright-core'));
   const folder = await fs.mkdtemp(path.join(temp,'game-floor-files-'));
   const report = {entry:`/?xrBackend=webgpu&set=${entryRoom}`, simulated:'Quest controller input and projection display'};
   const errors = [], consoles = [];
   let server, browser, page, step = 'prepare', localProfile = false;
   try {
-    await makeImport(folder,pmx,vmd);
+    await makeImport(folder,pmx,vmd,duplicateActor || strinova);
     if(sparse)await require('./game-floor-sparse-morphs.cjs').prepare(folder,pmx,first,second,motion);
-    if(strinova){
-      // Same asset bytes under another File and runtime ID: any shared style
-      // cache keyed by PMX data, texture or slot name leaks into this control.
-      await fs.copyFile(pmx,path.join(folder,first));
-      if(process.env.STRINOVA_STRAND_MASK){
-        const mask=process.env.STRINOVA_STRAND_MASK, suffix='.strand-mask.png';
-        assert(mask.toLowerCase().endsWith(suffix));
-        const diffuse=path.basename(mask).slice(0,-suffix.length).toLowerCase();
-        const matches=(await fs.readdir(folder,{recursive:true})).filter(f=>path.basename(f).toLowerCase()===diffuse);
-        assert.equal(matches.length,1,'Expected one matching diffuse in the staged test copy');
-        await fs.copyFile(mask,path.join(folder,matches[0]+suffix));
-      }
+    if(strinova && process.env.STRINOVA_STRAND_MASK){
+      const mask=process.env.STRINOVA_STRAND_MASK, suffix='.strand-mask.png';
+      assert(mask.toLowerCase().endsWith(suffix));
+      const diffuse=path.basename(mask).slice(0,-suffix.length).toLowerCase();
+      const matches=(await fs.readdir(folder,{recursive:true})).filter(f=>path.basename(f).toLowerCase()===diffuse);
+      assert.equal(matches.length,1,'Expected one matching diffuse in the staged test copy');
+      await fs.copyFile(mask,path.join(folder,matches[0]+suffix));
     }
-    const shadowSources=environment&&process.argv.includes('--shadow-sources');
+    const shadowSources=environment&&args.includes('--shadow-sources');
     if(shadowSources)await (await import('./layout-signs.mjs')).writeSigns(folder);
-    if(singleActor && process.argv.slice(5).includes('materials')) {
+    if(singleActor && args.includes('materials')) {
       // A distinguishable opaque cyan pixel, imported with the real PMX just like a skin file.
       await fs.writeFile(path.join(folder,'000-wardrobe-take.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQvPXhPwAF1gLjP4cP0gAAAABJRU5ErkJggg==','base64'));
     }
-    const {createServer} = await import('vite');
-    server = await createServer({root, logLevel:'error', cacheDir:path.join(temp,'vite-game-floor-smoke'),
+    server = await createServer({root:productPath, logLevel:'error', cacheDir,
       optimizeDeps:{include:['three/webgpu','three/tsl','@yohawing/three-mmd-loader/webgpu']},
       plugins:[hostProbe(), ...(json?[hands.driverProbe(true)]:[])], server:{host:'127.0.0.1',port:0,hmr:false,fs:{deny:['**/sample/**']}}});
     await server.listen();
@@ -107,9 +123,16 @@ async function main() {
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => {if (m.type()==='error') consoles.push(m.text().slice(0,350));});
     const href = new URL(report.entry,server.resolvedUrls.local[0]);
-    if(timing)href.searchParams.set('gpuTiming','1');
+    if(timing || gpuTiming)href.searchParams.set('gpuTiming','1');
     page.on('response', r => {if(r.ok() && r.url()===new URL('/xr-input/1.0.20/meta-quest-touch-plus/profile.json',href).href)localProfile=true;});
-    await page.addInitScript({content:`(${stereo})(${portrait||withoutMotion||singleActor||strinova||sparse?640:240}); (${extend})(); labFixture.controllerProfile='meta-quest-touch-plus'; labFixture.hostStatus=()=>({phase:'idle'}); ${environment?`(${require('./environment-take.cjs').display})();`:''}`});
+    const init = [
+      `(${stereo})(${portrait||withoutMotion||singleActor||strinova||sparse?640:240});`,
+      `(${extend})();`,
+      `labFixture.controllerProfile='meta-quest-touch-plus'; labFixture.hostStatus=()=>({phase:'idle'});`,
+      ...pageScripts.map(install => `(${install})();`),
+    ];
+    if(environment)init.push(`(${require('./environment-take.cjs').display})();`);
+    await page.addInitScript({content:init.join('\n')});
     await page.goto(href.href);
     const selector=page.locator('.stage-first-room select');
     assert.equal(await selector.inputValue(),entryRoom);
@@ -176,7 +199,7 @@ async function main() {
     async function pickMounted(id) {
       await aim(await target({name:`backpack:pick:${id}`}));await trigger(true);await trigger(false);
     }
-    async function placeFromBag(name,point,before,live=0) {
+    async function placeFromBag(name,point,before,live=0,beforeRelease) {
       await bButton();await click('hudBackpack');await target({name:'hud-backpack'});
       const row=await target({key:'hudPlace',row:name});
       if(!live)assert(await page.evaluate(n=>!!gameTargets.find({key:'hudPlace',row:n}),name===first?second:first));
@@ -187,6 +210,7 @@ async function main() {
       await trigger(false);await until('bag row opens only its draft',(s,[n,b,l])=>gameTargets.model(n).draft && s.live===l && s.modelCount===l && s.placeCommands===b,[name,before,live]);
       await aim([point[0],.012,point[2]]);await until('real ground preview',(s,n)=>gameTargets.model(n).draft && s.previewMs!=null,name);
       await trigger(true);s=await read();assert(s.live===live && s.placeCommands===before && s.filesIntact);
+      if(beforeRelease)await beforeRelease();
       await trigger(false);assert.equal((await read()).placeCommands,before+1);
     }
 
@@ -198,6 +222,11 @@ async function main() {
     // Dismiss the one-time intro so the first B press has to actually work.
     if(await page.evaluate(()=>!!gameTargets.find({key:'hudBack'})))await click('hudBack');
     await target({name:'watch:quiet'});await idleRay();
+    if(take){
+      await take({page,ids,click,aim,trigger,until,bButton,frames,target,idleRay,pickMounted,placeFromBag,first,second,hands,sites});
+      assert.deepEqual(errors,[]);assert.deepEqual(consoles.filter(x=>/shader|validation|wgsl|nodebuilder|pipeline/i.test(x)),[]);
+      return;
+    }
     if(timing){
       const take=require('./game-floor-timing.cjs');
       const result=await take({page,click,until,bButton,target,idleRay,pickMounted,ids,place:()=>placeFromBag(second,landing,0)});
@@ -261,7 +290,7 @@ async function main() {
       const ctx={page,ids,click,until,bButton,frames,target,pickMounted,aim,trigger,idleRay};
       const takes={tools:'./game-floor-actor-tools.cjs',wand:'./game-floor-wand.cjs',pose:'./game-floor-pose-take.cjs',materials:'./game-floor-materials.cjs',
         contact:'./game-floor-contact.cjs',clearance:'./game-floor-clearance.cjs',stockings:'./game-floor-stockings.cjs'};
-      const phases=process.argv.length>5?process.argv.slice(5):['tools','wand','pose'];
+      const phases=args.length?args:['tools','wand','pose'];
       for(const phase of phases){
         assert(Object.hasOwn(takes,phase),`Unknown actor take: ${phase}`);
         const result=await require(takes[phase])(ctx);
@@ -400,9 +429,12 @@ async function main() {
   } catch(e) {
     const last=await page?.evaluate(()=>({state:window.stageProbe?.read(),hostError:window.labFixture?.hostStatus?.()?.error,
       frames:window.labSession?.stats?.frames,triggers:window.labSession?.stats?.selectEvents?.slice(-5)})).catch(()=>null);
+    if(last && diagnostic)last.probe=await page.evaluate(diagnostic).catch(()=>null);
     console.error('Stopped at:',step, JSON.stringify({last,localProfile,errors,consoles:consoles.slice(-3),report})); throw e;
   } finally {
     try {await browser?.close();} finally {try {await server?.close();} finally {await fs.rm(folder,{recursive:true,force:true});}}
   }
 }
-main().catch(e=>{console.error(e);process.exitCode=1;});
+
+exports.runGameFloorSmoke = runGameFloorSmoke;
+if (require.main === module) runGameFloorSmoke(parseCli(process.argv.slice(2))).catch(e=>{console.error(e);process.exitCode=1;});

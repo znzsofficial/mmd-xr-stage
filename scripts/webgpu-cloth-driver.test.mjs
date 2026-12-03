@@ -6,16 +6,16 @@ import {setImmediate as nextTurn} from 'node:timers/promises';
 import {Float32BufferAttribute,Matrix4,Object3D,Vector3,Vector4} from 'three';
 import {ThreeMmdLoader,FallbackCore,disposeMmdModel} from '@yohawing/three-mmd-loader';
 import {mixedMaskPmx} from '../experiments/gpu-cloth/fixtures/mixed-mask.mjs';
-import {fitRig} from '../experiments/gpu-cloth/rig.js';
-import {makeHandSamples} from '../experiments/gpu-cloth/handSamples.js';
-import {GRIP_RADIUS} from '../experiments/gpu-cloth/handMotion.js';
-import {clothProgram} from '../experiments/gpu-cloth/clothPrograms.js';
+import {fitRig} from '../src/mmdVrShowcase/mmdRuntime/gpuCloth/rig.js';
+import {makeHandSamples} from '../src/mmdVrShowcase/mmdRuntime/gpuCloth/handSamples.js';
+import {GRIP_RADIUS} from '../src/mmdVrShowcase/mmdRuntime/gpuCloth/handMotion.js';
+import {clothProgram} from '../src/mmdVrShowcase/mmdRuntime/gpuCloth/clothPrograms.js';
 
 // CPU test of the data and frame contract, not a substitute for WGSL execution.
 const hook=registerHooks({load(url,ctx,next){return url.endsWith('.wgsl?raw')?
   {format:'module',source:`export default ${JSON.stringify(readFileSync(new URL(url),'utf8'))};`,shortCircuit:true}:next(url,ctx);}});
 const {createClothDriver}=await import('./webgpu-actor/clothDriver.js');
-const {gpuResources,makeClothKernel,prepareClothPipelines}=await import('../experiments/gpu-cloth/clothKernel.js');hook.deregister();
+const {gpuResources,makeClothKernel,prepareClothPipelines}=await import('../src/mmdVrShowcase/mmdRuntime/gpuCloth/clothKernel.js');hook.deregister();
 function recordingDevice(){
   const buffers=[],submits=[],writes=[];
   return {buffers,submits,writes,queue:{writeBuffer(b,offset,a){assert.equal(offset,0);b.data=a.slice();writes.push({buffer:b,bytes:a.byteLength});},submit(e){submits.push(e[0]);}},

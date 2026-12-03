@@ -53,17 +53,27 @@ function attachControls(model: ThreeMmdModel, clip: ReturnType<typeof bindPoseCl
   for (const b of bones) for (const name of [b.userData.mmdBoneName, b.userData.mmdEnglishBoneName, b.name]) {
     if (typeof name === 'string' && name && !aliases.has(normalize(name))) aliases.set(normalize(name), b);
   }
-  function find(...names: string[]) { for (const n of names) { const b = aliases.get(normalize(n)); if (b) return b; } }
+  function find(...names: string[]) {
+    for (const name of names) {
+      const bone = aliases.get(normalize(name));
+      if (bone) return bone;
+    }
+  }
+  // Keep a unique tip rotatable when its elbow or knee cannot be moved
+  // independently. The preview must write the same bone as the live clip.
+  const unique = (bone: Bone | undefined) => bone && clip.hasUniqueInput(index.get(bone)!) ? bone : undefined;
+  const findInput = (...names: string[]) => unique(find(...names));
   const control: Partial<Record<PoseKey, Bone | undefined>> = {
-    pelvis: find('hips', 'pelvis', 'センター', 'center', 'グルーブ', 'groove', '腰', 'waist', '下半身', 'lowerbody'), head: find('頭', 'head'),
-    torso: find('上半身', 'upperbody', 'spine', '胸', 'chest', '上半身2', 'upperchest'),
+    pelvis: findInput('hips', 'pelvis', 'センター', 'center', 'グルーブ', 'groove', '腰', 'waist', '下半身', 'lowerbody'),
+    head: findInput('頭', 'head'),
+    torso: findInput('上半身', 'upperbody', 'spine', '胸', 'chest', '上半身2', 'upperchest'),
   };
   if (control.torso === control.pelvis) delete control.torso;
   const neck = find('首', 'neck');
   const limb: Partial<Record<PoseKey, Limb>> = {};
   for (const side of ['left', 'right'] as const) {
     const jp = side === 'left' ? '左' : '右', s = side[0];
-    const sided = (ja: string[], en: string[]) => find(...ja.map(n => jp + n), ...en.flatMap(n => [side + n, n + s, s + n]));
+    const sided = (ja: string[], en: string[]) => findInput(...ja.map(n => jp + n), ...en.flatMap(n => [side + n, n + s, s + n]));
     for (const kind of ['Hand', 'Foot'] as const) {
       const hand = kind === 'Hand';
       const tip = hand ? sided(['手首'], ['wrist', 'hand']) : sided(['足首'], ['ankle', 'foot']);
@@ -80,7 +90,9 @@ function attachControls(model: ThreeMmdModel, clip: ReturnType<typeof bindPoseCl
     }
   }
   const keys: readonly PoseKey[] = ordered.filter(k => control[k]);
-  const headMovable = !!neck && !!control.head && ancestor(neck, control.head) && wp(neck).distanceToSquared(wp(control.head)) > 1e-12;
+  const editableNeck = unique(neck);
+  const headMovable = !!editableNeck && !!control.head && ancestor(editableNeck, control.head) &&
+    wp(editableNeck).distanceToSquared(wp(control.head)) > 1e-12;
   let active = true, feetLocked = false;
   const soles = new Map<typeof feet[number], Anchor>();
   const wristTargets = new Map<WristKey, Anchor>();
@@ -180,7 +192,7 @@ function attachControls(model: ThreeMmdModel, clip: ReturnType<typeof bindPoseCl
     if (key === 'pelvis') {
       const here = wp(b), delta = target.sub(here); limitPelvisStep(b, delta);
       clip.set(index.get(b)!, b.parent!.worldToLocal(here.add(delta)), b.quaternion); plantFeet();
-    } else if (key === 'head') swing(neck!, b, target);
+    } else if (key === 'head') swing(editableNeck!, b, target);
     else {
       solve(limb[key]!, target);
       // Directly carrying a pinned wrist chooses a new landing. Keep its

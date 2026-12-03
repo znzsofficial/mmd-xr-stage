@@ -34,12 +34,12 @@ it('holds the displayed encounter when frozen, while actual balances and camera 
   usePelvic.setState({byAsset:{a:calibrated}});
   const p=atlasPainter(paper(),actor,'uterus',wake,upload);
   try{
-    p.tick(event.at+4000);expect(lastDraw()).toMatchObject({event,encounterSeconds:4,fluid:.25,sample:null});
+    p.tick(event.at+4000);expect(lastDraw()).toMatchObject({event,encounterSeconds:4,uterineFluid:.25,sample:null});
     setAtlasView('a',{motion:false,degrees:90});p.tick(event.at+4100);
-    const {time,encounterSeconds}=lastDraw(),n=upload.mock.calls.length;
+    const {encounterSeconds}=lastDraw(),n=upload.mock.calls.length;
     expect(encounterSeconds).toBe(4);p.tick(event.at+15000);expect(upload).toHaveBeenCalledTimes(n);
     usePelvic.setState({byAsset:{a:{...calibrated,fluid:{...calibrated.fluid,fantasyUterine:6}}}});p.tick(event.at+15100);
-    expect(upload).toHaveBeenCalledTimes(n+1);expect(lastDraw()).toMatchObject({time,encounterSeconds,yaw:Math.PI/2,fluid:.5,uterineFluid:.5,sample:null});
+    expect(upload).toHaveBeenCalledTimes(n+1);expect(lastDraw()).toMatchObject({encounterSeconds,yaw:Math.PI/2,uterineFluid:.5,sample:null});
     expect(usePelvic.getState().active).toBeNull();
   }finally{p.dispose();}
   const n=wake.mock.calls.length;setAtlasView('a',{degrees:30});expect(wake).toHaveBeenCalledTimes(n);
@@ -178,20 +178,19 @@ it('publishes the frozen first frame of A even if B acquires the active socket b
   }finally{driver.dispose();}
 });
 
-it('drops a hidden completion and resumes a frozen view without catching up or publishing from the message callback',()=>{
+it('drops a hidden completion and resumes a frozen view only on a visible frame',()=>{
   const worker=slowWorker(),upload=vi.fn();setAtlasView('a',{motion:false});
-  const driver=atlasPainter(paper(),actor,'body',()=>{},upload);
+  const driver=atlasPainter(paper(),actor,'uterus',()=>{},upload);
   try{
     driver.tick(0);driver.suspend();expect(worker.reply().close).toHaveBeenCalledOnce();expect(upload).not.toHaveBeenCalled();
     driver.tick(8900);expect(worker.current.postMessage).toHaveBeenCalledTimes(2);const b=worker.reply();expect(upload).not.toHaveBeenCalled();
     driver.tick(9000);expect(upload).toHaveBeenCalledOnce();expect(b.close).toHaveBeenCalledOnce();
-    expect(worker.current.postMessage.mock.lastCall![0].options.time).toBe(0);
   }finally{driver.dispose();}
 });
 
-it.each(['body','uterus'] as const)('uses the same %s reference across saved body settings, preview edits and cancellation',scope=>{
+it('uses the same uterine reference across saved body settings, preview edits and cancellation',()=>{
   const worker=slowWorker(),upload=vi.fn(),wake=vi.fn();setAtlasView('a',{motion:false,degrees:0});
-  const driver=atlasPainter(paper(),actor,scope,wake,upload);
+  const driver=atlasPainter(paper(),actor,'uterus',wake,upload);
   try{
     driver.tick(0);const reference=worker.options();worker.reply();wake.mockClear();
     useBodyState.setState({byAsset:{a:{...DEFAULT_BODY_PROFILE,fullness:.9}},draft:{assetId:'a',value:{...DEFAULT_BODY_PROFILE,left:.1}}});
@@ -202,7 +201,7 @@ it.each(['body','uterus'] as const)('uses the same %s reference across saved bod
   }finally{driver.dispose();}
 });
 
-it('invalidates a ready bitmap on a stop-limit crossing but keeps the body view independent of the measurement selector',()=>{
+it('invalidates a ready bitmap on a stop-limit crossing but keeps the uterine view independent of the measurement selector',()=>{
   const worker=slowWorker(),upload=vi.fn();setAtlasView('a',{motion:false});
   const sample={tip:[0,0,-.1] as const,tail:[0,0,.1] as const,depth:.1,angleDeg:0,radiusM:.02,lengthM:.1,
     aligned:false,outletInside:false,outletVisible:false,atCervix:false};
@@ -220,7 +219,7 @@ it('invalidates a ready bitmap on a stop-limit crossing but keeps the body view 
 
 it('keeps painting a moving orbit at a bounded cadence during a stream of pointer events',()=>{
   setAtlasView('a',{degrees:0,motion:true});
-  const driver=atlasPainter(paper(),actor,'body',()=>{},()=>{});
+  const driver=atlasPainter(paper(),actor,'uterus',()=>{},()=>{});
   try{
     driver.tick(0);for(let deg=1;deg<=18;deg++){setAtlasView('a',{degrees:deg});driver.tick(deg*8);}
     expect(art.draw.mock.calls.length).toBeGreaterThan(1);expect(art.draw.mock.calls.length).toBeLessThanOrEqual(5);
@@ -261,19 +260,22 @@ it.each(['vulva','vagina','uterus'] as const)('observes %s without enabling a so
   setAtlasView('a',{mode:'measure',motion:false});
   const canvas=paper(),driver=atlasPainter(canvas,{assetId:'a',runtimeId:'r'},focus,()=>{},()=>{}),latest=()=>art.draw.mock.lastCall![1];
   try{
-    driver.tick(0);expect(canvas.dataset.view).toBe(focus);expect(latest()).toMatchObject({focus,time:0,sample:null,pressure:0});
+    driver.tick(0);expect(canvas.dataset.view).toBe(focus);expect(latest()).toMatchObject({focus,sample:null});
     expect(useBodyState.getState()).toMatchObject({draft:null,byAsset:{}});expect(usePelvic.getState()).toMatchObject({active:null,byAsset:{}});
     const sample={tip:[0,0,-.04] as const,tail:[0,0,.03] as const,outletInside:true,aligned:true,atCervix:false,depth:.04,radiusM:.02,lengthM:.1,angleDeg:0};
     const a={assetId:'a',runtimeId:'previous',running:true,position:.99,token:47,mode:'standAuto' as const,source:'xr' as const,awaitingWorld:false};
     const profile={...calibrated,container:'vaginal' as const,fluid:{vaginal:2,fantasyUterine:3}};
     usePelvic.setState({byAsset:{a:profile},active:a,sample});driver.tick(20);expect(latest().sample).toBeNull();
     usePelvic.setState({active:{...a,runtimeId:'r',token:48}});
-    for(const degrees of [0,38,90]){setAtlasView('a',{degrees});driver.tick(60+degrees);expect(latest()).toMatchObject({focus,time:0,sample,parked:false,
-      yaw:degrees*Math.PI/180,vaginalFluid:.5,uterineFluid:focus==='uterus'?.25:undefined});expect(latest().pressure).toBeCloseTo(.4);}
+    for(const degrees of [0,38,90]){
+      setAtlasView('a',{degrees});driver.tick(60+degrees);
+      expect(latest()).toMatchObject({focus,sample,parked:false,yaw:degrees*Math.PI/180,
+        vaginalFluid:focus==='vagina'?.5:undefined,uterineFluid:focus==='uterus'?.25:undefined});
+    }
     const moved={...sample,depth:.06,tip:[0,0,-.06] as const};usePelvic.setState({sample:moved});driver.tick(200);
-    expect(latest()).toMatchObject({sample:moved,parked:false,time:0});expect(latest().pressure).toBeCloseTo(.6);
+    expect(latest()).toMatchObject({sample:moved,parked:false});
     const parked={...sample,outletInside:false};usePelvic.setState({active:{...a,runtimeId:'r',token:49,running:false},sample:null,parkedSample:parked});driver.tick(300);
-    expect(latest()).toMatchObject({sample:parked,parked:true,pressure:0,time:0});
+    expect(latest()).toMatchObject({sample:parked,parked:true});
     usePelvic.setState({active:null,parkedSample:null});driver.tick(500);expect(latest().sample).toBeNull();
     expect(usePelvic.getState().byAsset.a).toBe(profile);expect(useBodyState.getState()).toMatchObject({draft:null,byAsset:{}});
   }finally{driver.dispose();}

@@ -2,10 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createProductXrSession } from "./createProductXrSession";
 
 function withXr() {
-  const requestSession = vi.fn<XRSystem["requestSession"]>().mockResolvedValue({
-    addEventListener: vi.fn(),
-    end: vi.fn(),
-  } as unknown as XRSession);
+  const requestSession = vi.fn<XRSystem["requestSession"]>().mockResolvedValue(Object.assign(new EventTarget(), {
+    end: vi.fn(async () => {}),
+  }) as unknown as XRSession);
   const xr = { requestSession };
   const g = globalThis as typeof globalThis & {
     navigator: { xr?: unknown };
@@ -55,6 +54,8 @@ describe("createProductXrSession", () => {
       await session.beginFromClick(init);
       expect(requestSession).toHaveBeenCalledWith("immersive-vr", init);
     } finally {
+      await session.end();
+      session.xrStore.destroy();
       restore();
     }
   });
@@ -70,6 +71,8 @@ describe("createProductXrSession", () => {
       expect(init?.requiredFeatures).toEqual(["local-floor"]);
       expect(init?.optionalFeatures).not.toContain("hand-tracking");
     } finally {
+      await session.end();
+      session.xrStore.destroy();
       restore();
     }
   });

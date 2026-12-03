@@ -78,12 +78,12 @@ it('requires positive retention: missed, exterior, cancelled and wholly overflow
   expect(cancelStrokeDose(usePelvic.getState().strokeOrder!.id)).toBe(true);advancePelvic(auto,.015);
   expect(consumePelvicDose(auto,{...inside,motion:'enter'})).toBe('none');expect(event(a)).toBeUndefined();expect(draw).not.toHaveBeenCalled();
 
-  const manual=mount(a);setPelvicCapacity(a,1.25);
+  const manual=mount(a);setPelvicCapacity(a,'vaginal',1.25);
   for(let i=0;i<2;i++){queue(a,manual,'vaginal');expect(consume(manual)).toBe('internal');}
   const partial=event(a);expect(partial).toBeDefined();expect(draw).toHaveBeenCalledTimes(2);
   queue(a,manual,'vaginal');expect(consume(manual)).toBe('internal');
   expect(usePelvic.getState().byAsset[a]).toMatchObject({fluid:{vaginal:1.25},overflow:1.75});
-  clearPelvicFluid(a);expect(event(a)).toBe(partial);expect(draw).toHaveBeenCalledTimes(2);
+  clearPelvicFluid(a,'vaginal');expect(event(a)).toBe(partial);expect(draw).toHaveBeenCalledTimes(2);
 });
 
 it('keeps actors separate through selection, room change and re-entry; deleting a file removes only its account',()=>{
@@ -111,7 +111,7 @@ it('records a world-hand delivery for its bound actor after the menu closes',()=
 
 it('stores fluid without an egg, never backfills it, and stops at three independently fertilized eggs',()=>{
   const {a}=setup(),t=mount(a),draw=vi.spyOn(Math,'random').mockReturnValue(.2);
-  setPelvicCapacity(a,8);
+  setPelvicCapacity(a,'vaginal',8);
   const dose=()=>{queue(a,t,'vaginal');expect(consume(t)).toBe('internal');};
   dose();expect(usePelvic.getState().byAsset[a].fluid.vaginal).toBe(1);expect(ledger().byAsset[a]).toBeUndefined();
   for(let i=1;i<=3;i++){

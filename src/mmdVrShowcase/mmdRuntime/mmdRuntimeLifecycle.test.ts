@@ -6,12 +6,13 @@ import { createLocalTextureResolver, createMmdRuntimeHandle } from "./mmdRuntime
 import { expandAssetFiles } from "../../mmdImport/importArchive";
 import { BlobWriter, TextReader, ZipWriter } from "@zip.js/zip.js";
 import { bindCompanion } from "../../mmdImport/assetPaths";
-import { createModelLoadTask } from "../stage/loading/modelLoadTask";
 import { createAssetLoadQueue } from "../stage/loading/mmdAssetLoadQueue";
+import { createStageActors } from "../stage/stageActors";
 import { createRoomMotionCache } from './roomMotionCache';
 import { createMountedModelBytePool } from './mountedModelBytes';
 import { poseFixture } from '../pose/poseFixture.testSupport';
 import { DEFAULT_BODY_PROFILE } from '../bodyState/data';
+import type { RoomActorBackend } from './roomActorBackend';
 
 vi.mock("./mmdPhysics", async (original) => ({
   ...await original<typeof import("./mmdPhysics")>(),
@@ -67,37 +68,131 @@ describe("runtime asynchronous lifecycle", () => {
     } finally { runtime.dispose(); }
   });
 
-  it("reports texture diagnostics and reloads the affected model and motions without duplicating other models", async () => {
-    const file = new File(["model"], "model.pmx"), motion = new File(["motion"], "dance.vmd");
-    const damaged = modelFixture(), repaired = modelFixture();
-    Object.assign(damaged.diagnostics, { textures: [{ code: "TEXTURE_RESOLVE_FAILED", path: "broken.png" }] });
-    const disposeDamaged = vi.spyOn(damaged.mesh.geometry, "dispose");
-    vi.spyOn(ThreeMmdLoader.prototype, "loadModel").mockResolvedValueOnce(damaged).mockResolvedValueOnce(repaired);
-    const runtime = createMmdRuntimeHandle(new THREE.Scene());
-    const loadMotion = vi.spyOn(runtime, "loadMotion").mockResolvedValue();
-    const task = createModelLoadTask(runtime, { kind: "model", modelFile: file, companionFiles: [file], bodyMotionFile: motion },
-      { transform: { scale: 0.2 }, isStale: () => false, physicsEnabled: () => false });
-    const otherModel = vi.fn(async () => {});
-    const publish = vi.fn();
-    const queue = createAssetLoadQueue([
-      { id: "model", fileName: file.name, phase: "model", run: task.load },
-      { id: "motion", fileName: motion.name, phase: "body", requires: "model", run: () => task.loadMotion(motion, "body") },
-      { id: "other", fileName: "other.pmx", phase: "model", run: otherModel },
-    ]);
+  it("repairs a room-restored actor with texture warnings, retaining its real motion and its neighbor", async () => {
+    const { pmx, vmd } = poseFixture(false, 'body');
+    const file = new File([pmx], 'actor.pmx'), other = new File([pmx], 'other.pmx');
+    const motion = new File([vmd], 'dance.vmd');
+    const loadModel = ThreeMmdLoader.prototype.loadModel;
+    const load = vi.spyOn(ThreeMmdLoader.prototype, 'loadModel').mockImplementationOnce(async function (this: ThreeMmdLoader, ...args) {
+      const model = await loadModel.apply(this, args);
+      Object.assign(model.diagnostics, { textures: [{ code: 'TEXTURE_RESOLVE_FAILED', path: 'broken.png' }] });
+      return model;
+    });
+    const scene = new THREE.Scene(), runtime = createMmdRuntimeHandle(scene);
+    const isStale = () => false;
+    const actors = createStageActors(scene, runtime, () => false, () => 1.5);
+    const restore = createAssetLoadQueue(actors.restoreTasks([
+      { kind: 'model', modelFile: file, companionFiles: [file], bodyMotionFile: motion },
+      { kind: 'model', modelFile: other, companionFiles: [other], bodyMotionFile: null },
+    ], null, isStale));
+    const loadMotion = vi.spyOn(runtime, 'loadMotion');
+    const camera = new THREE.PerspectiveCamera();
+    const vertexAt = (id: string, seconds: number) => {
+      runtime.update(seconds, false, camera, 1, false);
+      return runtime.getModelSurface(id)!.mesh.getVertexPosition(0, new THREE.Vector3());
+    };
     try {
-      await queue.run(publish);
-      expect(publish.mock.lastCall?.[0].failures[0].message).toContain("TEXTURE_RESOLVE_FAILED: broken.png");
-      const oldId = runtime.listModels()[0].id;
-      runtime.setModelTransform(oldId, { positionX: 2 });
-      await queue.run(publish);
-      const [model] = runtime.listModels();
-      expect(runtime.listModels()).toHaveLength(1);
-      expect(model.id).not.toBe(oldId);
-      expect(model.transform).toMatchObject({ positionX: 2, scale: 0.2 });
+      await restore.run(vi.fn());
+      expect(actors.repairFailures()[0]?.message).toContain('TEXTURE_RESOLVE_FAILED: broken.png');
+      const [damaged, neighbor] = actors.models();
+      const otherRoot = runtime.getModelRoot(neighbor.id);
+      const disposeDamaged = vi.spyOn(runtime.getModelSurface(damaged.id)!.mesh.geometry, 'dispose');
+      runtime.setModelTransform(damaged.id, { positionX: 2, scale: .2 });
+      const initialPose = vertexAt(damaged.id, 0), movingPose = vertexAt(damaged.id, 1.5);
+      expect(initialPose.distanceTo(movingPose)).toBeGreaterThan(.05);
+
+      await createAssetLoadQueue(actors.repairTasks(isStale)).run(vi.fn());
+      const repaired = actors.models().find(model => model.modelFile === file)!;
+      expect(repaired.id).not.toBe(damaged.id);
+      expect(repaired.transform).toMatchObject({ positionX: 2, scale: .2 });
+      expect(repaired.bodyMotionFile).toBe(motion);
+      expect(vertexAt(repaired.id, 1.5).distanceTo(movingPose)).toBeLessThan(1e-5);
+      expect(runtime.getModelRoot(damaged.id)).toBeNull();
       expect(disposeDamaged).toHaveBeenCalledOnce();
-      expect(loadMotion.mock.calls.map((call) => call[2])).toEqual([oldId, model.id]);
-      expect(otherModel).toHaveBeenCalledOnce();
-      expect(publish.mock.lastCall?.[0].failures).toEqual([]);
+      expect(loadMotion.mock.calls.map((call) => call[2])).toEqual([damaged.id, repaired.id]);
+      expect(runtime.getModelRoot(neighbor.id)).toBe(otherRoot);
+      expect(scene.children).toHaveLength(2);
+      expect(load).toHaveBeenCalledTimes(3);
+      expect(actors.repairFailures()).toEqual([]);
+    } finally { runtime.dispose(); }
+  });
+
+  it.each(['removeModel', 'clearAll', 'dispose'] as const)('finishes %s when restoring an edited actor throws', async operation => {
+    const { pmx, vmd } = poseFixture(false, 'body');
+    const scene = new THREE.Scene(), first = new File([pmx], 'first.pmx'), second = new File([pmx], 'second.pmx');
+    const pool = createMountedModelBytePool(first.size + second.size);
+    const order: string[] = [];
+    const restoreError = Error('pose restore failed'), worldError = Error('world release failed'), bindingError = Error('binding release failed');
+    const batch = operation !== 'removeModel';
+    const world = (file: File, failure?: Error) => ({ name: 'fixture', disabled: false, disposed: false,
+      step: () => ({ simulated: false }),
+      dispose() {
+        order.push(`world ${file.name}`);
+        if (failure) throw failure;
+      },
+    });
+    vi.mocked(createBulletPhysicsBackend).mockResolvedValueOnce(world(first, batch ? worldError : undefined)).mockResolvedValueOnce(world(second));
+    const actorBackend = {
+      loadOptions: undefined,
+      getGarmentPose: () => null,
+      setLight() {},
+      beginFrame() {},
+      prepareRender() {},
+      setClothEnabled() {},
+      dispose() {},
+      status: {
+        mode: 'none', actors: [], nodes: 0, clothSteps: 0,
+        fullBodies: 0, keptBodies: 0, bulletSteps: 0, bulletSimulatedSteps: 0, updatedBones: 0,
+        poseSeconds: 0, physicsDelta: 0, evaluations: 0, palms: [], style: null,
+      },
+      attach(model, { file }) {
+        model.root.addEventListener('removed', () => order.push(`scene ${file.name}`));
+        model.mesh.geometry.addEventListener('dispose', () => order.push(`loader ${file.name}`));
+        return {
+          beforePose() {}, stepPhysics: (context, step) => step(context), afterPose() {}, reseed() {}, interrupt() {},
+          dispose() {
+            order.push(`binding ${file.name}`);
+            if (batch && file === first) throw bindingError;
+          },
+        };
+      },
+    } satisfies RoomActorBackend;
+    const runtime = createMmdRuntimeHandle(scene, { modelBytePool: pool, actorBackend });
+    const load = vi.spyOn(ThreeMmdLoader.prototype, 'loadModel');
+    try {
+      const { modelId: a } = await runtime.addModel(first, [], { physics: true });
+      const { modelId: b } = await runtime.addModel(second, [], { physics: true });
+      runtime.selectModel(a);
+      await runtime.loadMotion(new File([vmd], 'dance.vmd'), 'body', a);
+      expect(runtime.beginPose(a, 1.5)?.rotate('rightHand', 'z', .4)).toBe(true);
+      const model = await load.mock.results[0].value as ThreeMmdModel;
+      vi.spyOn(model, 'update').mockImplementationOnce(() => { order.push('restore pose'); throw restoreError; });
+
+      let failure: unknown;
+      try {
+        if (operation === 'removeModel') runtime.removeModel(a);
+        else runtime[operation]();
+      } catch (error) { failure = error; }
+
+      const firstRelease = ['restore pose', 'scene first.pmx', 'world first.pmx', 'binding first.pmx', 'loader first.pmx'];
+      expect(runtime.getModelRoot(a)).toBeNull();
+      expect(runtime.duration).toBe(0);
+      if (batch) {
+        expect(failure).toBeInstanceOf(AggregateError);
+        expect(failure).toMatchObject({ errors: [restoreError, worldError, bindingError], cause: restoreError });
+        expect(order).toEqual([...firstRelease, 'scene second.pmx', 'world second.pmx', 'binding second.pmx', 'loader second.pmx']);
+        expect(runtime.selectedId).toBeNull();
+        expect(runtime.listModels()).toEqual([]);
+        expect(scene.children).toEqual([]);
+        expect(pool.reservedBytes).toBe(0);
+      } else {
+        expect(failure).toBe(restoreError);
+        runtime.removeModel(a);
+        expect(order).toEqual(firstRelease);
+        expect(runtime.selectedId).toBe(b);
+        expect(scene.children).toEqual([runtime.getModelRoot(b)]);
+        expect(pool.reservedBytes).toBe(second.size);
+      }
     } finally { runtime.dispose(); }
   });
   it.each(['dispose','clearAll'] as const)("disposes a model arriving after %s", async (end) => {

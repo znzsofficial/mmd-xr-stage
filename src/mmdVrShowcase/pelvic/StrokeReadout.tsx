@@ -1,6 +1,6 @@
 import {useLanguageStore} from '../../languageStore';
 import {PrivateLine} from './HudPrivateControls';
-import type {PelvicActor} from './Section';
+import {actorBinding,type PelvicActor} from './actorSamples';
 import {usePelvic} from './store';
 
 // Only a running solver reports admitted depth in world metres. A stopped
@@ -8,7 +8,7 @@ import {usePelvic} from './store';
 function useReached({assetId,runtimeId}:PelvicActor){
   const label=useLanguageStore(s=>s.language==='zh'?'实际到达':'Measured depth');
   const value=usePelvic(s=>{
-    const a=s.active;if(a?.assetId!==assetId||a.runtimeId!==runtimeId)return '— cm';
+    const a=actorBinding(s,assetId,runtimeId);if(!a)return '— cm';
     const p=a.running?s.sample:s.parkedSample;
     if(a.running&&p?.outletInside)return `${(p.depth*100).toFixed(1)} cm`;
     return p&&p.tip[2]>=0?'0.0 cm':'— cm';
@@ -29,12 +29,12 @@ export function DepthHudReadout({width,...actor}:PelvicActor&{width:number}){
 function useReadout({assetId,runtimeId}:PelvicActor){
   const zh=useLanguageStore(s=>s.language==='zh'),l=(a:string,b:string)=>zh?a:b;
   const signal=usePelvic(s=>{
-    const a=s.active;if(a?.assetId!==assetId||a.runtimeId!==runtimeId||a.mode!=='standAuto')return 'none';
+    const a=actorBinding(s,assetId,runtimeId);if(a?.mode!=='standAuto')return 'none';
     if(!a.running)return s.parkedSample?'stopped':'placing';
     const p=s.byAsset[assetId];if(!p?.clothed&&s.support[assetId]?.obstruction)return 'blocked';
     return s.sample?'running':'starting';
   });
-  const phase=usePelvic(s=>s.active?.assetId===assetId&&s.active.runtimeId===runtimeId?
+  const phase=usePelvic(s=>actorBinding(s,assetId,runtimeId)?
     (s.strokeOrder?.target==='external'?'pendingOutside':s.strokeOrder?.phase??s.strokeReceipt):null);
   const p=usePelvic(s=>s.byAsset[assetId]);
   const site=p?.container==='fantasyUterine'?l('宫腔','Uterus'):l('阴道','Vagina');

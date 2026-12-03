@@ -25,6 +25,12 @@ function textures(result) {
   } catch (e) { for (const t of made.values()) t.dispose(); throw e; }
 }
 
+/**
+ * @param {import('../../src/mmdVrShowcase/mmdRuntime/actorStyle').ActorStyleSource} source
+ * @param {readonly import('../../src/mmdVrShowcase/mmdRuntime/actorStyle').StyleMapInput[]} inputs
+ * @param {AbortSignal} signal
+ * @returns {Promise<import('../../src/mmdVrShowcase/mmdRuntime/actorStyle').ActorStyleMaps>}
+ */
 export async function loadActorStyleMaps({file,resolver,companionFiles}, inputs, signal, workerFor = factory) {
   signal.throwIfAborted();
   const root = folder(file);

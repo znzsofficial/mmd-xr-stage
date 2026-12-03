@@ -72,7 +72,7 @@ export function fitPresets(source:SkinnedMesh, clip:ReturnType<typeof bindPoseCl
     // PMX IK/append donors also live on independent root branches. Reset
     // them along with normal body tracks; retain eye/jaw/facial FK inputs.
     const facial= b!==head && within(b,head) || /両目|[左右]目|^(?:(?:left|right|both|all)?eyes?|eyes?(?:left|right|[lr])|jaw)$/i.test(b.name);
-    return facial?[]:[i];
+    return facial || !clip.hasUniqueInput(i) ? [] : [i];
   });
   const faceBone=neck&&within(head,neck)&&within(neck,torso)?neck:head;
   let skin:ReturnType<typeof createPresetSurface>|undefined, floor:number|undefined;

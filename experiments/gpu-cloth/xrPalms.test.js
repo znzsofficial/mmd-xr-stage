@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Matrix4} from 'three';
-import {xrPalms} from './xrPalms.js';
+import {xrPalms} from '../../src/mmdVrShowcase/mmdRuntime/gpuCloth/xrPalms.js';
 
 test('a second input cannot steal a valid palm; replacement parks only its own side, and rays never stand in for hands',()=>{
   const sample=xrPalms(),lab=new Matrix4().makeTranslation(0,0,.85),left={handedness:'left',gripSpace:1},right={handedness:'right',gripSpace:2},optical={handedness:'left',hand:new Map([['wrist',-.04],['index-finger-phalanx-proximal',.03],['pinky-finger-phalanx-proximal',.05]]),targetRaySpace:'ray'};

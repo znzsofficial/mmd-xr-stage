@@ -1,16 +1,14 @@
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { DirectionalLight, Group, Matrix4, PerspectiveCamera, Scene, Triangle, Vector3 } from 'three';
-import { createCustomBulletMmdPhysicsBackend } from '@yohawing/three-mmd-loader/physics';
+import type { WebGPURenderer } from 'three/webgpu';
+import { createCustomBulletMmdPhysicsBackend, type MmdPhysicsRigidBody, type MmdPhysicsStepContext } from '@yohawing/three-mmd-loader/physics';
 import { getBulletModule } from './bulletModule';
 import { createMmdRuntimeHandle } from './mmdRuntime';
 import type { RoomActorBackend } from './roomActorBackend';
 import {createPlacementWork} from '../diagnostics/placementWork';
-// @ts-expect-error internal Vite-only JS module, never imported by the stage entry
-import { createStageActorBackend } from '../../../scripts/webgpu-actor/stageActorBackend.js';
-// @ts-expect-error original in-memory PMX encoder
+import { createStageActorBackend } from '../xr/webgpu/stageActorBackend';
 import { encodeSwatch } from '../../../experiments/gpu-cloth/swatch.js';
-// @ts-expect-error shared lab JS solver component
-import { skirtPhysicsFilter } from '../../../experiments/gpu-cloth/rig.js';
+import { skirtPhysicsFilter } from './gpuCloth/rig.js';
 
 vi.mock('./bulletModule', () => ({getBulletModule:vi.fn()}));
 const gpu = vi.hoisted(() => ({surface:vi.fn(),driver:vi.fn()}));
@@ -34,16 +32,17 @@ function actorFile(hasSkirt: boolean) {
   return encodeSwatch({bone,body,joint,vertices,groups:[[],[0,1,2],[]]},'room.pmx') as File;
 }
 
-async function mount(hasSkirt=true, firstUse?:{model:()=>unknown}) {
+async function mount(hasSkirt=true, firstUse?:Parameters<typeof createStageActorBackend>[6]) {
   const scene=new Scene(), light=new DirectionalLight(), camera=new PerspectiveCamera();
   const renderer={init:async()=>{},isWebGPURenderer:true,backend:{isWebGPUBackend:true,device:{limits:{maxUniformBufferBindingSize:65536}}},
     shadowMap:{type:1},xr:{enabled:true},compute:vi.fn(),initTexture:vi.fn()};
   const origin={current:new Group()}; // This fixture's player stands at the world origin.
-  const backend=await createStageActorBackend(renderer,scene,light,origin,undefined,undefined,firstUse);
+  const backend=await createStageActorBackend(renderer as unknown as WebGPURenderer,scene,light,origin,undefined,undefined,firstUse);
   const parked=new Matrix4().makeTranslation(0,-1000,0), shape=()=>({type:'sphere' as const,size:[.01,.01,.01] as const});
   const runtime=createMmdRuntimeHandle(scene,{actorBackend:backend,controllerColliders:()=>[parked,parked],
     handColliders:()=>Array(12).fill(parked),propColliders:()=>Array(8).fill(parked),propShape:shape});
-  const frame={session:{visibilityState:'visible',inputSources:[]},getViewerPose:()=>({views:[{}]})};
+  const frame={session:{visibilityState:'visible',inputSources:[]},getViewerPose:()=>({views:[{}]})} as unknown as XRFrame;
+  const space={} as XRReferenceSpace;
   const prepare=backend.prepareModelTextures;
   backend.prepareModelTextures=async (...args: Parameters<NonNullable<RoomActorBackend['prepareModelTextures']>>) => {
     // The real host keeps delivering tracked frames while addModel is pending.
@@ -54,7 +53,7 @@ async function mount(hasSkirt=true, firstUse?:{model:()=>unknown}) {
     backend.beginFrame(null,null,false);
     expect(renderer.initTexture).toHaveBeenCalledTimes(calls);
     for(let i=0;i<8&&!ready;i++){
-      backend.beginFrame(frame,{},false);
+      backend.beginFrame(frame,space,false);
       await Promise.resolve();
     }
     expect(ready).toBe(true);
@@ -62,7 +61,7 @@ async function mount(hasSkirt=true, firstUse?:{model:()=>unknown}) {
   };
   const id=(await runtime.addModel(actorFile(hasSkirt),[],{physics:true,transform:{scale:.1}})).modelId;
   const tick=(tracked=true,seconds=0,reseed=false,physics=true)=>{
-    backend.beginFrame(tracked?frame:null,tracked?{}:null,reseed);
+    backend.beginFrame(tracked?frame:null,tracked?space:null,reseed);
     runtime.update(seconds,physics,camera,1,false,1/72,reseed);
     backend.prepareRender(true);
     return backend.status;
@@ -72,7 +71,7 @@ async function mount(hasSkirt=true, firstUse?:{model:()=>unknown}) {
 
 it('profiles the actual PMX loader on an uninstrumented placement/restore, and marks only a tracked visible attachment',async()=>{
   const timing={work:createPlacementWork(),report:{},mark:vi.fn(),cancel:vi.fn()};
-  const {runtime,id,tick,close}=await mount(false,{model:()=>timing});
+  const {runtime,id,tick,close}=await mount(false,{model:()=>timing,style:vi.fn()});
   try {
     expect(timing.report).toMatchObject({attachWallMs:expect.any(Number),loaderWallMs:timing.work.loaderWallMs,
       loadTexturesWallMs:timing.work.loaderStagesMs?.['load-textures']});
@@ -121,13 +120,15 @@ it('hands the matched chain to a ready driver only, retains native body motion a
 
 it('remaps joints and impulses but never skeleton indices; an incomplete rebind keeps the original context',()=>{
   const filter=skirtPhysicsFilter({byBone:new Map([[4,0],[5,1]])});
-  const rigidBodies=[4,4,8,5,9].map((boneIndex,index)=>({boneIndex,index,motionType:index===1?'static':'dynamic'}));
-  const c={rigidBodies,joints:[{rigidBodyIndexA:0,rigidBodyIndexB:4},{rigidBodyIndexA:1,rigidBodyIndexB:4}],
-    morphImpulses:[{rigidBodyIndex:3,weight:.3},{rigidBodyIndex:2,weight:.6}]};
+  const rigidBodies=[4,4,8,5,9].map((boneIndex,index):MmdPhysicsRigidBody=>({boneIndex,index,
+    motionType:index===1?'static':'dynamic',shape:{type:'sphere',size:[.01,.01,.01]}}));
+  const c:MmdPhysicsStepContext={seconds:0,deltaSeconds:0,frame:0,frameRate:30,rigidBodies,
+    joints:[{index:0,rigidBodyIndexA:0,rigidBodyIndexB:4},{index:1,rigidBodyIndexA:1,rigidBodyIndexB:4}],
+    morphImpulses:[{morphIndex:0,rigidBodyIndex:3,weight:.3},{morphIndex:1,rigidBodyIndex:2,weight:.6}]};
   const cut=filter(c);
   expect(cut.rigidBodies).toEqual([1,2,4].map((i,index)=>({...rigidBodies[i],index})));
   expect(cut.joints).toEqual([{index:0,rigidBodyIndexA:0,rigidBodyIndexB:2}]);
-  expect(cut.morphImpulses).toEqual([{rigidBodyIndex:1,weight:.6}]); expect(filter(c).rigidBodies).toBe(cut.rigidBodies);
+  expect(cut.morphImpulses).toEqual([{morphIndex:1,rigidBodyIndex:1,weight:.6}]); expect(filter(c).rigidBodies).toBe(cut.rigidBodies);
   const missing={...c,rigidBodies:rigidBodies.filter(b=>b.boneIndex!==4)};
   expect(filter(missing)).toBe(missing);
   const ambiguous={...c,rigidBodies:[...rigidBodies,{...rigidBodies[0],index:5}]}; expect(filter(ambiguous)).toBe(ambiguous);
@@ -179,8 +180,8 @@ it('keeps each actor’s material, surface and Bullet binding through removal of
     const otherFile=actorFile(false),thirdFile=actorFile(false); // All three PMX have the same filename.
     const other=(await runtime.addModel(otherFile,[],{physics:true})).modelId;
     const third=(await runtime.addModel(thirdFile,[],{physics:true})).modelId;
-    const surface=backend.getGarmentPose(other), mesh=runtime.getModelSurface(other)!.mesh;
-    expect(surface.position).not.toBe(backend.getGarmentPose(id).position);
+    const surface=backend.getGarmentPose(other)!, mesh=runtime.getModelSurface(other)!.mesh;
+    expect(surface.position).not.toBe(backend.getGarmentPose(id)!.position);
     expect(backend.styles.read(other,otherFile)).toBeTruthy();
     expect(backend.styles.read(other,thirdFile)).toBeNull();
     runtime.setModelVisible(third,false);

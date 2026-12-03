@@ -1,4 +1,4 @@
-import {useLayoutEffect,useRef,useState} from 'react';
+import {useState} from 'react';
 import {useStore} from 'zustand';
 import {useLanguageStore} from '../../languageStore';
 import {ObservationDiagram,ObservationPlate} from './ObservationDiagram';
@@ -11,7 +11,8 @@ import {setBreastView,useBreastView} from '../bodyState/breast/view';
 import {areolaNames,areolaStyles} from '../bodyState/breast/art/areola';
 import {useBodyState} from '../bodyState/store';
 import {eggsFor,useConception} from '../bodyState/reproduction/store';
-import {actorBinding,actorRodSample,type ObservationAtlasPart} from '../pelvic/atlas/painter';
+import {actorBinding,actorRodSample} from '../pelvic/actorSamples';
+import type {ObservationAtlasPart} from '../pelvic/atlas/painter';
 import {atlasAngles,setAtlasView,useAtlasView} from '../pelvic/atlas/view';
 import {PrivateButton,PrivateLine,PrivateSheet,PrivateSlider} from '../pelvic/HudPrivateControls';
 import {outletLabel} from '../pelvic/sectionProjection';
@@ -62,29 +63,35 @@ function useView({assetId,runtimeId,initialPart='breast'}:ObservationProps){
 }
 const percent=(n:number)=>`${Math.round(n*100)}%`;
 function useReadings(assetId:string,runtimeId:string,{part,zh,t,independent}:ReturnType<typeof useView>){
-  const reproduction=part==='uterus'||part==='egg';
-  const saved=useBodyState(s=>reproduction?undefined:!independent&&s.draft?.assetId===assetId?s.draft.value:s.byAsset[assetId]);
-  const draft=useBodyState(s=>!reproduction&&s.draft?.assetId===assetId);
-  const pelvic=part==='vagina'||part==='vulva',p=usePelvic(s=>pelvic?s.byAsset[assetId]:undefined);
-  const rod=usePelvic(s=>p?actorRodSample(s,assetId,runtimeId):null);
-  const running=usePelvic(s=>!!p&&actorBinding(s,assetId,runtimeId)?.running===true);
-  if(reproduction)return [];
-  if(independent){
-    if(!pelvic)return saved?.lactating?[{label:t.actorMilk,value:`${percent(saved.left)} / ${percent(saved.right)}`}]:[];
-    const lines=[{label:t.actorRod,value:rod?outletLabel(rod,zh,!running):t.none}];
-    if(running&&rod?.outletInside)lines.push({label:t.actorDepth,value:`${(rod.depth*100).toFixed(1)} cm`});
-    if(part==='vagina'&&p)lines.push({label:t.actorFluid,value:`${+p.fluid.vaginal.toFixed(2)} / ${+p.capacity.vaginal.toFixed(2)} ${t.unit}`});
-    return lines;
-  }
-  const lines=[{label:t.source,value:saved?(draft?t.preview:t.saved):t.standard}];
-  if(part==='breast'&&saved){
-    lines.push({label:t.fullness,value:percent(saved.fullness)});
-    if(saved.lactating)lines.push({label:t.milk,value:`${percent(saved.left)} / ${percent(saved.right)}`});
-  }
-  if(pelvic){lines.push({label:t.rod,value:rod?outletLabel(rod,zh,!running):t.none});
-    if(part==='vulva'&&p?.rimMode==='remember')lines.push({label:zh?'首次进入事件':'First entry event',value:p.rimMemory?(zh?'已记录':'Recorded'):(zh?'等待有效跨越':'Awaiting crossing')});
-    if(running&&rod?.outletInside)lines.push({label:t.depth,value:`${(rod.depth*100).toFixed(1)} cm`});
-    if(p&&part==='vagina')lines.push({label:t.vaginal,value:`${+p.fluid.vaginal.toFixed(2)} / ${+p.capacity.vaginal.toFixed(2)} ${t.unit}`});
+  const breast=part==='breast',pelvic=part==='vagina'||part==='vulva';
+  const draft=useBodyState(s=>breast&&!independent&&s.draft?.assetId===assetId?s.draft.value:undefined);
+  const saved=useBodyState(s=>breast?s.byAsset[assetId]:undefined);
+  const profile=usePelvic(s=>pelvic?s.byAsset[assetId]:undefined);
+  const rod=usePelvic(s=>profile?actorRodSample(s,assetId,runtimeId):null);
+  const running=usePelvic(s=>!!profile&&actorBinding(s,assetId,runtimeId)?.running===true);
+  const lines:{label:string;value:string}[]=[];
+  if(breast){
+    const body=draft??saved;
+    if(!independent){
+      const source=draft?t.preview:saved?t.saved:t.standard;
+      lines.push({label:t.source,value:source});
+      if(body)lines.push({label:t.fullness,value:percent(body.fullness)});
+    }
+    if(body?.lactating)lines.push({label:independent?t.actorMilk:t.milk,value:`${percent(body.left)} / ${percent(body.right)}`});
+  }else if(pelvic){
+    if(!independent)lines.push({label:t.source,value:profile?t.saved:t.standard});
+    lines.push({label:independent?t.actorRod:t.rod,value:rod?outletLabel(rod,zh,!running):t.none});
+    if(!independent&&part==='vulva'&&profile?.rimMode==='remember'){
+      const value=profile.rimMemory?(zh?'已记录':'Recorded'):(zh?'等待有效跨越':'Awaiting crossing');
+      lines.push({label:zh?'首次进入事件':'First entry event',value});
+    }
+    if(running&&rod?.outletInside){
+      lines.push({label:independent?t.actorDepth:t.depth,value:`${(rod.depth*100).toFixed(1)} cm`});
+    }
+    if(part==='vagina'&&profile){
+      const amount=+profile.fluid.vaginal.toFixed(2),capacity=+profile.capacity.vaginal.toFixed(2);
+      lines.push({label:independent?t.actorFluid:t.vaginal,value:`${amount} / ${capacity} ${t.unit}`});
+    }
   }
   return lines;
 }
@@ -99,9 +106,7 @@ function Screen(props:ObservationProps){
   const {assetId,runtimeId,onBack,backLabel}=props,actor={assetId,runtimeId};
   const view=useView(props),{t,part,degrees,turn,record,replay}=view;
   const readings=useReadings(assetId,runtimeId,view);
-  const sheet=useRef<HTMLDivElement>(null);
-  useLayoutEffect(()=>{const sidebar=sheet.current?.closest('.screen-library');if(sidebar)sidebar.scrollTop=0;},[]);
-  return <div ref={sheet} className="pelvic-screen actor-observation" role="group" aria-label={t.title}>
+  return <div className="pelvic-screen actor-observation" role="group" aria-label={t.title}>
     <div className="observation-navigation">
       <header className="pelvic-heading"><h3>{t.title}</h3><button type="button" className="pelvic-key pelvic-back" onClick={onBack}>{backLabel??t.back}</button></header>
       <div className="pelvic-keys observation-studies" role="group" aria-label={t.study}>{view.studies.map(s=><button type="button" className="pelvic-key" key={s.label} aria-pressed={s.active} onClick={s.press}>{s.label}</button>)}</div>

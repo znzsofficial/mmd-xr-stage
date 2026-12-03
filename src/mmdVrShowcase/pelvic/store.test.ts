@@ -142,18 +142,30 @@ it('forwards only the selected actor’s real clothing layers to material visibi
   expect(setMaterialVisible).toHaveBeenLastCalledWith('1','skirt',true);expect(get().active?.running).toBe(false);expect(get().byAsset.a.clothingClear).toBe(false);
 });
 
+it('keeps the motor and its order on a normalized no-op fit, but an explicit reset still parks it',()=>{
+  opted();assignPelvic('a','standAuto','screen');startPelvic('a');const t=token();
+  expect(requestStrokeDose('a',t,'vaginal')).toBe(true);const before=get();
+  expect(patchPelvic('a',{calibration:{offsetM:[-0,0,0],radiusM:NaN,manual:null}})).toBe(true);
+  expect(get()).toBe(before);
+  expect(patchPelvic('a',{resetCalibration:true})).toBe(true);
+  expect(get().active).toMatchObject({running:false});expect(token()).not.toBe(t);
+  expect(get().byAsset.a.clothingClear).toBe(false);
+  expect(get().strokeOrder).toBeNull();expect(get().strokeReceipt).toBe('cancelled');
+});
+
 it('routes each dose from the actual outlet once; containers, overflow, draining and clearing conserve their own balances',()=>{
   opted();assignPelvic('a','standManual','screen');startPelvic('a');const t=token();
   // Last displayed geometry can lag: even with an external readout the new sample may be inside.
   reading(external);expect(requestPelvicDose('a','vaginal')).toBe(false);requestPelvicDose('a','external');expect(consumePelvicDose(t,external)).toBe('external');expect(consumePelvicDose(t,inside)).toBe('none');
   advancePelvic(t,.014);requestPelvicDose('a','external');requestPelvicDose('a','external');expect(consumePelvicDose(t,occluded)).toBe('none');
   advancePelvic(t,.014);expect(consumePelvicDose(t,external)).toBe('none'); // no deferred spray on recovery
-  setPelvicCapacity('a',1.5);
+  setPelvicCapacity('a','vaginal',1.5);
   reading(inside);const dose=()=>{requestPelvicDose('a',get().byAsset.a.container);advancePelvic(t,.014);expect(consumePelvicDose(t,inside)).toBe('internal');};dose();dose();
   expect(get().byAsset.a).toMatchObject({fluid:{vaginal:1.5,fantasyUterine:0},overflow:.5,drained:0});
-  patchPelvic('a',{container:'fantasyUterine'});dose();dose();dose();setPelvicCapacity('a',2);
+  patchPelvic('a',{container:'fantasyUterine'});dose();dose();dose();setPelvicCapacity('a','fantasyUterine',2);
   expect(get().byAsset.a).toMatchObject({fluid:{vaginal:1.5,fantasyUterine:2},overflow:1.5});
-  drainPelvic('a',.6);clearPelvicFluid('a');expect(get().byAsset.a).toMatchObject({fluid:{vaginal:1.5,fantasyUterine:0},overflow:1.5,drained:.6});
+  drainPelvic('a','fantasyUterine',.6);clearPelvicFluid('a','fantasyUterine');
+  expect(get().byAsset.a).toMatchObject({fluid:{vaginal:1.5,fantasyUterine:0},overflow:1.5,drained:.6});
   requestPelvicDose('a','fantasyUterine');stopPelvic('a');startPelvic('a');expect(consumePelvicDose(token(),inside)).toBe('none');
 });
 
@@ -258,7 +270,7 @@ it('isolates balances and pending doses across actor transfers and a return to a
   bag().select('b');enablePelvic('b',true);patchPelvic('b',{clothingClear:true,container:'fantasyUterine'});
   assignPelvic('b','standManual','screen');startPelvic('b');const second=token();
   expect(consumePelvicDose(second,inside)).toBe('none');
-  reading(inside);setPelvicCapacity('b',1);for(let i=0;i<2;i++){advancePelvic(second,.016);requestPelvicDose('b','fantasyUterine');consumePelvicDose(second,inside);}
+  reading(inside);setPelvicCapacity('b','fantasyUterine',1);for(let i=0;i<2;i++){advancePelvic(second,.016);requestPelvicDose('b','fantasyUterine');consumePelvicDose(second,inside);}
   requestPelvicDose('b','fantasyUterine');const oldB=get().support.b;
   const room=useMmdVrStore.getState().prefs.scenery;useMmdVrStore.getState().setPrefs({scenery:room==='pool'?'floor':'pool'});
   useMmdVrStore.getState().setPrefs({scenery:room});expect(assignPelvic('b','standManual','screen')).toBe(false);

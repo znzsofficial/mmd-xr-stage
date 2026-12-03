@@ -36,14 +36,20 @@ describe("completed XR performance report", () => {
       r.frame(100,90);r.frame(420,90);r.interrupt();r.frame(2600,90);r.frame(2610);
       return r.finish()!;
     };
-    const gpu=run('webgpu',['floor']);publishPerformanceReport(gpu);
+    const gpuAttempt=beginPerformanceAttempt('webgpu');
+    const glAttempt=beginPerformanceAttempt('webgl');
+    const gpu=run('webgpu',['floor']);publishPerformanceReport(gpu,gpuAttempt);
     expect(gpu).toMatchObject({schemaVersion:1,backend:'webgpu',callbackIntervalSource:'xr-animation-frame-timestamp',visibleIntervalMs:330,intervalCount:2,reportedRefreshRates:{90:1},overOneAndHalfBudgetsFraction:1});
-    const gl=run('webgl',['floor']);publishPerformanceReport(gl);expect(samePagePair()).toEqual({webgpu:gpu,webgl:gl});
-    beginPerformanceAttempt('webgpu');expect(samePagePair()).toBeNull();expect(useLastPerformanceReport.getState().report).toBe(gl);
-    publishPerformanceReport(gpu);expect(samePagePair()).toEqual({webgpu:gpu,webgl:gl});
-    publishPerformanceReport(run('webgl',['floor','classroom']));expect(samePagePair()).toBeNull();
-    const classroom=run('webgl',['classroom']);publishPerformanceReport(classroom);expect(samePagePair()).toBeNull();
-    publishPerformanceReport(run('webgpu',['classroom']));expect(samePagePair()?.webgl).toBe(classroom);
+    const gl=run('webgl',['floor']);publishPerformanceReport(gl,glAttempt);expect(samePagePair()).toEqual({webgpu:gpu,webgl:gl});
+    const nextGpuAttempt=beginPerformanceAttempt('webgpu');
+    expect(samePagePair()).toBeNull();
+    publishPerformanceReport(gpu,gpuAttempt); // A late renderer cleanup must not revive the previous take.
+    expect(samePagePair()).toBeNull();expect(useLastPerformanceReport.getState().report).toBe(gl);
+    const nextGpu=run('webgpu',['floor']);publishPerformanceReport(nextGpu,nextGpuAttempt);
+    expect(samePagePair()).toEqual({webgpu:nextGpu,webgl:gl});
+    publishPerformanceReport(run('webgl',['floor','classroom']),beginPerformanceAttempt('webgl'));expect(samePagePair()).toBeNull();
+    const classroom=run('webgl',['classroom']);publishPerformanceReport(classroom,beginPerformanceAttempt('webgl'));expect(samePagePair()).toBeNull();
+    publishPerformanceReport(run('webgpu',['classroom']),beginPerformanceAttempt('webgpu'));expect(samePagePair()?.webgl).toBe(classroom);
   });
   it('measures finished rebuilds on a wall clock independent of visible callback gaps, omitting abandoned rooms',()=>{
     const clock=vi.spyOn(performance,'now');try{

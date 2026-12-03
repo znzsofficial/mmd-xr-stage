@@ -91,7 +91,7 @@ export function MaterialPanel({
   const modelId = useMmdVrStore((s) => s.materialPanelModelId);
   const setModelId = useMmdVrStore((s) => s.setMaterialPanelModelId);
   const model = useMmdVrStore((s) => s.models.find((m) => m.id === modelId));
-  const materials = useMmdVrStore((s) => (modelId ? s.materialModels[modelId] ?? [] : []));
+  const materials = useMmdVrStore((s) => modelId ? s.materialModels[modelId] : undefined) ?? [];
   const setMaterialVisible = useMmdVrStore((s) => s.setMaterialVisible);
   const setMaterialParam = useMmdVrStore((s) => s.setMaterialParam);
   const [view, setView] = useState<"list" | "detail">("list");

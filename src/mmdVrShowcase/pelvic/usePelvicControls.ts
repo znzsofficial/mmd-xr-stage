@@ -1,9 +1,11 @@
 import {useLayoutEffect,useRef,useState} from 'react';
 import {useLanguageStore} from '../../languageStore';
 import {useBackpack} from '../backpack/store';
+import {useHudWorldInput} from '../hud/hudWorldInput';
 import {useMmdVrStore} from '../mmdVrStore';
 import {useStagePlay} from '../play/stagePlay';
-import type {PelvicActor} from './Section';
+import {actorBinding,type PelvicActor} from './actorSamples';
+import {canEditPelvicControls} from './controlOwner';
 import {useApertureMorph} from './apertureConfig';
 import {buttons,field,key,note,percentRange,type Key,type Row} from './controlRows';
 import {fitRows,type Fit} from './fitRows';
@@ -19,6 +21,8 @@ import {assignPelvic,cancelStrokeDose,canStartAtOpening,clearPelvicFluid,disable
 type Page='use'|'view'|'fit'|'clothes'|'holder'|'fluid'|'technique';
 const main=(label:string,press:()=>void,disabled=false)=>buttons(key(label,press,{primary:true,disabled}));
 const link=(label:string,press:()=>void)=>buttons(key(label,press));
+const [railHome,railEnd]=lim.position;
+const railRange=percentRange(lim.position),depthRange=percentRange([0,railEnd]);
 
 export type PelvicNavigation={onClothing?:()=>void;onPose?:()=>void;cameraKey?:Pick<Key,'label'|'press'>;backLabel?:string;webgpu?:boolean};
 
@@ -35,14 +39,22 @@ export function usePelvicControls({assetId,runtimeId}:PelvicActor,source:'screen
   const materials=useMmdVrStore(s=>page==='clothes'?s.materialModels[runtimeId]:undefined);
   const selected=useBackpack(s=>s.selected===assetId&&s.live[assetId]?.runtimeId===runtimeId&&s.live[assetId]?.visible&&!s.draft&&!s.busy);
   const blocked=useMmdVrStore(s=>!s.overlayOpen||s.physicsBusy||s.physicsFatal||s.assetLoad.running)||!selected;
-  const active=(s:ReturnType<typeof usePelvic.getState>)=>s.active?.assetId===assetId&&s.active.runtimeId===runtimeId?s.active:null;
+  const entryEpoch=useMmdVrStore(s=>s.entryEpoch),scenery=useMmdVrStore(s=>s.prefs.scenery);
+  const ledgerRevision=usePelvic(s=>s.ledgerRevision);
+  const active=(s:ReturnType<typeof usePelvic.getState>)=>actorBinding(s,assetId,runtimeId);
   const hand=useStagePlay(s=>s.held?.toy==='dildo'?s.held.hand:null);
   const mode=usePelvic(s=>active(s)?.mode),running=usePelvic(s=>!!active(s)?.running);
   const token=usePelvic(s=>active(s)?.token),order=usePelvic(s=>active(s)&&s.strokeOrder);
   const exteriorOrderReady=usePelvic(s=>active(s)?.mode==='standAuto'&&!!s.sample?.exteriorOrderReady);
   const take=usePelvic(s=>active(s)?.take),replaying=take?.kind==='replay';
-  const home=usePelvic(s=>page==='technique'&&active(s)?.mode==='standManual'&&!!(s.active?.running?s.sample:s.parkedSample)?.railHome);
-  const target=usePelvic(s=>active(s)?.mode==='standManual'?s.active!.position:lim.position[0]);
+  const home=usePelvic(s=>{
+    const a=active(s);
+    return page==='technique'&&a?.mode==='standManual'&&!!(a.running?s.sample:s.parkedSample)?.railHome;
+  });
+  const target=usePelvic(s=>{
+    const a=active(s);
+    return a?.mode==='standManual'?a.position:railHome;
+  });
   const withdrawFirst=usePelvic(s=>active(s)?.mode==='standManual'&&!!s.parkedSample&&s.parkedSample.tip[2]<entryClearance(s.parkedSample.radiusM));
   // The diagram owns continuous samples. Rebuild the controls only when the
   // player's *next action* changes, not on each millimetre of a stroke.
@@ -93,9 +105,13 @@ export function usePelvicControls({assetId,runtimeId}:PelvicActor,source:'screen
   const ready=canStartAtOpening(profile,support);
   const jogReady=mode==='standManual'&&!replaying&&(running||ready&&signal==='parked');
   const jog=(n:number)=>{if(running||startPelvic(assetId))setTarget(n);};
-  const jogKeys=()=>buttons(key(l('推进','Advance'),()=>jog(running?Math.min(1,target+.25):.5),{primary:true,disabled:!jogReady||(!running&&withdrawFirst)||target>=1}),
-    key(l('退回起点','Return to start'),()=>jog(lim.position[0]),{disabled:!jogReady||target<=lim.position[0]&&!withdrawFirst}));
-  const targetSlider=()=>field(partner?l('搭档目标位置','Partner position'):l('支架目标位置','Target rail position'),Math.round(target*100),'%',[-20,100],5,p=>setTarget(p/100),!running||replaying);
+  const jogKeys=()=>buttons(
+    key(l('推进','Advance'),()=>jog(running?Math.min(railEnd,target+.25):.5),
+      {primary:true,disabled:!jogReady||(!running&&withdrawFirst)||target>=railEnd}),
+    key(l('退回起点','Return to start'),()=>jog(railHome),{disabled:!jogReady||target<=railHome&&!withdrawFirst}),
+  );
+  const targetSlider=()=>field(partner?l('搭档目标位置','Partner position'):l('支架目标位置','Target rail position'),
+    Math.round(target*100),'%',railRange,5,p=>setTarget(p/100),!running||replaying);
   const site=profile.container==='vaginal'?l('阴道','Vagina'):l('宫腔','Uterus');
   const targetKeys=()=>buttons(key(l('目标：阴道','Target: vagina'),()=>patchPelvic(assetId,{container:'vaginal'}),{active:profile.container==='vaginal'}),
     key(l('目标：宫腔','Target: uterus'),()=>patchPelvic(assetId,{container:'fantasyUterine'}),{active:profile.container==='fantasyUterine'}));
@@ -134,7 +150,8 @@ export function usePelvicControls({assetId,runtimeId}:PelvicActor,source:'screen
     if(pages>1)rows.push(buttons(key(l('上一页','Previous'),()=>setListPage(at-1),{disabled:!at}),key(l('下一页','Next'),()=>setListPage(at+1),{disabled:at===pages-1})));
     rows.push(link(clothesBack==='fit'?l('返回模型设置','Back to model settings'):l('返回操作','Back to controls'),()=>go(clothesBack)));
   }else if(page==='technique'){
-    const withdraw=buttons(key(l('退出到起点','Withdraw to start'),()=>jog(lim.position[0]),{disabled:!jogReady||running&&target<=lim.position[0]}));
+    const withdraw=buttons(key(l('退出到起点','Withdraw to start'),()=>jog(railHome),
+      {disabled:!jogReady||running&&target<=railHome}));
     const sheet=techniquePage(assetId,profile,take,l,{manual:mode==='standManual',ready,home,jog:jogKeys(),withdraw,slider:targetSlider(),back:()=>go('use')});
     result.title=l('手法录放','Rail takes');result.status=sheet.status;rows.push(...sheet.rows);
   }else if(page==='holder'){
@@ -149,12 +166,26 @@ export function usePelvicControls({assetId,runtimeId}:PelvicActor,source:'screen
       l('入口标定','Opening calibration');
     rows.push(...fitRows({assetId,runtimeId,source,l,profile,support,fit,setFit,morph,names:names??[],page:morphPage,setPage:setMorphPage,clothes:webgpu&&onClothing?onClothing:clothes,clear:()=>{disablePelvic(assetId);go('use');}}));
   }else if(page==='fluid'){
-    const c=profile.container,uterine=c==='fantasyUterine',amount=profile.fluid[c];
-    result.status=`${uterine?l('宫腔','Uterus'):l('阴道','Vagina')} · ${amount} / ${profile.capacity[c]} ${l('单位','units')}`;
+    const target=profile.container,amount=profile.fluid[target];
+    const owner={assetId,runtimeId,source,entryEpoch,scenery};
+    function canEditLedger(){
+      const s=usePelvic.getState();
+      const sameLedger=s.ledgerRevision===ledgerRevision&&s.byAsset[assetId]?.container===target;
+      const inputBlocked=(typeof document!=='undefined'&&document.hidden)||source==='xr'&&useHudWorldInput.getState().blocked;
+      return sameLedger&&canEditPelvicControls(owner,useMmdVrStore.getState(),useBackpack.getState(),inputBlocked);
+    }
+    const capacity=field(l('容量','Capacity'),profile.capacity[target],l(' 单位',' units'),lim.capacity,1,
+      n=>{if(canEditLedger())setPelvicCapacity(assetId,target,n);});
+    result.status=`${site} · ${amount} / ${profile.capacity[target]} ${l('单位','units')}`;
     rows.push(targetKeys(),
       note(l('喷口在内时计入所选部位；棒头仍止于宫颈。','An inside release fills the selected site. The rod still stops at the cervix.')),
-      field(l('容量','Capacity'),profile.capacity[c],l(' 单位',' units'),lim.capacity,1,n=>setPelvicCapacity(assetId,n)),
-      buttons(key(l('排出 1 单位','Drain 1 unit'),()=>drainPelvic(assetId,1),{disabled:!amount}),key(l('清空此处','Empty site'),()=>clearPelvicFluid(assetId),{disabled:!amount,danger:!!amount})),
+      {...capacity,gestureKey:`${target}:${ledgerRevision}`,pressToken:ledgerRevision},
+      buttons(
+        key(l('排出 1 单位','Drain 1 unit'),()=>{if(canEditLedger())drainPelvic(assetId,target);},
+          {id:'ledger-drain',disabled:!amount,pressToken:ledgerRevision}),
+        key(l('清空此处','Empty site'),()=>{if(canEditLedger())clearPelvicFluid(assetId,target);},
+          {id:'ledger-clear',disabled:!amount,danger:!!amount,pressToken:ledgerRevision}),
+      ),
       link(l('返回测量','Back to measurements'),()=>go('view')));
   }else if(page==='view'){
     result.status=l('入口方向与棒身位置','Opening axis and rod position');
@@ -211,7 +242,8 @@ export function usePelvicControls({assetId,runtimeId}:PelvicActor,source:'screen
     }else if(mode&&(running||ready)){
       if(mode==='standManual'&&!replaying)rows.push(jogKeys());
       rows.push(balance(),mode==='xrManual'?targetKeys():buttons(...insideKeys(),outsideKey()));
-      if(mode==='standManual')rows.push(field(l('目标深度','Target depth'),Math.max(0,Math.round(target*100)),'%',[0,100],5,n=>jog(n/100),!jogReady||!running&&withdrawFirst));
+       if(mode==='standManual')rows.push(field(l('目标深度','Target depth'),Math.max(0,Math.round(target*100)),'%',
+         depthRange,5,n=>jog(n/100),!jogReady||!running&&withdrawFirst));
       rows.push({kind:'depthReading'});
     }
     if(webgpu&&known&&handAllowed)rows.push(chooseHand(h=>{if(mode!=='xrManual'||h!==hand)assign('xrManual',h);},running));

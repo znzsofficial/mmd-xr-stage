@@ -4,6 +4,7 @@ import {findWandInput,type ContactToy,type WandHead} from './wandHead';
 import {useWandResponse,type WandResponse} from './wandResponse';
 import {createWandSurface,type WandModel} from './wandSurface';
 import {createWandRhythm,useWandMotor} from './wandMotor';
+import {observeHeldSource} from './heldInput';
 import type {Hand} from './propCatalog';
 
 /** Raw values are captured after evaluation, including manual overrides.
@@ -33,23 +34,24 @@ export function createRoomWand(){
   const gate=createMmdVrHapticGate(),haptics=createMmdVrHapticDriver(),rhythm=createWandRhythm();
   const hit={depth:0,axis:new Vector3()},bestAxis=new Vector3();
   let pad:Gamepad|null=null,pressed:WandHead|null=null,session:XRSession|null=null;
-  let driving=false;
-  const listen=(next:XRSession|null)=>{
+  let source:XRInputSource|null=null, unlisten:(()=>void)|null=null, driving=false;
+  function listen(next:XRSession|null){
     if(next===session)return;
-    for(const event of ['end','visibilitychange','inputsourceschange'] as const){session?.removeEventListener(event,reset);next?.addEventListener(event,reset);}
+    unlisten?.();
     session=next;
-  };
+    unlisten=next?observeHeldSource(next,()=>source,reset):null;
+  }
   function stopDrive(){if(driving){driving=false;rhythm.reset();haptics.stop();}}
   function clearContact(){blend.restore();pressed?.release();gate.reset();rhythm.clearAccent();}
-  function reset(){clearContact();stopDrive();pressed=null;pad=null;haptics.reset();listen(null);}
+  function reset(){clearContact();stopDrive();pressed=null;pad=null;source=null;haptics.reset();listen(null);}
   function advance(scene:Scene,wrist:Object3D|null,toy:ContactToy,hand:Hand|null,frame:XRFrame|undefined,frameMs:number,level:MmdVrHapticLevel,
     models:readonly {id:string;visible:boolean}[],getModel:(id:string)=>WandModel|null){
     const settings=toy==='wand'?useWandResponse.getState():null,motor=useWandMotor.getState(),active=toy==='dildo'||motor.speed!==0;
     const input=findWandInput(scene,wrist,toy,hand,frame);
     if(!input){if(pressed||session)reset();return;}
     const {head,gamepad}=input;
-    if(pad!==gamepad||pressed!==head){reset();pressed=head;pad=gamepad;}
-    listen(frame?.session??null);
+    if(pad!==gamepad||pressed!==head||source!==input.source){reset();pressed=head;pad=gamepad;source=input.source;}
+    listen(source?frame?.session??null:null);
     let best=0,actor:WandModel|null=null,id='';
     if(settings?.enabled!==false)for(const m of models){if(!m.visible)continue;
       const model=getModel(m.id);if(!model?.root.visible)continue;

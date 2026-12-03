@@ -10,6 +10,8 @@ import { advanceFerry, GATE_X, GATE_Y } from './ferry/voyage';
 import { BADGE_X, BADGE_Y, useEncorePrint } from './encore/encoreRound';
 import { useKiteStore } from './kite/kiteStore';
 import { beginMmdVrAssetSession, endMmdVrAssetSession } from '../backpack/sessionAssets';
+import { useHudWorldInput } from '../hud/hudWorldInput';
+import { observeGripBlocks } from './heldInput';
 
 vi.mock('@react-three/fiber',()=>{throw Error('Prop metadata/ownership loaded a scene renderer');});
 const get=useStagePlay.getState, forward=new Vector3(0,0,-1);
@@ -120,5 +122,17 @@ describe('shared prop catalog and ownership',()=>{
     const step=gripLatch();expect(step(true,true)).toBe('off');step(true,false);
     expect(step(true,true)).toBe('start');expect(step(true,true)).toBe('held');
     step(false,true);expect(step(true,true)).toBe('off');step(true,false);expect(step(true,true)).toBe('start');
+  });
+  it('revokes a squeeze when a HUD lock opens and closes without an intervening frame',()=>{
+    const panel=useHudWorldInput.getState(), squeeze=gripLatch();
+    const off=observeGripBlocks(()=>squeeze(false,false));
+    try {
+      useHudWorldInput.setState({blocked:false});
+      squeeze(true,false);expect(squeeze(true,true)).toBe('start');
+      useHudWorldInput.setState({blocked:true});
+      useHudWorldInput.setState({blocked:false});
+      expect(squeeze(true,true)).toBe('off');
+      squeeze(true,false);expect(squeeze(true,true)).toBe('start');
+    } finally {off();useHudWorldInput.setState(panel);}
   });
 });

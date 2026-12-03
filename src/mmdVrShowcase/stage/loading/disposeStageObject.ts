@@ -21,6 +21,12 @@ export function disposeStageObject(group: THREE.Group, ownsBitmaps: boolean) {
       }
     }
   });
-  for (const resource of resources) resource.dispose();
-  for (const bitmap of bitmaps) bitmap.close();
+  for (const resource of [...resources, ...bitmaps]) {
+    try {
+      if ("dispose" in resource) resource.dispose();
+      else resource.close();
+    } catch (error) {
+      console.error("[mmdVr] stage object cleanup failed", error);
+    }
+  }
 }

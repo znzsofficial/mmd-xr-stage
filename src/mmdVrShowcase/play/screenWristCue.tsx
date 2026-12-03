@@ -2,9 +2,9 @@ import {useLayoutEffect,useRef,type RefObject} from 'react';
 import {Vector3,type Group,type Object3D,type Scene} from 'three';
 import {useBackpack} from '../backpack/store';
 import {useMmdVrStore} from '../mmdVrStore';
-import {hasToyStation,TOYS,type Toy} from './propCatalog';
-import type {GripFrame,PropView} from './propView';
-import * as views from './propViews';
+import {hasScreenUse,hasToyStation,TOYS,type ScreenUseToy,type Toy} from './propCatalog';
+import type {GripFrame,ScreenPropView} from './propView';
+import {PROP_VIEWS} from './propViews';
 import {bindScreenWristUse,canGiveTo,useStagePlay,type CharacterToy} from './stagePlay';
 
 type Effect = (frame:GripFrame)=>void;
@@ -18,8 +18,8 @@ function visibleIn(node:Object3D|null,scene:Scene){
 
 /** A click belongs to this committed piece and actor instance. Sample the
  * authored outlet after poseWristToy, including on paused display frames. */
-export function mountScreenWristCue({scene,canvas,wrist,getRoot,isRoomStale}:Host,toy:Toy,
-  outlet:NonNullable<PropView['outlet']>,effect:RefObject<Effect|null>){
+export function mountScreenWristCue({scene,canvas,wrist,getRoot,isRoomStale}:Host,toy:ScreenUseToy,
+  outlet:ScreenPropView['outlet'],effect:RefObject<Effect|null>){
   const frame:GripFrame={at:new Vector3(),dir:new Vector3(),dt:0,usable:false,action:'off'};
   let claim:{owner:CharacterToy;id:string;actor:Object3D;piece:Group;visual:Object3D}|null=null;
   let start=false,left=0,hasPlayed=false,offBeforeStart=false,lost=false,disposed=false;
@@ -35,7 +35,7 @@ export function mountScreenWristCue({scene,canvas,wrist,getRoot,isRoomStale}:Hos
       (item.portable||hasToyStation(toy,s.prefs.scenery));
   }
   const unbind=bindScreenWristUse((owner,id)=>{
-    if(!item.screenUse||!allowed(owner,id)||!inBag(owner.assetId)||!effect.current)return false;
+    if(!allowed(owner,id)||!inBag(owner.assetId)||!effect.current)return false;
     const actor=getRoot(id),piece=wrist.current,visual=piece?.children.find(child=>child.visible);
     if(!actor||!visibleIn(actor,scene)||!piece||!visual||!visibleIn(visual,scene))return false;
     claim={owner,id,actor,piece,visual};start=true;left=item.screenUse.duration??0;return true;
@@ -85,15 +85,16 @@ export function mountScreenWristCue({scene,canvas,wrist,getRoot,isRoomStale}:Hos
 
 export function useScreenWristCue(toy:Toy|undefined,host:Host){
   const screen=useMmdVrStore(s=>s.presentation==='screen');
-  const view=screen&&toy&&TOYS[toy].screenUse?views[TOYS[toy].view]:undefined;
+  const cueToy=screen&&toy&&hasScreenUse(toy)?toy:undefined;
   const effect=useRef<Effect|null>(null),driver=useRef<ReturnType<typeof mountScreenWristCue>|null>(null);
   const {wrist,scene,canvas,getRoot,isRoomStale}=host;
-  const HeldEffect=view?.outlet&&view.HeldEffect;
+  const HeldEffect=cueToy?PROP_VIEWS[cueToy].HeldEffect:undefined;
   useLayoutEffect(()=>{
-    if(!toy||!view?.outlet||!HeldEffect)return;
-    const cue=mountScreenWristCue({scene,canvas,wrist,getRoot,isRoomStale},toy,view.outlet,effect);driver.current=cue;
+    if(!cueToy)return;
+    const {outlet}=PROP_VIEWS[cueToy];
+    const cue=mountScreenWristCue({scene,canvas,wrist,getRoot,isRoomStale},cueToy,outlet,effect);driver.current=cue;
     return ()=>{cue.dispose();driver.current=null;};
-  },[toy,view,HeldEffect,wrist,scene,canvas,getRoot,isRoomStale]);
+  },[cueToy,wrist,scene,canvas,getRoot,isRoomStale]);
   // GripFrame is world-space. A trail or firework must not inherit the next wrist pose.
-  return {driver,art:HeldEffect&&<group key={toy} name="play:wrist-effect" pointerEvents="none"><HeldEffect ref={effect}/></group>};
+  return {driver,art:HeldEffect&&<group key={cueToy} name="play:wrist-effect" pointerEvents="none"><HeldEffect ref={effect}/></group>};
 }

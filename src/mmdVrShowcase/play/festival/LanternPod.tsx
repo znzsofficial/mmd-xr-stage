@@ -27,4 +27,4 @@ function LanternShow({ref}:FrameEffectProps){
   return <group ref={root} pointerEvents="none"/>;
 }
 
-export const lanternPod:PropView={Piece:PaperLantern,HeldEffect:LanternShow,outlet:lanternOutlet};
+export const lanternPod = {Piece:PaperLantern,HeldEffect:LanternShow,outlet:lanternOutlet} satisfies PropView;

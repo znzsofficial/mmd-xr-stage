@@ -25,7 +25,7 @@
     "release:prepare": "node scripts/release-artifact.mjs prepare",
     "release:verify": "node scripts/release-artifact.mjs verify",
     "release:live": "node scripts/release-artifact.mjs live",
-    "deploy": "pnpm run release:verify && npx -y wrangler@4.168.0 pages deploy ./dist --project-name=mmd-xr-stage --branch=main && pnpm run release:live"
+    "deploy": "node scripts/release-artifact.mjs deploy"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",

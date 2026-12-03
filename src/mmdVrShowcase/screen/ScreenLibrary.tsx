@@ -1,10 +1,10 @@
 import { useLanguageStore } from '../../languageStore';
-import { useBackpack, type BackpackEntry } from '../backpack/store';
+import { useBackpack, type BackpackEntry, type BackpackLive } from '../backpack/store';
 import { nextMmdVrModelScale, previousMmdVrModelScale } from '../settings/mmdVrAdjustments';
 import { useMmdVrStore } from '../mmdVrStore';
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { hasToyStation, isStoryRoom, shelfToys, STORIES, TOYS, toyLabel, type Hand, type Toy, type StoryRoom } from '../play/propCatalog';
-import { canGiveTo, giveScreenToy, ownerOf, requestScreenWristUse, useStagePlay } from '../play/stagePlay';
+import { canGiveTo, giveScreenToy, ownerOf, requestScreenWristUse, useStagePlay, type CharacterToy } from '../play/stagePlay';
 import type { SceneryId } from '../scenery/catalog';
 import {ScreenEnvironmentSettings} from './ScreenEnvironmentSettings';
 import { resetEncore } from '../play/encore/encoreRound';
@@ -16,6 +16,8 @@ import {PoseScreenControls} from '../pose/PoseControls';
 import type {ScreenCloseUp} from './upperBodyView';
 import { actorStyleChoices, actorStyleHint, canChooseActorStyle } from '../backpack/actorStyleChoices';
 import type { RoomActorStyles } from '../mmdRuntime/roomActorBackend';
+
+const hands=['left','right'] as const;
 
 function give(id:string,toy:Toy,hand:Hand,room:SceneryId){
   if(canGiveTo(useBackpack.getState().live[id],hand))giveScreenToy(id,toy,hand,room);
@@ -61,11 +63,26 @@ export function ScreenLibrary({view,suspended=false,visit,locked,close,openBackp
     {motions.length>0&&<details className="screen-motion-list"><summary>{t('hudMotions')} · {motions.length}</summary>
       <p>{t('hudApplyFromCharacter')}</p><ul>{motions.map(e=><li key={e.id}>{e.path}</li>)}</ul></details>}
     {isStoryRoom(room)&&<ScreenCues key={room} room={room} locked={locked} view={storyView}/>}
-    <details className="screen-toy-guide"><summary>{t('toyList')} · {shelfToys.length}</summary>
-      <p>{t('toyGuideScreenGive')}</p><ul>{shelfToys.map(toy=>{return <li key={toy}>
+    <details className="screen-toy-guide">
+      <summary>{t('toyList')} · {shelfToys.length}</summary>
+      <p>{t('toyGuideScreenGive')}</p>
+      <ul>{shelfToys.map(toy=><li key={toy}>
         <span>{t(toyLabel(toy,room))}<small>{t('toyShelfHome')}{t(TOYS[toy].homeLabel)}</small></span>
-         <div>{actor&&selected&&(toy==='remoteEgg'?<button disabled={locked||!actor.visible} onClick={()=>{if(fitScreenEgg(selected.id)){choose({id:selected.id,toy});openItem();}}}>{t(eggWearer===selected.id?'eggControls':eggWearer?'eggTransfer':'eggWear')}</button>:(['left','right'] as const).map(hand=><button key={hand} disabled={locked||!canGiveTo(actor,hand)} onClick={()=>{choose({id:selected.id,toy});give(selected.id,toy,hand,room);}}>{t(hand==='left'?'propLeft':'propRight')}</button>))} <button onClick={()=>setGuide(toy)}>{t('toyGuide')}</button></div>
-      </li>;})}</ul></details>
+        <div>
+          {actor&&selected&&(toy==='remoteEgg'
+            ? <button disabled={locked||!actor.visible} onClick={()=>{
+              if(!fitScreenEgg(selected.id))return;
+              choose({id:selected.id,toy});
+              openItem();
+            }}>{t(eggWearer===selected.id?'eggControls':eggWearer?'eggTransfer':'eggWear')}</button>
+            : hands.map(hand=><button key={hand} disabled={locked||!canGiveTo(actor,hand)} onClick={()=>{
+              choose({id:selected.id,toy});
+              give(selected.id,toy,hand,room);
+            }}>{t(hand==='left'?'propLeft':'propRight')}</button>))}
+          <button onClick={()=>setGuide(toy)}>{t('toyGuide')}</button>
+        </div>
+      </li>)}</ul>
+    </details>
     {guide&&<ScreenToyGuide toy={guide} room={room} locked={locked} close={()=>setGuide(null)}/>}
     <ScreenEnvironmentSettings/>
     <details className="screen-stage-options"><summary>{t('contactDetails')}</summary>
@@ -85,32 +102,47 @@ function ScreenCues({room,locked,view}:{room:StoryRoom;locked:boolean;view?:()=>
     </div></section>;
 }
 
-function SelectedItem({entry,locked,frame,closeUp,move,choice,setChoice,suspended,close,openBackpack}:{entry:BackpackEntry;locked:boolean;frame:()=>void;closeUp?:ScreenCloseUp;move:()=>void;choice:Toy|null;setChoice:(toy:Toy)=>void;suspended:boolean;close:()=>void;openBackpack:()=>void}) {
+type SelectedItemProps = Pick<LibraryProps,'locked'|'frame'|'closeUp'|'close'|'openBackpack'> & {
+  entry:BackpackEntry;
+  suspended:boolean;
+  move:()=>void;
+  choice:Toy|null;
+  setChoice:(toy:Toy)=>void;
+};
+
+function SelectedItem({entry,locked,frame,closeUp,move,choice,setChoice,suspended,close,openBackpack}:SelectedItemProps) {
   const t=useLanguageStore(s=>s.t),b=useBackpack(),live=b.live[entry.id];
   const transform=useMmdVrStore(s=>(entry.kind==='model'?s.models:s.objects).find(e=>e.id===live?.runtimeId));
   const styles=useMmdVrStore(s=>s.runtimeRef?.styles);
-  const stage=useMmdVrStore.getState(), prop=useStagePlay(s=>s.character), motions=b.entries.filter(e=>e.kind==='motion');
+  const stage=useMmdVrStore.getState(), motions=b.entries.filter(e=>e.kind==='motion');
+  const heldProp=useStagePlay(s=>s.character?.assetId===entry.id?s.character:null);
   const room=useMmdVrStore(s=>s.prefs.scenery),localToy=isStoryRoom(room)?STORIES[room].toy:null;
   const wearing=useRemoteEgg(s=>s.assetId===entry.id);
   const [editor,setEditor]=useState<'position'|'motion'|'pose'|ActivityEntry|null>(null);
   const panel=useRef<HTMLElement>(null),heading=useRef<HTMLHeadingElement>(null);
+  const detail=live?.visible&&editor!==null&&editor!=='position'&&editor!=='motion';
   useLayoutEffect(()=>{
-    if(suspended||!panel.current)return;
+    // Activity pages own focus when swapping their nested views and on resume.
+    if(suspended||!panel.current||(detail&&editor!=='pose'))return;
     panel.current.scrollTop=0;
-    (panel.current.querySelector<HTMLElement>('.body-page h4, [data-actor-activity] h3')??heading.current)?.focus({preventScroll:true});
-  },[editor,suspended]);
-  const toy=choice??(wearing?'remoteEgg':prop?.assetId===entry.id?prop.toy:localToy??'saber');
-  const action=prop?.assetId===entry.id?TOYS[prop.toy].screenUse:undefined;
-  const cues=prop?.assetId===entry.id&&prop.toy===toy?TOYS[toy].wristCues:undefined;
-  const wind=useKiteStore(s=>cues&&toy==='kite'&&s.active?s.wind:null);
+    heading.current?.focus({preventScroll:true});
+  },[detail,editor,suspended]);
+  const toy=choice??(wearing?'remoteEgg':heldProp?.toy??localToy??'saber');
+  const selectedProp=heldProp?.toy===toy?heldProp:null;
   if(!live)return null;
   // A physics rebuild briefly removes the transform record. Keeping the same
   // actor editor mounted preserves its unsaved preview while controls lock.
   const actorName=(transform?.name||entry.file.name).replace(/\.(pmx|pmd|glb|gltf)$/i,'')||entry.file.name;
   const onBack=()=>setEditor(null),actor={assetId:entry.id,runtimeId:live.runtimeId,onBack};
-  const detail=live.visible&&editor!==null&&editor!=='position'&&editor!=='motion';
-  const positioning=<div className="screen-buttons"><button disabled={locked||!transform} onClick={move}>{t('hudMove')}</button>
-    {(['hudTurnLeft','hudTurnRight','hudSmaller','hudLarger'] as const).map((key,i)=><button key={key} disabled={locked||!transform} onClick={()=>transform&&(i<2?stage.requestModelRotation(live.runtimeId,transform.rotationY+(i?15:-15)):stage.requestModelScale(live.runtimeId,(i===2?previousMmdVrModelScale:nextMmdVrModelScale)(transform.scale)))}>{t(key)}</button>)}
+  const positioning=<div className="screen-buttons">
+    <button disabled={locked||!transform} onClick={move}>{t('hudMove')}</button>
+    {([-15,15] as const).map(delta=><button key={delta} disabled={locked||!transform} onClick={()=>{
+      if(transform)stage.requestModelRotation(live.runtimeId,transform.rotationY+delta);
+    }}>{t(delta<0?'hudTurnLeft':'hudTurnRight')}</button>)}
+    {([['hudSmaller',previousMmdVrModelScale],['hudLarger',nextMmdVrModelScale]] as const).map(([label,scale])=>
+      <button key={label} disabled={locked||!transform} onClick={()=>{
+        if(transform)stage.requestModelScale(live.runtimeId,scale(transform.scale));
+      }}>{t(label)}</button>)}
   </div>;
   return <aside ref={panel} className="screen-library screen-actor-sheet" aria-label={actorName} hidden={suspended}>
     <div className="screen-library-head"><h2 ref={heading} tabIndex={-1} title={actorName}>{actorName}</h2>
@@ -140,18 +172,52 @@ function SelectedItem({entry,locked,frame,closeUp,move,choice,setChoice,suspende
       <button disabled={locked||!transform} onClick={()=>setEditor('position')}>{t('watchArrange')}</button><button disabled={locked} onClick={()=>setEditor('motion')}>{t('hudMotions')}</button>
     </div>{styles&&<ScreenActorStyle styles={styles} file={entry.file} id={live.runtimeId} locked={locked||!live.visible}/>}</>:positioning}
     <div className="screen-buttons"><button onClick={frame}>{t('screenFit')}</button><button disabled={locked} onClick={()=>stage.enqueueVisibilityToggle(live.runtimeId)}>{t(live.visible?'screenHideAsset':'screenShowAsset')}</button></div>
-    {entry.kind==='model'&&<fieldset className="screen-props"><legend>{t('storyProp')}</legend>
-      <select disabled={locked} aria-label={t('storyProp')} value={toy} onChange={e=>{const item=shelfToys.find(v=>v===e.target.value);if(item)setChoice(item);}}>{shelfToys.map(v=><option value={v} key={v}>{t(toyLabel(v,room))}</option>)}</select>
-      {toy==='remoteEgg'?<EggFields id={entry.id} locked={locked||!live.visible}/>:<>{(['left','right'] as const).map(hand=><button key={hand} disabled={locked||!canGiveTo(live,hand)} aria-pressed={prop?.assetId===entry.id&&prop.toy===toy&&prop.hand===hand} onClick={()=>give(entry.id,toy,hand,room)}>{t(hand==='left'?'propLeft':'propRight')}</button>)}{!live.wrists?.left&&!live.wrists?.right&&<small>{t('propNoWrist')}</small>}</>}
-      {prop&&action&&<button disabled={locked||!canGiveTo(live,prop.hand)} onClick={()=>requestScreenWristUse(prop,live.runtimeId)}>{t(action.label)}</button>}
-      {prop&&cues&&(['left','right'] as const).map(side=><button key={side} disabled={locked||!canGiveTo(live,prop.hand)} aria-pressed={wind===side} onClick={()=>cues.cue(side)}>{t(cues[side])}</button>)}
-      {prop?.assetId===entry.id&&prop.toy===toy&&<><button disabled={locked} onClick={()=>useStagePlay.getState().adjust(0,0,30)}>{t('propTurn')} {prop.turn}°</button>
-        {([['propLower',-15,0],['propRaise',15,0],['propCloser',0,-1],['propFarther',0,1]] as const).map(([label,a,d])=><button key={label} disabled={locked||Math.abs(prop.tilt+a)>90||Math.abs(prop.inset+d)>5} onClick={()=>useStagePlay.getState().adjust(a,d)}>{t(label)}</button>)}</>}
-      {prop?.assetId===entry.id&&<button disabled={locked} onClick={()=>useStagePlay.getState().stow()}>{t('toyStow')}</button>}
-      {(toy==='wand'||prop?.toy==='wand')&&<WandFields live={live} locked={locked||!live.visible}/>}
+    {entry.kind==='model'&&<fieldset className="screen-props">
+      <legend>{t('storyProp')}</legend>
+      <select disabled={locked} aria-label={t('storyProp')} value={toy} onChange={e=>{
+        const next=shelfToys.find(item=>item===e.currentTarget.value);
+        if(next)setChoice(next);
+      }}>
+        {shelfToys.map(item=><option value={item} key={item}>{t(toyLabel(item,room))}</option>)}
+      </select>
+      {toy==='remoteEgg'?<EggFields id={entry.id} locked={locked||!live.visible}/>:<>
+        {hands.map(hand=><button key={hand} disabled={locked||!canGiveTo(live,hand)}
+          aria-pressed={selectedProp?.hand===hand} onClick={()=>give(entry.id,toy,hand,room)}>
+          {t(hand==='left'?'propLeft':'propRight')}
+        </button>)}
+        {!live.wrists?.left&&!live.wrists?.right&&<small>{t('propNoWrist')}</small>}
+      </>}
+      {selectedProp&&<ScreenWristControls prop={selectedProp} live={live} locked={locked}/>}
+      {heldProp&&<button disabled={locked} onClick={()=>{
+        const play=useStagePlay.getState();
+        if(play.character?.assetId===entry.id)play.stow();
+      }}>{t('toyStow')}</button>}
+      {toy==='wand'&&<WandFields live={live} prop={selectedProp} locked={locked||!live.visible}/>}
     </fieldset>}
     <button disabled={locked} onClick={()=>b.putAway(entry.id)}>{t('hudPutAway')}</button>
   </section>}</aside>;
+}
+
+function ScreenWristControls({prop,live,locked}:{prop:CharacterToy;live:BackpackLive;locked:boolean}) {
+  const t=useLanguageStore(s=>s.t);
+  const {screenUse:action,wristCues:cues}=TOYS[prop.toy];
+  const wind=useKiteStore(s=>prop.toy==='kite'&&s.active?s.wind:null);
+  const actionLocked=locked||!canGiveTo(live,prop.hand);
+  function adjust(tilt:number,inset:number,turn=0){
+    const play=useStagePlay.getState();
+    if(play.character===prop)play.adjust(tilt,inset,turn);
+  }
+  const adjustments=[['propLower',-15,0],['propRaise',15,0],['propCloser',0,-1],['propFarther',0,1]] as const;
+  return <>
+    {action&&<button disabled={actionLocked} onClick={()=>requestScreenWristUse(prop,live.runtimeId)}>{t(action.label)}</button>}
+    {cues&&hands.map(side=><button key={side} disabled={actionLocked} aria-pressed={wind===side} onClick={()=>{
+      if(useStagePlay.getState().character===prop)cues.cue(side);
+    }}>{t(cues[side])}</button>)}
+    <button disabled={locked} onClick={()=>adjust(0,0,30)}>{t('propTurn')} {prop.turn}°</button>
+    {adjustments.map(([label,tilt,inset])=><button key={label}
+      disabled={locked||Math.abs(prop.tilt+tilt)>90||Math.abs(prop.inset+inset)>5}
+      onClick={()=>adjust(tilt,inset)}>{t(label)}</button>)}
+  </>;
 }
 
 function ScreenActorStyle({styles,file,id,locked}:{styles:RoomActorStyles;file:File;id:string;locked:boolean}) {

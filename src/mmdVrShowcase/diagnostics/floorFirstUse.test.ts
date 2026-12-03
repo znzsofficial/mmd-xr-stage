@@ -1,8 +1,7 @@
 import {expect,it,vi} from 'vitest';
-// @ts-expect-error Renderer-only modules stay outside the WebGL import graph.
+import { ClampToEdgeWrapping } from 'three';
 import {recordFloorFirstUse} from '../../../scripts/webgpu-actor/floorFirstUse.js';
-// @ts-expect-error Exercise the real choice and decoder lifetime without a GPU.
-import {createActorStyle} from '../../../scripts/webgpu-actor/actorStyle.js';
+import {createActorStyle,type ActorStyleMaps} from '../mmdRuntime/actorStyle';
 
 function setup(){
   let now=100;
@@ -72,9 +71,17 @@ it('attributes a decode and a graph to their choice; a superseded decode never t
   const {trace,views,eye}=setup();let wall=0;
   const clock=vi.spyOn(performance,'now').mockImplementation(()=>wall);
   let done!:()=>void;
-  const load=()=>new Promise(resolve=>{done=()=>resolve({cloth:new Map(),face:new Map()});});
+  const load=()=>new Promise<ActorStyleMaps>(resolve=>{done=()=>resolve({cloth:new Map(),face:new Map(),hair:new Map()});});
   const adapter={prepareStyle:()=>{wall+=7;return true;},setStyle:()=>true};
-  const makeStyle=()=>createActorStyle({}, {}, {hasBase:true,inputs:[{}],hybridSlots:{}},adapter,()=>{},load,trace);
+  const source={file:new File([], 'actor.pmx'),resolver:{resolve:async()=>undefined},companionFiles:[]};
+  const makeStyle=()=>createActorStyle({}, source, {
+    hasBase: true,
+    inputs: [{
+      i: 0, role: 'cloth', ref: 'cloth.png', width: 4, height: 4,
+      wrapS: ClampToEdgeWrapping, wrapT: ClampToEdgeWrapping, flipY: false,
+    }],
+    hybridSlots: {},
+  }, adapter, ()=>{}, load, trace);
   const style=makeStyle();
   const draw=(time:number)=>{trace.frame(time,views);style.frame();eye(0);eye(1);trace.endFrame();};
   try {

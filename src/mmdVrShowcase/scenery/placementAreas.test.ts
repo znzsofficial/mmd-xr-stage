@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sceneryIds } from './catalog';
-import { canPlaceInScenery } from './placementAreas';
+import { canPlaceInScenery,visiblePick } from './placementAreas';
 import { BACKLINE, WEDGES } from './stageLayouts';
 import { POOL } from './LidoLayout';
 import { CLASS_FIXTURES, ROOM } from './ClassroomLayout';
@@ -18,6 +18,16 @@ describe('placeable ground at foot height', () => {
     for(let z=12;z<32;z+=.25)expect(canPlaceInScenery('chapel',3.25,z)).toBe(true);
     for(const [x,z] of [[1.55,9.85],[4,9],[0,24],[6.35,15],[-12.65,20],[9.7,-1],[0,33.1],[-14,18]])expect(canPlaceInScenery('chapel',x,z)).toBe(false);
     expect(canPlaceInScenery('chapel',-11.15,22)).toBe(true);
+  });
+  it('blocks chapel stone and the open door leaf while admitting finite sightlines through the apertures',()=>{
+    const visible=(from:{x:number;y:number;z:number},x:number,z:number)=>visiblePick('chapel',from,x,0,z);
+    expect(canPlaceInScenery('chapel',0,-4.5)).toBe(true);
+    expect(visible({x:9,y:1.65,z:-4.5},0,-4.5)).toBe(false); // sill
+    expect(visible({x:9,y:4.5,z:-4.5},0,-4.5)).toBe(true); // above the sill
+    expect(visible({x:0,y:1.65,z:12},0,7.5)).toBe(true);
+    expect(visible({x:0,y:1.65,z:7.5},0,12)).toBe(true);
+    expect(visible({x:4,y:1.65,z:12},4,7.5)).toBe(false); // beside the arch
+    expect(visible({x:2.18,y:1.62,z:10.5},0,7.35)).toBe(false); // through the door leaf, before the arch
   });
   it('leaves clear space under the broken arch but excludes the feet of every pier and the floating rim',()=>{
     for(const {x,z} of COURT_PIERS)expect(canPlaceInScenery('astralCourt',x,z)).toBe(false);

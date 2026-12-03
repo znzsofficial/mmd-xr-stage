@@ -113,4 +113,4 @@ function RibbonEffect({ref}:FrameEffectProps) {
   const ink=useMemo(createRibbonInk,[]);useEffect(()=>ink.dispose,[ink]);
   useImperativeHandle(ref,()=>ink.step,[ink]);return <primitive object={ink.group} pointerEvents="none"/>;
 }
-export const ribbonPen:PropView={Piece:RibbonSpool,HeldEffect:RibbonEffect,outlet:ribbonPenOutlet};
+export const ribbonPen = {Piece:RibbonSpool,HeldEffect:RibbonEffect,outlet:ribbonPenOutlet} satisfies PropView;

@@ -85,4 +85,4 @@ function ConstellationEffect({ref}:FrameEffectProps) {
   const ink=useMemo(createConstellationInk,[]); useEffect(()=>ink.dispose,[ink]);
   useImperativeHandle(ref,()=>ink.step,[ink]);return <primitive object={ink.group} pointerEvents="none"/>;
 }
-export const constellation:PropView={Piece:StarProjector, HeldEffect:ConstellationEffect, outlet:constellationOutlet};
+export const constellation = {Piece:StarProjector, HeldEffect:ConstellationEffect, outlet:constellationOutlet} satisfies PropView;

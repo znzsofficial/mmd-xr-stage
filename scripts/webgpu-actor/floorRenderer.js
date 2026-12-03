@@ -1,14 +1,18 @@
 import {WebGPURenderer} from 'three/webgpu';
+import {requestXrFrameRate} from '../../src/xr/requestXrFrameRate';
 
 // The qualification page can open many *sessions*, but needs just one healthy
 // XR-compatible renderer/device. Only the idle renderer crosses that boundary.
 // Each session still creates a new root, store, projection layer and actors.
-let idle, latestLease=0;
+/** @type {WebGPURenderer | undefined} */
+let idle;
+let latestLease = 0;
 const leases=new WeakMap();
 function forget(){
   const r=idle;idle=undefined;window.removeEventListener('pagehide',forget);
   if(r)void r.dispose().catch(()=>{});
 }
+/** @param {boolean} antialias */
 export async function takeFloorRenderer(antialias){
   const lease=++latestLease;
   let renderer=idle;
@@ -42,13 +46,7 @@ export function requestFloorDisplay(session,profile,requested){
     const layer=session.renderState.layers?.[0];
     if(requested.foveation!==null && Number.isFinite(layer?.fixedFoveation))layer.fixedFoveation=requested.foveation;
   }catch{/* optional device hint */}
-  try{
-    const rates=Array.from(session.supportedFrameRates??[]).sort((a,b)=>a-b);
-    if(!rates.length || !session.updateTargetFrameRate)return;
-    const policy=profile.frameRate;
-    const rate=typeof policy==='function'?policy(rates):policy && rates[Math.ceil((rates.length-1)*(policy==='high'?1:policy==='mid'?.5:0))];
-    if(rate && rate!==session.frameRate)void session.updateTargetFrameRate(rate).catch(()=>{});
-  }catch{/* the actual rate is reported independently */}
+  void requestXrFrameRate(session, profile.frameRate);
 }
 
 export function stopFloorAnimation(renderer){

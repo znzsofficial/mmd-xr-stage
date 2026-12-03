@@ -44,8 +44,9 @@ export function shapeRows(page:ShapePage,ui:EditorControls,support:BodySupport|u
       const description=!canPress?l('此模型不支持按压。','This model does not support pressure.'):
         sides?.left&&sides.right?l('左右胸都可按压。','Both sides respond to pressure.'):
         sides?.left?l('仅左胸可按压。','Only the left side responds.'):l('仅右胸可按压。','Only the right side responds.');
+      const recovery=field(l('松手后回弹','Recovery time'),'rebound',.02,n=>`${Math.round(n*1000)} ms`,!canPress);
       return [line(description),field(l('受压形变','Compression'),'compression',.05,percent,!canPress),
-        field(l('松手后回弹','Recovery time'),'rebound',.02,n=>`${Math.round(n*1000)} ms`,!canPress),actions(link('sensitivity',l('胀感与触痛','Tenderness')))];
+        {...recovery,screenStep:.005},actions(link('sensitivity',l('胀感与触痛','Tenderness')))];
     }
     case 'sensitivity': {
       const modes=[['off',l('关闭','Off')],['manual',l('手动','Manual')]] as const;

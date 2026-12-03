@@ -4,14 +4,17 @@
 // its matching node_modules, rather than serving a concurrently edited tree.
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
+const os=require('node:os');
 const path=require('node:path');
-const Module=require('node:module');
 const {createHash}=require('node:crypto');
 const {install}=require('./compile-probe.cjs');
+const {runGameFloorSmoke}=require('./game-floor-smoke.cjs');
 
-function once(source,needle,replace){
-  assert.equal(source.split(needle).length,2,'Update the test harness adapter: '+needle);
-  return source.replace(needle,()=>replace);
+function observeCompileFrames(){
+  labFixture.frameObserver={
+    beforeFrame(){compileProbe.enter();},
+    afterFrame(session){compileProbe.after(session);},
+  };
 }
 
 function summarize(r){
@@ -46,10 +49,10 @@ async function run({page,ids,click,aim,trigger,until,bButton,frames,target,idleR
   for(const k of ['pmx','vmd'])report.fixtureSha256[k]=createHash('sha256').update(fs.readFileSync(inputs[k])).digest('hex');
   await page.evaluate(()=>compileProbe.observeRenderer());
 
-  await placeFromBag(second,[0,0,-1.85],0,0,{label:'place1',count:1});await result('place1');
+  await placeFromBag(second,[0,0,-1.85],0,0,()=>arm({label:'place1',count:1}));await result('place1');
   const actor=await until('first actor GPU cloth',(s)=>s.selected&&s.physics&&s.actor?.mode==='gpu'&&s.actor.clothSteps>1);
   await click('hudDone');await quiet();
-  await placeFromBag(first,[.98,0,-2.1],1,1,{label:'place2',count:2});await result('place2');
+  await placeFromBag(first,[.98,0,-2.1],1,1,()=>arm({label:'place2',count:2}));await result('place2');
   const pair=await until('both actors use independent drivers',(s)=>s.live===2&&s.actor?.actors.every(a=>a.mode==='gpu'&&a.visible));
   const other=pair.actor.actors.find(a=>a.id!==actor.runtimeId).id;
   await click('hudDone');await quiet();
@@ -122,37 +125,23 @@ async function run({page,ids,click,aim,trigger,until,bButton,frames,target,idleR
   report.finished=true;save();console.log('Completed. First-pair pixels:',JSON.stringify(report.pixels));
 }
 
-exports.run=run;
-if(require.main===module){
-  const [productRoot,fixturePath,outPath,option,planPath]=process.argv.slice(2);
+async function main([productRoot,fixturePath,outPath,option,planPath]){
   assert(productRoot&&fixturePath&&outPath&&(!option||option==='--hands'),'Expected product root, private fixture JSON and output directory');
-  const root=path.resolve(productRoot),inputs=JSON.parse(fs.readFileSync(fixturePath,'utf8'));
+  const root=path.resolve(productRoot),fixtures=JSON.parse(fs.readFileSync(fixturePath,'utf8'));
+  assert(fixtures.pmx && fixtures.vmd,'Expected PMX and VMD fixture paths');
+  const inputs={pmx:path.resolve(fixtures.pmx),vmd:path.resolve(fixtures.vmd)};
+  const plan=option ? planPath??fixtures.plan : '--actor-style';
+  assert(plan,'Missing two-site hand plan');
   const out=path.resolve(outPath);fs.mkdirSync(out,{recursive:true});
   assert(!fs.existsSync(path.join(out,'summary.json')),'Choose a fresh output directory');
-  const harness=path.join(root,'scripts/webgpu-actor/game-floor-smoke.cjs');
-  let src=fs.readFileSync(harness,'utf8');
-  // Extend the existing driver in memory. Do not add a new production entry,
-  // write to the shared harness, or bypass the normal trigger/placement path.
-  const shim=once(require(path.join(root,'scripts/webgpu-actor/xr-room-shim.cjs')).toString(),
-    'stats.pending--; stats.frames++;','compileProbe.enter(); stats.pending--; stats.frames++;');
-  const observed=once(shim,'if (take && pose && stats.submissions > before) take.afterDraw(s);',
-    'if (take && pose && stats.submissions > before) take.afterDraw(s); compileProbe.after(s);');
-  src=once(src,'(${extend})();','(${qa.observed})(); (${qa.install})();');
-  if(process.env.COMPILE_GPU_TIMING==='1')src=once(src,"if(timing)href.searchParams.set('gpuTiming','1');","href.searchParams.set('gpuTiming','1');");
-  src=once(src,'const shadowSources=',"await fs.copyFile(pmx,path.join(folder,first));\n    const shadowSources=");
-  src=once(src,'before,live=0) {','before,live=0,measure) {');
-  src=once(src,'await trigger(false);assert.equal((await read()).placeCommands,before+1);',
-    'if(measure)await page.evaluate(s=>compileProbe.arm(s),measure);await trigger(false);assert.equal((await read()).placeCommands,before+1);');
-  src=once(src,"'vite-game-floor-smoke'","'vite-compile-stage-'+"+JSON.stringify(createHash('sha256').update(root).digest('hex').slice(0,12)));
-  src=once(src,'    if(timing){',`    await qa.run({page,ids,click,aim,trigger,until,bButton,frames,target,idleRay,pickMounted,placeFromBag,first,second,inputs:qa.inputs,out:qa.out,hands,sites});
-    assert.deepEqual(errors,[]);assert.deepEqual(consoles.filter(x=>/shader|validation|wgsl|pipeline|nodebuilder/i.test(x)),[]);return;
-    if(timing){`);
-  src=once(src,'state:window.stageProbe?.read(),','state:window.stageProbe?.read(),probe:window.compileProbe?.debug(),');
-  // Do not cost every pose a full 640px readback; the fixture's standard
-  // 240px/eye is sufficient for before/after differences and the hand plan.
-  process.argv=[process.execPath,harness,inputs.pmx,inputs.vmd,option?(planPath??inputs.plan):'--actor-style'];
-  assert(process.argv.at(-1),'Missing two-site hand plan');
-  Object.assign(exports,{inputs,out,observed,install});
-  const mod=new Module(harness,module);mod.filename=harness;mod.paths=Module._nodeModulePaths(path.dirname(harness));
-  mod._compile(`const qa=require(${JSON.stringify(__filename)});\n`+src,harness);
+  const cacheKey=createHash('sha256').update(root).digest('hex').slice(0,12);
+  await runGameFloorSmoke({...inputs,plan,productRoot:root,
+    cacheDir:path.join(os.tmpdir(),'opencode',`vite-compile-stage-${cacheKey}`),
+    duplicateActor:true,gpuTiming:process.env.COMPILE_GPU_TIMING==='1',
+    pageScripts:[install,observeCompileFrames],diagnostic:()=>window.compileProbe?.debug(),
+    take:context=>run({...context,inputs,out}),
+  });
 }
+
+exports.run=run;
+if(require.main===module)main(process.argv.slice(2)).catch(error=>{console.error(error);process.exitCode=1;});

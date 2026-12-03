@@ -5,7 +5,6 @@ import {moonRadius} from './moonSurface';
 import {reedCentre,reedRadius,reedGauge,reedTrunkBlocks} from './reedBiosphere';
 import {lanternCentre,lanternRadius,lanternStation,lanternTrunkBlocks} from './lanternBiosphere';
 
-export const sunDirection=new Vector3(-5,3.2,3.8).normalize();
 const homeCentre=new Vector3(0,-PLANET_RADIUS,0),north=new Vector3(0,1,0);
 const glazeCentre=new Vector3(9.8,21,-30);
 // Two different bearings: keep the original strait intact and the little

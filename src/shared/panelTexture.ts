@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { PRIVATE_COLORS as hud } from "../mmdVrShowcase/pelvic/palette";
 
 export type PanelPaintContext = {
   ctx: CanvasRenderingContext2D;
@@ -45,58 +44,4 @@ export function roundRectPath(
   ctx.arcTo(x, y + h, x, y, radius);
   ctx.arcTo(x, y, x + w, y, radius);
   ctx.closePath();
-}
-
-/** Map plane UV (0–1) to canvas pixel and find a hit by rect. */
-export function hitTestByUv<T extends { rect: { x: number; y: number; w: number; h: number } }>(
-  uv: THREE.Vector2 | undefined,
-  texW: number,
-  texH: number,
-  hits: T[],
-): T | undefined {
-  if (!uv) return undefined;
-  const px = uv.x * texW;
-  const py = (1 - uv.y) * texH;
-  return hits.find(
-    (h) => px >= h.rect.x && px <= h.rect.x + h.rect.w && py >= h.rect.y && py <= h.rect.y + h.rect.h,
-  );
-}
-
-export function paintSecondaryButton(
-  p: Pick<PanelPaintContext, "ctx" | "width" | "height">,
-  label: string,
-) {
-  const { ctx, width: w, height: h } = p;
-  const r = Math.min(20, h / 2);
-  roundRectPath(ctx, 1, 1, w - 2, h - 2, r);
-  ctx.fillStyle = hud.paper;
-  ctx.fill();
-  ctx.strokeStyle = hud.rule;
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.fillStyle = hud.ink;
-  ctx.font = "600 32px system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(label, w / 2, h / 2 + 1);
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
-}
-
-export function paintFpsBadge(
-  p: Pick<PanelPaintContext, "ctx" | "width" | "height">,
-  fps: number,
-) {
-  const { ctx, width: w, height: h } = p;
-  ctx.clearRect(0, 0, w, h);
-  roundRectPath(ctx, 0, 0, w, h, 12);
-  ctx.fillStyle = hud.paper;
-  ctx.fill();
-  ctx.fillStyle = fps >= 72 ? hud.ink : fps >= 50 ? hud.gold : hud.danger;
-  ctx.font = "700 36px system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(`${fps}`, w / 2, h / 2 + 1);
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
 }

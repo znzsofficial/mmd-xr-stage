@@ -29,6 +29,7 @@ function windowGlint(r){
   return vec3(.83,.93,1).mul(opening).mul(v.dot(normalWorld).clamp().oneMinus().pow(5).mul(.68).add(.038))
     .mul(smoothstep(.04,.38,d.x.negate())).mul(r.mul(.85).oneMinus()).mul(1.25);
 }
+/** @param {import('../../src/mmdVrShowcase/scenery/daylightMaterials').DaySurfaceProps} props */
 function Surface({onBeforeCompile:shade,map,color:tint='white',roughness:base=.88,metalness=0,side,vertexColors=false}){
   const mat=useMemo(()=>{
     const board=shade===boardDay||shade===boardShadow,back=shade===backDay||shade===backShadow,tube=shade===steelDay||shade===steelShadow,wood=board||back;
@@ -55,6 +56,7 @@ function Surface({onBeforeCompile:shade,map,color:tint='white',roughness:base=.8
     m.emissiveNode=wood||tube?fill.add(windowGlint(roughness)):fill;return m;
   },[shade,map,tint,base,metalness,side,vertexColors]);useEffect(()=>()=>mat.dispose(),[mat]);return <primitive object={mat} attach="material"/>;
 }
+/** @param {import('../../src/mmdVrShowcase/scenery/daylightMaterials').DaySkyProps} props */
 function Sky({sun,warm}){
   const clouds=useBakedSurface(cloudsUrl,'mask'),[x,y,z]=sun;
   const m=useMemo(()=>{const mat=new MeshBasicNodeMaterial({side:BackSide,depthTest:false,depthWrite:false,fog:false});

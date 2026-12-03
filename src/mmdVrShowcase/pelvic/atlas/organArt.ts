@@ -15,16 +15,16 @@ import {createExteriorStudy} from './exteriorStudy';
 import type {FoldStyle,RimState} from '../vulvaForm';
 
 export interface OrganArtOptions {
-  x:number; y:number; width:number; height:number; yaw:number; time:number;
-  focus?:'uterus'|'vagina'|'vulva'|'egg';
+  x:number; y:number; width:number; height:number; yaw:number;
+  focus:'uterus'|'vagina'|'vulva'|'egg';
   /** Actor reference metres. The sample's world-metre ruler also includes placement scale. */
   canalLengthM?:number;
   event?:ConceptionEvent;encounterSeconds?:number;egg?:Ovum;
   foldStyle?:FoldStyle;rim?:RimState;exteriorDisplayScale?:number;
   /** Illustrative normalized tissue inputs, not physical measurements. */
-  lining:number; shedding:number; pressure:number; zh:boolean; tissue?:EndometrialTissue; labels?:boolean;
-  /** Caption metadata and the two independent retained/capacity fractions. */
-  fluid:number; fantasy:boolean; vaginalFluid?:number; uterineFluid?:number; sample?:PelvicSample|null; parked?:boolean;
+  lining:number; shedding:number; zh:boolean; tissue?:EndometrialTissue; labels?:boolean;
+  /** Independent retained/capacity fractions for the two studies. */
+  vaginalFluid?:number; uterineFluid?:number; sample?:PelvicSample|null; parked?:boolean;
 }
 export const organPigments={endometrium:'#f4b396',myometrium:'#d28177',ovary:'#e0c1a0',liquid:semenColor} as const;
 const {sin,cos,abs,PI,sqrt}=Math;
@@ -157,17 +157,13 @@ function drawSleeve(contact:CanalContact,mesh:Topology,out:Float32Array,p:Plate,
   }
   triangles(p,mesh,out,0,(rows-1)*sleeveSides*6,overview?1:.88);
 }
-function projectMesh(mesh:Mesh,out:Float32Array,l:Lens,o:OrganArtOptions,vag:boolean,wall?:readonly [Float32Array,Float32Array],first=0,end=mesh.rows,cervicalContact=false){
+function projectMesh(mesh:Mesh,out:Float32Array,l:Lens,o:OrganArtOptions,wall?:readonly [Float32Array,Float32Array],first=0,end=mesh.rows,cervicalContact=false){
   const a=mesh.a,b=mesh.b,section=mesh.section,q=section?l.cut:0,iq=1-q,dc=section?l.dc:l.ca,ds=section?l.ds:l.sa;
-  const lining=sane(o.lining),shed=sane(o.shedding),pressure=sane(o.pressure),time=Number.isFinite(o.time)?o.time:0;
-  const fill=vag&&o.focus==='uterus'?0:sane((vag?o.vaginalFluid:o.uterineFluid)??0);
-  const level=vag?mix(ENTRY,STOP,fill):cavityLevel(fill),pool={height:0,opacity:0,pearl:0};
+  const lining=sane(o.lining),shed=sane(o.shedding),fill=sane(o.uterineFluid??0);
+  const level=cavityLevel(fill),pool={height:0,opacity:0,pearl:0};
   const start=first*mesh.cols;
   let i=start*stride,j=start*N,k=start*wallStride;
   for(let row=first;row<end;row++){
-    const rowZ=a[i+2];
-    const wave=section&&o.focus!=='uterus'?(.5+.5*cos(rowZ*1.14-time*2.45))**4:0;
-    const constr=section?(vag?.014:.042)*wave:0, lift=section?(vag?.018:.074)*wave:0;
     for(let col=0;col<mesh.cols;col++,i+=stride,j+=N,k+=wallStride){
       let x=a[i]*iq+b[i]*q,y=a[i+1]*iq+b[i+1]*q,z=a[i+2]*iq+b[i+2]*q;
       const xc=a[i+9]*iq+b[i+9]*q,lw=a[i+10]*iq+b[i+10]*q,lum=a[i+11]*iq+b[i+11]*q;
@@ -177,14 +173,12 @@ function projectMesh(mesh:Mesh,out:Float32Array,l:Lens,o:OrganArtOptions,vag:boo
         // Keep the narrow sagittal slit from inverting even at maximum
         // thickness. The surface also grows towards the exposed cut face.
         const inset=Math.min(Math.abs(x)*.65,thickness*(wall ? .22 : .095));
-        x=x*(1-constr)-Math.sign(x)*inset;y=y*(1-constr)+lw*.045+relief;
-        if(vag&&l.sa<0)z-=.38*q*(row/(mesh.rows-1))*Math.sin((col/(mesh.cols-1)-.5)*PI);
-        if(vag&&pressure>0){const k=clamp(1-abs(z-STOP)*.63)*pressure;x*=1+.055*k;y-=.075*k*lum;}
-        if(!vag&&fill>0&&mesh.etch){const u=cavityColumn(col/(mesh.cols-1));
+        x-=Math.sign(x)*inset;y=y+lw*.045+relief;
+        if(fill>0&&mesh.etch){const u=cavityColumn(col/(mesh.cols-1));
           if(q>0)x+=q*cavityDistension(level,z,u);
           if(lum>0){cavitySurface(pool,level,z,u,lum);y+=pool.height;}}
         if(cervicalContact){const press=1-smooth(STOP-.08,STOP+.39,z);x*=1+.13*press;z+=.095*press;}
-        z+=lift;}
+      }
       const depth=x*ds+y*dc+xc*l.ca;
       out[j]=l.ox+(x*dc-y*ds-xc*l.sa)*l.scale;out[j+1]=l.oy-(z*l.cp-depth*l.sp)*l.scale;out[j+2]=depth*l.cp+z*l.sp;
       const nx=a[i+3]*iq+b[i+3]*q,ny=a[i+4]*iq+b[i+4]*q,nz=a[i+5]*iq+b[i+5]*q;
@@ -197,10 +191,9 @@ function projectMesh(mesh:Mesh,out:Float32Array,l:Lens,o:OrganArtOptions,vag:boo
       let r=a[i+6]*iq+b[i+6]*q,g=a[i+7]*iq+b[i+7]*q,bl=a[i+8]*iq+b[i+8]*q;
       if(section){
         if(wall){const gland=wall[0][k+2]*iq+wall[1][k+2]*q,vessel=wall[0][k+3]*iq+wall[1][k+3]*q;
-          r+=wave*2.6+gland*21-vessel*31;g+=gland*25-vessel*64;bl+=gland*18-vessel*39;
-        }else{r+=lw*(lining*6-shed*19)+wave*2.6;g-=lw*shed*38;bl-=lw*shed*20;}
-        if(fill>0&&lum>0){const alpha=vag?(1-smooth(level-.03,level+.03,z))*smooth(.8,1.72,lum)*.91:pool.opacity;
-          const pearl=vag?0:pool.pearl;
+          r+=gland*21-vessel*31;g+=gland*25-vessel*64;bl+=gland*18-vessel*39;
+        }else{r+=lw*(lining*6-shed*19);g-=lw*shed*38;bl-=lw*shed*20;}
+        if(fill>0&&lum>0){const alpha=pool.opacity,pearl=pool.pearl;
           r=mix(r,semenRGB[0]+pearl*.74,alpha);g=mix(g,semenRGB[1]+pearl,alpha);bl=mix(bl,semenRGB[2]+pearl,alpha);}
       }
       out[j+3]=r*light+shine+edge*11;out[j+4]=g*(light-.017)+shine*.93+edge*7;out[j+5]=bl*(light+.015)+shine*.79+edge*13;
@@ -221,8 +214,8 @@ function annotations(ctx:CanvasRenderingContext2D,l:Lens,o:OrganArtOptions,linin
     ctx.fillStyle='#e6cfc5';ctx.fillText(text,x,y);
   };
   if(front){const s=l.ca>=0?-1:1;call(point(l,...ovary(s)),o.zh?'卵巢':'Ovary',false,h*.48,organPigments.ovary);
-    if(o.focus==='uterus')call(point(l,...tubePath(.48,s)),o.zh?'输卵管':'Tube',false,h*.077,organPigments.myometrium);}
-  if(o.focus==='uterus')call(point(l,0,1.3,4.1),o.zh?'子宫':'Uterus',true,h*.44,organPigments.myometrium);
+    call(point(l,...tubePath(.48,s)),o.zh?'输卵管':'Tube',false,h*.077,organPigments.myometrium);}
+  call(point(l,0,1.3,4.1),o.zh?'子宫':'Uterus',true,h*.44,organPigments.myometrium);
   if(o.labels&&l.ca>-.25)call(liningPt,o.zh?'子宫内膜':'Endometrium',true,h*.63,organPigments.endometrium);
   if(o.labels&&!front)call(musclePt,o.zh?'子宫肌层':'Myometrium',false,h*.32,organPigments.myometrium);
 }
@@ -256,9 +249,9 @@ export function createOrganArt(canalFraming:CanalFraming=focusedFraming){
     if(o.focus==='egg'){
       ctx.save();ctx.translate(o.x,o.y);drawEncounter(ctx,o.egg,o.width,o.height,o.zh,o.encounterSeconds,o.yaw*180/PI);ctx.restore();return;
     }
-    const canal=o.focus==='vagina',whole=o.focus==='uterus';
+    const canal=o.focus==='vagina';
     const stretch=canal&&o.canalLengthM!==undefined&&Number.isFinite(o.canalLengthM)?clamp(o.canalLengthM,...PELVIC_LIMITS.lengthM)/referenceLength:1;
-    if(canal||whole){contact??=createCanalContact();sleeve??=sleeveTopology();}
+    contact??=createCanalContact();sleeve??=sleeveTopology();
     if(canal){
       if(!cut){cut=canalStudy();liquid=createCanalLiquid(cut);dynamic=[cut.posterior.a.slice(),cut.anterior.a.slice()];}
       const size=cut.anterior.rows*cut.anterior.cols*N;if(work.length<size)work=new Float32Array(size);
@@ -266,7 +259,7 @@ export function createOrganArt(canalFraming:CanalFraming=focusedFraming){
     // Fold geometry and readings remain at their authored resolution. For the
     // small observation plate, 1.5× is enough for the shaded triangles; avoid
     // allocating two 2× depth/color surfaces on the first headset frame.
-    if(whole)overview??=createOverviewTract();
+    if(!canal)overview??=createOverviewTract();
     const m=ctx.getTransform(),scale=Math.min(canal?1.5:2.0,Math.max(1,Math.hypot(m.a,m.b),Math.hypot(m.c,m.d)),680/o.width,540/o.height);
     // Measurement-view convention: at +90 degrees anterior points RIGHT.
     const w=Math.max(1,Math.round(o.width*scale)),h=Math.max(1,Math.round(o.height*scale)),yaw=Number.isFinite(o.yaw)?-o.yaw:0;
@@ -281,19 +274,19 @@ export function createOrganArt(canalFraming:CanalFraming=focusedFraming){
     // A moving mould does not invalidate the corpus or the adnexa. Keep the
     // ledger/tissue in the same cached depth plate as the organ. Workers receive
     // structured clones, so use the tissue values rather than object identity.
-    const tissue=o.tissue,key=whole?[o.lining,o.shedding,o.uterineFluid??0,tissue?.functionalDepth,tissue?.breakdown,tissue?.glandCoil,tissue?.vesselCoil,o.width/w,o.height/h].join('|'):'';
-    const newBase=turned||whole&&key!==overviewKey||canal&&stretch!==previousStretch;
+    const tissue=o.tissue,key=canal?'':[o.lining,o.shedding,o.uterineFluid??0,tissue?.functionalDepth,tissue?.breakdown,tissue?.glandCoil,tissue?.vesselCoil,o.width/w,o.height/h].join('|');
+    const newBase=turned||(canal?stretch!==previousStretch:key!==overviewKey);
     if(newBase){new Uint32Array(back.color.buffer).fill(0xff221721);back.z.fill(-1e4);
       if(sectioning){near??=plate(w,h);near.z.fill(-1e4);}
       if(canal){for(const mesh of [cut!.commissure,cut!.vault,cut!.fornix,cut!.cervix]){projectCanal(mesh,mesh.a,work,l,stretch);triangles(back,mesh,work);}}
       else for(const mesh of meshes!)if(!mesh.section){const ipsi=mesh.wing===(l.sa<0?-1:1);
         if((ipsi?l.nearAlpha:l.farAlpha)===0)continue;
-        projectMesh(mesh,work,l,o,false);triangles(ipsi&&sectioning?near!:back,mesh,work);}
+        projectMesh(mesh,work,l,o);triangles(ipsi&&sectioning?near!:back,mesh,work);}
       if(!canal&&l.farAlpha<1&&l.farAlpha>0){const c=back.color;for(let i=0;i<back.z.length;i++)if(back.z[i]>-999){const j=4*i;
         c[j]=mix(33,c[j],l.farAlpha);c[j+1]=mix(23,c[j+1],l.farAlpha);c[j+2]=mix(34,c[j+2],l.farAlpha);}}
-      if(whole){
+      if(!canal){
         for(let i=2;i<4;i++){
-          const mesh=meshes![i],first=neckSeam(mesh);projectMesh(mesh,work,l,o,false,i===3&&tissue?wall.forDate(mesh,tissue):undefined,first);
+          const mesh=meshes![i],first=neckSeam(mesh);projectMesh(mesh,work,l,o,i===3&&tissue?wall.forDate(mesh,tissue):undefined,first);
           triangles(back,mesh,work,l.cut,mesh.indices.length,1,first*(mesh.cols-1)*6);
           if(i===3)labelAnchors=labelPoints(mesh,work,l,o.width/w,o.height/h);
         }
@@ -316,30 +309,23 @@ export function createOrganArt(canalFraming:CanalFraming=focusedFraming){
         img.data.set(frame.color);ic!.putImageData(img,0,0);
       }
     }else{
-      const shifted=whole&&contact!.update(o.sample,o.parked);
-      const press=whole&&!!o.sample?.atCervix&&contact!.active;
-      if(!whole||newBase||shifted||lastPress!==press){
+      const fit=contact!,tract=overview!;
+      const shifted=fit.update(o.sample,o.parked),press=!!o.sample?.atCervix&&fit.active;
+      if(newBase||shifted||lastPress!==press){
         frame.z.set(back.z);frame.color.set(back.color);
-        if(whole){const tract=overview!,fit=contact!;
-         const section=l.cut*PI/2*(l.sa<0?-1:1),data=tract.prepare(section,fit);
-         projectCanal(tract.mesh,data,work,l);triangles(frame,tract.mesh,work);
-         const atStop=press&&tract.tipZ>=STOP-(STOP-ENTRY)*1e-5/o.sample!.lengthM;
-         for(let i=2;i<4;i++){const mesh=meshes![i],last=neckSeam(mesh);
-           projectMesh(mesh,work,l,o,false,undefined,0,last+1,atStop);triangles(frame,mesh,work,l.cut,last*(mesh.cols-1)*6);}
-          if(fit.active)drawSleeve(fit,sleeve!,work,frame,l,true);
-        }else{
-          for(let i=0;i<4;i++){const mesh=meshes![i],tissue=i===3&&o.tissue?wall.forDate(mesh,o.tissue):undefined;
-            projectMesh(mesh,work,l,o,i<2,tissue);triangles(frame,mesh,work,l.cut);
-            if(i===3&&o.labels)labelAnchors=labelPoints(mesh,work,l,o.width/w,o.height/h);}
-          if(sectioning&&near)veil(frame,near,l.nearAlpha);
-        }
+        const section=l.cut*PI/2*(l.sa<0?-1:1),data=tract.prepare(section,fit);
+        projectCanal(tract.mesh,data,work,l);triangles(frame,tract.mesh,work);
+        const atStop=press&&tract.tipZ>=STOP-(STOP-ENTRY)*1e-5/o.sample!.lengthM;
+        for(let i=2;i<4;i++){const mesh=meshes![i],last=neckSeam(mesh);
+          projectMesh(mesh,work,l,o,undefined,0,last+1,atStop);triangles(frame,mesh,work,l.cut,last*(mesh.cols-1)*6);}
+        if(fit.active)drawSleeve(fit,sleeve!,work,frame,l,true);
         img.data.set(frame.color);ic!.putImageData(img,0,0);lastPress=press;
       }
     }
     ctx.save();ctx.translate(o.x,o.y);ctx.beginPath();ctx.rect(0,0,o.width,o.height);ctx.clip();
     ctx.drawImage(canvas,0,0,o.width,o.height);const logical=lens(o.width,o.height,yaw,framing,stretch);
-    if((o.labels||whole)&&!canal&&labelAnchors)annotations(ctx,logical,o,...labelAnchors);
-    if(o.focus==='uterus'&&o.event)drawTransit(ctx,o.event,v=>point(logical,...v),Math.min(o.width/344,o.height/282),o.encounterSeconds);
+    if(!canal&&labelAnchors)annotations(ctx,logical,o,...labelAnchors);
+    if(!canal&&o.event)drawTransit(ctx,o.event,v=>point(logical,...v),Math.min(o.width/344,o.height/282),o.encounterSeconds);
     ctx.restore();
   },dispose(){canvas=null;ic=null;frame=back=near=undefined;img=undefined;meshes=undefined;cut=undefined;liquid=undefined;dynamic=undefined;sleeve=undefined;contact=undefined;
     overview=undefined;labelAnchors=undefined;wall.clear();work=new Float32Array(0);lastYaw=NaN;}};

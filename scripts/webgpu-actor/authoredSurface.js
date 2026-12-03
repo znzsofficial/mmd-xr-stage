@@ -27,7 +27,12 @@ export function bindAuthoredSurface(mesh,position,uv,bytes,rig,clothActive){
     return morphs;
   }
   const active=i=>!!mesh.morphTargetInfluences?.[i];
-  const source={position,uv,get morphs(){return readMorphs();},get morphIndices(){readMorphs();return drawable;},sampleable(ids,material){
+  const source={position,uv,get morphs(){return readMorphs();},get morphIndices(){readMorphs();return drawable;},
+    /**
+     * @param {number[]} ids
+     * @param {import('three').Material} [material]
+     */
+    sampleable(ids,material){
     if(source.poseSkirtSampleable&&!source.poseSkirtSampleable(ids))return false;
     if(unknown&&meta.some((m,i)=>m.type==='vertex'&&active(i)))return false;
     if(material&&(material.transparent||material.alphaTest)&&uvIndices.some(active))return false;

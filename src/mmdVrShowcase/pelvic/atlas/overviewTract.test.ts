@@ -49,12 +49,12 @@ const silicone=(p:Uint8ClampedArray,i:number)=>p[i+2]>p[i]+1&&p[i+2]>p[i+1]+26;
 
 it.each([0,38,70,83,-83,90])('shows volume and tissue in the 156px full plate at %i°, without moving the cavity or rendering a parked/stale tip',degrees=>{
   const w=156,h=128,r=raster(),pose=run();
-  const o:OrganArtOptions={x:0,y:0,width:w,height:h,yaw:degrees*Math.PI/180,time:0,lining:.44,shedding:0,pressure:0,zh:false,
-    tissue:REFERENCE_TISSUE,fluid:0,fantasy:false,focus:'uterus'};
+  const o:OrganArtOptions={x:0,y:0,width:w,height:h,yaw:degrees*Math.PI/180,lining:.44,shedding:0,zh:false,
+    tissue:REFERENCE_TISSUE,focus:'uterus'};
   const draw=(s:PelvicSample|null,more?:Partial<OrganArtOptions>)=>r.draw({...o,sample:s,...more});
   try{
     const rest=draw(pose(-9)),s=pose(62),deep=draw(s),before=r.puts;
-    draw({...s,depth:.001},{pressure:1,time:14});expect(r.puts).toBe(before);
+    draw({...s,depth:.001});expect(r.puts).toBe(before);
     const shallow=draw(pose(22));expect(changed(rest,deep,w,0,85)).toBe(0);
     expect(changed(rest,deep,w,96,106)).toBeGreaterThan(30);expect(changed(rest,shallow,w,96,106)).toBe(0);
     expect(changed(rest,shallow,w,110,119)).toBeGreaterThan(10);
@@ -83,7 +83,7 @@ it.each([0,38,70,83,-83,90])('shows volume and tissue in the 156px full plate at
     const overrun=(p:readonly number[]):V=>[p[0],p[1],p[2]-.005];
     const pastStop={...stop,tip:overrun(stop.tip),shaft:stop.shaft!.map(overrun)};
     for(const [sample,parked] of [[s,true],[{...s,outletInside:false},false],[{...s,shaft:undefined},false],[pastStop,false],[null,false]] as const){
-      expect(changed(rest,draw(sample,{parked,time:23,pressure:1}),w)).toBe(0);
+      expect(changed(rest,draw(sample,{parked}),w)).toBe(0);
     }
     const fill=draw(null,{uterineFluid:.6}),wet=draw(s,{uterineFluid:.6});
     expect(changed(rest,fill,w,0,85)).toBeGreaterThan(10);expect(changed(fill,wet,w,0,85)).toBe(0);expect(changed(deep,wet,w,94,128)).toBe(0);

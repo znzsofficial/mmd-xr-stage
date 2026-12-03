@@ -1,43 +1,289 @@
-// One browser, one real GPU at a time. Collect the final two projection slices
-// from the product build, and fail on WGSL compilation or renderer errors.
-const path=require('node:path'),os=require('node:os'),fs=require('node:fs/promises'),assert=require('node:assert/strict');
-const stereo=require('../../experiments/gpu-cloth/stereoShim.cjs'),extend=require('./xr-room-shim.cjs');
-async function main(){const {createServer,preview}=await import('vite'),{chromium}=require(path.join(process.env.XR_SMOKE_DIR||path.join(os.tmpdir(),'opencode/xr-browser-smoke'),'node_modules/playwright-core'));
-  const [dist='dist',...filter]=process.argv.slice(2),dev=dist==='--dev';
-  const server=dev?await createServer({logLevel:'error',server:{host:'127.0.0.1',port:0,hmr:false}}):await preview({configFile:false,build:{outDir:dist},preview:{host:'127.0.0.1',port:0}});let browser;const results={},failures=[];
-  try{if(dev)await server.listen();browser=await chromium.launch({channel:'msedge',headless:true,args:['--enable-gpu','--no-proxy-server','--ignore-gpu-blocklist','--use-angle=d3d11']});
-    const page=await browser.newPage({locale:'zh-CN'});page.setDefaultTimeout(18000);let messages=[];page.on('pageerror',e=>messages.push(String(e.message)));page.on('console',m=>{if(m.type()==='error'||/not compatible|not supported|invalid shader|GPUValidationError|invalid node/i.test(m.text()))messages.push(m.text().slice(0,550));});
-     await page.addInitScript({content:`(${stereo})(${process.env.HARBOUR_STUDY||process.env.PARK_STUDY?640:240});(${extend})();labFixture.controllerProfile='meta-quest-touch-plus';window.compileErrors=[];let create=GPUDevice.prototype.createShaderModule;GPUDevice.prototype.createShaderModule=function(d){const m=create.call(this,d);m.getCompilationInfo().then(i=>i.messages.filter(x=>x.type==='error').forEach(x=>compileErrors.push(x.message+' near '+d.code.split('\\n')[x.lineNum-1])));return m;};`});
-    if(process.env.HARBOUR_QUALITY)await page.addInitScript(q=>localStorage.setItem('neko-virt-os.mmd-vr-showcase.v2',JSON.stringify({renderQuality:q})),process.env.HARBOUR_QUALITY);
-    if(process.env.SHADER_DIAG)await page.addInitScript(()=>{const src=new WeakMap();window.badModules=[];const proto=GPUDevice.prototype,c=proto.createShaderModule;proto.createShaderModule=function(d){const code=d.code,label=d.label,m=c.call(this,d);src.set(m,code);m.getCompilationInfo().then(i=>{const errors=i.messages.filter(e=>e.type==='error');if(errors.length)badModules.push({label,errors:errors.map(e=>[e.lineNum,e.linePos,e.message]),code});});return m;};const make=proto.createRenderPipeline;proto.createRenderPipeline=function(d){if(d.label?.includes('room:'))badModules.push({pipeline:d.label,vert:src.get(d.vertex.module),frag:src.get(d.fragment.module)});return make.call(this,d);};});
-    const {sceneryIds:rooms,mainSceneryIds}=await import('../../src/mmdVrShowcase/scenery/catalog.ts');const base=server.resolvedUrls.local[0];await page.goto(base+'?set=floor&xrBackend=webgpu');const offered=await page.locator('.stage-first-room select option').evaluateAll(o=>o.filter(x=>!x.disabled).map(x=>x.value));assert.deepEqual(offered,mainSceneryIds);assert.equal(await page.locator('.stage-first-room select').inputValue(),'floor');
-    for(const room of filter.length?filter:rooms){messages=[];try{await page.goto(base+'?xrBackend=webgpu&set='+room);await page.locator('.stage-btn-primary[data-xr-backend=webgpu]').click();await page.waitForFunction(()=>!!document.querySelector('[data-xr-host=webgpu][data-phase=active]')||document.querySelector('.stage-intro [role=alert]'));const alert=await page.locator('.stage-intro [role=alert]').allTextContents();assert(!alert.length,alert.join());
-      await page.waitForFunction(()=>labSession.stats.submissions>8&&labSession.stats.frames>15);
-      if(room==='seasideTerminus'&&process.env.HARBOUR_STUDY){
-        await page.waitForLoadState('networkidle');
-        const {stats,images}=await page.evaluate(require('./harbour-stereo-take.cjs').captureHarbour);
-        const out=path.resolve('local-review/screenshots/sunny-harbour');await fs.mkdir(out,{recursive:true});
-        const label=process.env.HARBOUR_STUDY;assert(/^[a-z0-9-]+$/.test(label));
-        for(const [i,key] of ['left','right','left-step','right-step'].entries())await fs.writeFile(path.join(out,`xr-${key}-${label}.png`),Buffer.from(images[i],'base64'));
-        console.log('Tracked coastal sky and water',JSON.stringify(stats));
-        assert(stats.every(v=>v.seaWalk.changed>v.seaReturn.changed+100 && v.skyWalk.mean<1 && v.skyTurn.changed>v.skyReturn.changed+10),'Expected a fixed sky and finite moving water in both eyes');
+// node scripts/webgpu-actor/rooms-smoke.cjs [dist | --dev] [room ID ...]
+// One browser and real GPU. Read both final projection slices and check WGSL.
+const path = require('node:path');
+const os = require('node:os');
+const fs = require('node:fs/promises');
+const assert = require('node:assert/strict');
+const stereo = require('../../experiments/gpu-cloth/stereoShim.cjs');
+const extend = require('./xr-room-shim.cjs');
+
+// These landmarks belong to the mounted sets, rather than the borrowed street
+// scenery next to them. Both the prep selection and actual XR draw must agree.
+const landmarks = {
+  seasideTerminus: 'scenery:seaside-terminus',
+  floor: 'scenery:floor',
+  liveHouse: 'live-house',
+  classroom: 'scenery:classroom',
+  pool: 'scenery:pool',
+  astralCourt: 'scenery:astralCourt',
+  chapel: 'scenery:chapel',
+  clinic: 'scenery:clinic',
+  qinhuai: 'qinhuai:songhouse',
+  weddingCourt: 'wedding:jiangnan-courtyard',
+  lanternSuite: 'retreat:lanternSuite',
+  moonSpa: 'retreat:moonSpa',
+  glassPlanet: 'planet:crust',
+  velvetStudio: 'velvet:studio',
+  medievalChamber: 'scenery:medievalChamber',
+  arcadeHall: 'scenery:arcadeHall',
+};
+
+function installRoomProbe(shaderDiag) {
+  const probe = window.roomSmoke = {compilations:[], errors:[], badModules:[]};
+  window.__THREE_DEVTOOLS__ = new EventTarget();
+  window.__THREE_DEVTOOLS__.addEventListener('observe', ({detail:scene}) => {
+    if (!scene.isScene) return;
+    const afterRender = scene.onAfterRender;
+    scene.onAfterRender = function (renderer, ...args) {
+      afterRender.call(this, renderer, ...args);
+      const session = window.labSession;
+      if (!session?.inFrame || !renderer.isWebGPURenderer || renderer.xr.getSession() !== session) return;
+      const solids = this.getObjectByName('player:room-solids');
+      if (solids) {
+        probe.solids = solids;
+        probe.frame = session.stats.frames;
       }
-       if(room==='seasideTerminus'&&process.env.PARK_STUDY){
-         await page.waitForLoadState('networkidle');
-         const {motion,parallax,images}=await page.evaluate(require('./harbour-stereo-take.cjs').capturePark);
-         const out=path.resolve('local-review/screenshots/harbour-park');await fs.mkdir(out,{recursive:true});
-         for(const [i,key] of ['left','right','basin'].entries())await fs.writeFile(path.join(out,`xr-${key}.png`),Buffer.from(images[i],'base64'));
-         console.log('Urban park projection',{motion,parallax});assert(motion.every(n=>n>200)&&parallax>1000,'No visible fountain motion or park parallax');
-       }
-       if(room==='glassPlanet'){
-        const sky=await page.evaluate(async()=>{const s=labSession,cfg=labFixture,stamp=performance.now(),shot=(x,yaw)=>new Promise((ok,no)=>{cfg.headX=x;let steps=0;cfg.take={eyeY:1.55,eyeYaw:yaw,inputs(){this.time=stamp;},afterDraw(){if(++steps<3)return;cfg.take=null; s.copyEyes().then(ok,no);}}});
-          const a=await shot(0,0),walk=await shot(1.1,0),turn=await shot(0,.0015),b=await shot(0,0);const diff=(a,b)=>a.map((img,eye)=>{let n=0;for(let y=7;y<58;y++)for(let x=6;x<234;x++){const i=(y*img.width+x)*4;if([0,1,2].some(k=>Math.abs(img.data[i+k]-b[eye].data[i+k])>4))n++;}return n;});return {walk:diff(a,walk),subpixelTurn:diff(a,turn),return:diff(a,b)};});
-        assert(sky.walk.every((n,i)=>n>sky.return[i]+10)&&sky.subpixelTurn.every((n,i)=>n>sky.return[i]+10),JSON.stringify(sky));console.log('Bilateral top-sky translation and subpixel turn:',sky);
+    };
+  });
+
+  const proto = GPUDevice.prototype;
+  const createShaderModule = proto.createShaderModule;
+  const sources = shaderDiag ? new WeakMap() : null;
+  proto.createShaderModule = function (descriptor) {
+    const module = createShaderModule.call(this, descriptor);
+    const {code, label} = descriptor;
+    sources?.set(module, code);
+    probe.compilations.push(module.getCompilationInfo().then(({messages}) => {
+      const errors = messages.filter(message => message.type === 'error');
+      if (!errors.length) return;
+      const lines = code.split('\n');
+      for (const error of errors) probe.errors.push(`${error.message} near ${lines[error.lineNum - 1]}`);
+      if (shaderDiag) probe.badModules.push({label, errors:errors.map(e => [e.lineNum, e.linePos, e.message]), code});
+    }, error => probe.errors.push(String(error))));
+    return module;
+  };
+  if (sources) {
+    const createRenderPipeline = proto.createRenderPipeline;
+    proto.createRenderPipeline = function (descriptor) {
+      if (descriptor.label?.includes('room:')) {
+        probe.badModules.push({pipeline:descriptor.label, vert:sources.get(descriptor.vertex.module),
+          frag:sources.get(descriptor.fragment.module)});
       }
-      const frame=await page.evaluate(async()=>{const s=labSession;const result=await new Promise((ok,no)=>{const timer=setTimeout(()=>no(Error('No final eye images')),5000);labFixture.take={eyeY:1.55,eyeZ:0,inputs(){this.time=performance.now()},afterDraw(s){labFixture.take=null;clearTimeout(timer);ok(s.copyEyes())}}});const [l,r]=result;const c=document.createElement('canvas');c.width=l.width;c.height=l.height;c.getContext('2d').putImageData(l,0,0);let difference=0;const sRGB=new Set();for(let y=9;y<225;y++)for(let x=7;x<225;x++){let i=(y*l.width+x)*4;sRGB.add((l.data[i]>>3)*1024+(l.data[i+1]>>3)*32+(l.data[i+2]>>3));if([0,1,2].some(k=>Math.abs(l.data[i+k]-r.data[i+k])>3))difference++;}return {png:c.toDataURL().split(',')[1],colors:sRGB.size,parallax:difference,hardware:labFixture.adapters.every(a=>!a.fallback&&a.vendor)};});
-      if(process.env.ROOM_SHOTS){const d=path.resolve(process.env.ROOM_SHOTS);assert(d.startsWith(path.resolve('local-review')+path.sep));await fs.mkdir(d,{recursive:true});await fs.writeFile(path.join(d,room+'.png'),Buffer.from(frame.png,'base64'));}delete frame.png;assert(frame.hardware&&frame.colors>14&&frame.parallax>20,JSON.stringify(frame));results[room]=frame;
-      await page.locator('.xr-stage-exit').click();await page.locator('[data-xr-host=webgpu]').waitFor({state:'detached'});const errs=await page.evaluate(()=>compileErrors);assert(!errs.length,errs.slice(0,3).join('; '));assert(!messages.length,messages.slice(0,3).join('; '));console.log(room,frame);
-    }catch(e){if(process.env.SHADER_DIAG)await fs.writeFile(path.resolve('local-review/verification/room-wgsl-'+room+'.json'),JSON.stringify(await page.evaluate(()=>window.badModules),null,2));const errors=await page.evaluate(()=>window.compileErrors).catch(()=>[]);failures.push(room);console.error('FAILED',room,String(e.message).slice(0,540),[...new Set(messages)].slice(0,3),errors.slice(0,3));}}
-    assert(!failures.length,'Failed rooms: '+failures.join(', '));
-  }finally{await browser?.close();await server.close();}}
-main().catch(e=>{console.error(e.message);process.exitCode=1;});
+      return createRenderPipeline.call(this, descriptor);
+    };
+  }
+}
+
+async function checkSkyMotion() {
+  const config = labFixture, time = performance.now();
+  function shot(headX, eyeYaw) {
+    return new Promise((resolve, reject) => {
+      config.headX = headX;
+      let frames = 0;
+      const timer = setTimeout(() => reject(Error('No tracked sky frame')), 5000);
+      config.take = {
+        eyeY:1.55, eyeYaw, time, inputs() {},
+        afterDraw(session) {
+          if (++frames < 3) return;
+          config.take = null;
+          clearTimeout(timer);
+          try { resolve(session.copyEyes()); } catch (error) { reject(error); }
+        },
+      };
+    });
+  }
+  function differ(first, second) {
+    return first.map((image, eye) => {
+      let changed = 0;
+      for (let y = 7; y < Math.min(58, image.height); y++) {
+        for (let x = 6; x < Math.min(234, image.width); x++) {
+          const i = (y * image.width + x) * 4;
+          if ([0, 1, 2].some(channel => Math.abs(image.data[i + channel] - second[eye].data[i + channel]) > 4)) changed++;
+        }
+      }
+      return changed;
+    });
+  }
+  try {
+    const still = await shot(0, 0), walk = await shot(1.1, 0);
+    const turn = await shot(0, .0015), restored = await shot(0, 0);
+    return {walk:differ(still, walk), subpixelTurn:differ(still, turn), return:differ(still, restored)};
+  } finally {
+    config.take = null;
+    config.headX = 0;
+  }
+}
+
+async function readRoomFrame({landmarks, screenshot}) {
+  const {eyes, rooms} = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { labFixture.take = null; reject(Error('No final eye images')); }, 5000);
+    labFixture.take = {
+      eyeY:1.55, eyeZ:0,
+      inputs() { this.time = performance.now(); },
+      afterDraw(session) {
+        labFixture.take = null;
+        clearTimeout(timer);
+        const {solids, frame} = window.roomSmoke;
+        if (frame !== session.stats.frames || !solids?.visible) {
+          reject(Error('No mounted room solids on the submitted XR frame'));
+          return;
+        }
+        const rooms = Object.keys(landmarks).filter(room => solids.getObjectByName(landmarks[room])?.visible);
+        try { resolve(session.copyEyes().then(eyes => ({eyes, rooms}))); } catch (error) { reject(error); }
+      },
+    };
+  });
+  const [left, right] = eyes;
+  let parallax = 0;
+  const colors = new Set();
+  for (let y = 9; y < Math.min(225, left.height); y++) {
+    for (let x = 7; x < Math.min(225, left.width); x++) {
+      const i = (y * left.width + x) * 4;
+      const r = left.data[i], g = left.data[i + 1], b = left.data[i + 2];
+      colors.add((r >> 3) * 1024 + (g >> 3) * 32 + (b >> 3));
+      if (Math.abs(r - right.data[i]) > 3 || Math.abs(g - right.data[i + 1]) > 3 || Math.abs(b - right.data[i + 2]) > 3) parallax++;
+    }
+  }
+  const adapters = labFixture.adapters;
+  const hardware = adapters.length > 0 && adapters.every(adapter => !adapter.fallback && adapter.vendor);
+  const result = {rooms, colors:colors.size, parallax, hardware};
+  if (screenshot) {
+    const canvas = document.createElement('canvas');
+    canvas.width = left.width;
+    canvas.height = left.height;
+    canvas.getContext('2d').putImageData(left, 0, 0);
+    result.png = canvas.toDataURL('image/png').split(',')[1];
+  }
+  return result;
+}
+
+async function harbourStudy(page, label) {
+  await page.waitForLoadState('networkidle');
+  const {stats, images} = await page.evaluate(require('./harbour-stereo-take.cjs').captureHarbour);
+  const out = path.resolve('local-review/screenshots/sunny-harbour');
+  await fs.mkdir(out, {recursive:true});
+  for (const [i, key] of ['left', 'right', 'left-step', 'right-step'].entries()) {
+    await fs.writeFile(path.join(out, `xr-${key}-${label}.png`), Buffer.from(images[i], 'base64'));
+  }
+  console.log('Tracked coastal sky and water', JSON.stringify(stats));
+  assert(stats.every(v => v.seaWalk.changed > v.seaReturn.changed + 100 && v.skyWalk.mean < 1 && v.skyTurn.changed > v.skyReturn.changed + 10),
+    'Expected a fixed sky and finite moving water in both eyes');
+}
+
+async function parkStudy(page) {
+  await page.waitForLoadState('networkidle');
+  const {motion, parallax, images} = await page.evaluate(require('./harbour-stereo-take.cjs').capturePark);
+  const out = path.resolve('local-review/screenshots/harbour-park');
+  await fs.mkdir(out, {recursive:true});
+  for (const [i, key] of ['left', 'right', 'basin'].entries()) {
+    await fs.writeFile(path.join(out, `xr-${key}.png`), Buffer.from(images[i], 'base64'));
+  }
+  console.log('Urban park projection', {motion, parallax});
+  assert(motion.every(n => n > 200) && parallax > 1000, 'No visible fountain motion or park parallax');
+}
+
+async function main() {
+  const [dist = 'dist', ...filter] = process.argv.slice(2);
+  const {sceneryIds, mainSceneryIds, isSceneryId} = await import('../../src/mmdVrShowcase/scenery/catalog.ts');
+  const unknown = filter.filter(id => !isSceneryId(id));
+  assert(!unknown.length, `Unknown scenery IDs: ${unknown.join(', ')}`);
+  assert.deepEqual(Object.keys(landmarks).sort(), [...sceneryIds].sort(), 'Each catalogue room needs its own XR landmark');
+  const rooms = filter.length ? filter : sceneryIds;
+
+  const {ROOM_SHOTS, SHADER_DIAG, HARBOUR_STUDY, PARK_STUDY, HARBOUR_QUALITY} = process.env;
+  const shots = ROOM_SHOTS ? path.resolve(ROOM_SHOTS) : null;
+  if (shots) assert(shots.startsWith(path.resolve('local-review') + path.sep), 'Room screenshots belong under local-review');
+  if (HARBOUR_STUDY && rooms.includes('seasideTerminus')) assert(/^[a-z0-9-]+$/.test(HARBOUR_STUDY), 'Invalid harbour screenshot label');
+  const eyeSize = HARBOUR_STUDY || PARK_STUDY ? 640 : 240;
+
+  const {createServer, preview} = await import('vite');
+  const playwright = process.env.PLAYWRIGHT_CORE || path.join(process.env.XR_SMOKE_DIR || path.join(os.tmpdir(), 'opencode/xr-browser-smoke'), 'node_modules/playwright-core');
+  const {chromium} = require(playwright);
+  const dev = dist === '--dev', address = {host:'127.0.0.1', port:0};
+  const server = dev ? await createServer({logLevel:'error', server:{...address, hmr:false}})
+    : await preview({configFile:false, build:{outDir:dist}, preview:address});
+  let browser;
+  try {
+    if (dev) await server.listen();
+    browser = await chromium.launch({channel:'msedge', headless:true,
+      args:['--enable-gpu', '--no-proxy-server', '--ignore-gpu-blocklist', '--use-angle=d3d11']});
+    const page = await browser.newPage({locale:'zh-CN'});
+    page.setDefaultTimeout(18000);
+    let messages = [];
+    page.on('pageerror', error => messages.push(error.message));
+    page.on('console', message => {
+      const text = message.text();
+      if (message.type() === 'error' || /not compatible|not supported|invalid shader|GPUValidationError|invalid node/i.test(text)) {
+        messages.push(text.slice(0, 550));
+      }
+    });
+    await page.addInitScript({content:`(${stereo})(${eyeSize}); (${extend})(); labFixture.controllerProfile='meta-quest-touch-plus'; (${installRoomProbe})(${!!SHADER_DIAG});`});
+    if (HARBOUR_QUALITY) await page.addInitScript(q => localStorage.setItem('neko-virt-os.mmd-vr-showcase.v2',
+      JSON.stringify({renderQuality:q})), HARBOUR_QUALITY);
+
+    function roomUrl(room) {
+      const url = new URL(server.resolvedUrls.local[0]);
+      url.searchParams.set('xrBackend', 'webgpu');
+      url.searchParams.set('set', room);
+      return url.href;
+    }
+    const selector = page.locator('.stage-first-room select');
+    await page.goto(roomUrl('floor'));
+    const offered = await selector.locator('option:not(:disabled)').evaluateAll(options => options.map(option => option.value));
+    assert.deepEqual(offered, mainSceneryIds);
+    assert.equal(await selector.inputValue(), 'floor');
+
+    if (shots) await fs.mkdir(shots, {recursive:true});
+    const failures = [];
+    const active = '[data-xr-host=webgpu][data-phase=active]', alert = '.stage-intro [role=alert]';
+    for (const room of rooms) {
+      messages = [];
+      try {
+        await page.goto(roomUrl(room));
+        assert.equal(await selector.inputValue(), room, 'The requested room did not survive prep selection');
+        await page.locator('.stage-btn-primary[data-xr-backend=webgpu]').click();
+        await page.waitForFunction(([active, alert]) => !!document.querySelector(`${active}, ${alert}`), [active, alert]);
+        const alerts = await page.locator(alert).allTextContents();
+        assert(!alerts.length, alerts.join('; '));
+        await page.waitForFunction(() => labSession.stats.submissions > 8 && labSession.stats.frames > 15);
+
+        if (room === 'seasideTerminus' && HARBOUR_STUDY) await harbourStudy(page, HARBOUR_STUDY);
+        if (room === 'seasideTerminus' && PARK_STUDY) await parkStudy(page);
+        if (room === 'glassPlanet') {
+          const sky = await page.evaluate(checkSkyMotion);
+          assert(sky.walk.every((n, i) => n > sky.return[i] + 10) && sky.subpixelTurn.every((n, i) => n > sky.return[i] + 10), JSON.stringify(sky));
+          console.log('Bilateral top-sky translation and subpixel turn:', sky);
+        }
+        const {png, ...frame} = await page.evaluate(readRoomFrame, {landmarks, screenshot:!!shots});
+        assert.deepEqual(frame.rooms, [room], 'Wrong room in the submitted XR frame');
+        assert(frame.hardware && frame.colors > 14 && frame.parallax > 20, JSON.stringify(frame));
+        if (shots) await fs.writeFile(path.join(shots, room + '.png'), Buffer.from(png, 'base64'));
+
+        await page.locator('.xr-stage-exit').click();
+        await page.locator('[data-xr-host=webgpu]').waitFor({state:'detached'});
+        const errors = await page.evaluate(async () => {
+          await Promise.all(roomSmoke.compilations);
+          return roomSmoke.errors;
+        });
+        assert(!errors.length, errors.slice(0, 3).join('; '));
+        assert(!messages.length, messages.slice(0, 3).join('; '));
+        console.log(room, frame);
+      } catch (error) {
+        if (SHADER_DIAG) {
+          const directory = path.resolve('local-review/verification');
+          await fs.mkdir(directory, {recursive:true});
+          const modules = await page.evaluate(() => window.roomSmoke?.badModules ?? []).catch(() => []);
+          await fs.writeFile(path.join(directory, `room-wgsl-${room}.json`), JSON.stringify(modules, null, 2));
+        }
+        const errors = await page.evaluate(() => window.roomSmoke?.errors ?? []).catch(() => []);
+        failures.push(room);
+        console.error('FAILED', room, error.message.slice(0, 540), [...new Set(messages)].slice(0, 3), errors.slice(0, 3));
+      }
+    }
+    assert(!failures.length, 'Failed rooms: ' + failures.join(', '));
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
+}
+
+main().catch(error => { console.error(error.message); process.exitCode = 1; });

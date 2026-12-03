@@ -6,7 +6,7 @@ import {dirname, join} from 'node:path';
 import test from 'node:test';
 import {identifyDist} from './release-artifact.mjs';
 import history from './legacy-scene/history.mjs';
-import {recordRelease, retainAsset} from './retain-legacy-scene.mjs';
+import {inspectRelease, loadRecords, readReceipt, recordRelease, requireRecordedRelease, retainAsset} from './retain-legacy-scene.mjs';
 
 const deployment = '1234abcd';
 const revision = 'a'.repeat(40);
@@ -36,8 +36,8 @@ async function fixture(t) {
   await write('scenery/park.webp', 'unversioned public image');
   await write(main, 'main native');
   await write(lab, 'lab native');
-  async function seal() {
-    const stamp = {revision, dist: await identifyDist(dist), checks: {mode: 'full'}};
+  async function seal(deploymentId = deployment) {
+    const stamp = {revision, dist: await identifyDist(dist), checks: {mode: 'full'}, deploymentId};
     await writeFile(receipt, JSON.stringify(stamp));
     return stamp;
   }
@@ -60,12 +60,66 @@ test('record keeps original paths, includes indirect files and appends only new 
   await seal();
   await assert.rejects(record(), /already recorded with different contents/);
   const next = '2345bcde';
+  await assert.rejects(record(next), /already bound to a different Pages deployment/);
+  await seal(next);
   assert.deepEqual(await record(next), {added: 1, covered: 2});
   assert.deepEqual(JSON.parse(await readFile(join(manifests, `${next}.json`))).assets, {
     [worker]: digest('not directly linked by either entry'),
   });
   assert.deepEqual(await record(next), {added: 0, covered: 3});
   assert.equal(await readFile(first, 'utf8'), original);
+});
+
+test('an old receipt binds once, against the fixed deployment including both entries and stable files', async t => {
+  const {dist, manifests, receipt, stamp, record} = await fixture(t);
+  await record(); // A matching manifest could have been created by the original CLI.
+  const file = join(manifests, `${deployment}.json`);
+  const manifest = await readFile(file, 'utf8');
+  const legacy = JSON.stringify({...stamp, deploymentId: undefined});
+  await writeFile(receipt, legacy);
+  const requests = new Set();
+  let correct = false;
+  const fetchAsset = async address => {
+    const url = new URL(address);
+    assert.equal(url.origin, `https://${deployment}.mmd-xr-stage.pages.dev`);
+    assert(url.searchParams.has('release'));
+    const path = url.pathname.slice(1);
+    requests.add(path);
+    if (path === 'scenery/park.webp' && !correct) return new Response('another deployment');
+    return new Response(await readFile(join(dist, path.endsWith('/') || !path ? `${path}index.html` : path)));
+  };
+  await assert.rejects(recordRelease(deployment, dist, receipt, manifests, {fetchAsset}), /park\.webp.*differs/);
+  assert.equal(await readFile(receipt, 'utf8'), legacy);
+  assert.equal(await readFile(file, 'utf8'), manifest);
+  correct = true;
+  requests.clear();
+  assert.deepEqual(await recordRelease(deployment, dist, receipt, manifests, {fetchAsset}), {added: 0, covered: 2});
+  assert.deepEqual([...requests].sort(), ['', main, lab, 'labs/cloth/', 'scenery/park.webp'].sort());
+  assert.deepEqual(await readReceipt(receipt), stamp);
+  assert.equal(await readFile(file, 'utf8'), manifest);
+  await recordRelease(deployment, dist, receipt, manifests, {fetchAsset: () => assert.fail('The receipt is already bound')});
+});
+
+test('zero-delta production deployments get a record and cannot be rebound or prepared from another tree', async t => {
+  const {dist, manifests, receipt, seal, record, write} = await fixture(t);
+  await record();
+  const next = '2345bcde';
+  const stamp = await seal(next);
+  const previous = await inspectRelease(dist, stamp);
+  const initial = await loadRecords(manifests);
+  assert.throws(() => requireRecordedRelease(next, previous, initial), /Register production/);
+  assert.deepEqual(await record(next), {added: 0, covered: 2});
+  assert.deepEqual(JSON.parse(await readFile(join(manifests, `${next}.json`), 'utf8')), {
+    revision, dist: stamp.dist, assets: {},
+  });
+  const registered = await loadRecords(manifests);
+  requireRecordedRelease(next, previous, registered);
+  assert.throws(() => requireRecordedRelease(deployment, previous, registered), /must be bound/);
+  await write('index.html', '<html>other</html>');
+  await assert.rejects(inspectRelease(dist, await readReceipt(receipt)), /receipt does not match/);
+  const wrong = await inspectRelease(dist, await seal(next));
+  assert.throws(() => requireRecordedRelease(next, wrong, registered), /already recorded with different contents/);
+  await assert.rejects(record(next), /already recorded with different contents/);
 });
 
 test('record rejects an alias, unsealed tree, changed immutable URL and unexpected stable bundle name', async t => {
@@ -77,11 +131,11 @@ test('record rejects an alias, unsealed tree, changed immutable URL and unexpect
   await seal();
   await record();
   await write(lab, 'changed after release');
-  await seal();
+  await seal('abababab');
   await assert.rejects(record('abababab'), /Immutable path changed/);
   await write(lab, 'lab native');
   await write('assets/index.html', 'unexpected entry');
-  await seal();
+  await seal('abababab');
   await assert.rejects(record('abababab'), /Expected an immutable build asset/);
   await writeFile(receipt, '{}');
   await assert.rejects(record(), /Invalid release/);

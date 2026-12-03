@@ -13,7 +13,8 @@ try {
     const matrices = [matrix(0.5), matrix(-1000)];
     const hands = Array.from({length:12}, () => matrix(-1000));
     const base = direct ? native : { name: native.name, disabled: false, get disposed() { return native.disposed; }, step: c=>native.step(c), reset:c=>native.reset(c), dispose:()=>native.dispose(), debugPhysicsContactsForRigidBodyRange:(a,b)=>native.debugPhysicsContactsForRigidBodyRange(a,b) };
-    const backend = createControllerColliderPhysicsBackend(createControllerColliderPhysicsBackend(createPhysicsDiagnosticsBackend(base), () => hands, 0.1), () => matrices, 0.25);
+    const handBackend = createControllerColliderPhysicsBackend(createPhysicsDiagnosticsBackend(base), () => hands, { radius: 0.1 });
+    const backend = createControllerColliderPhysicsBackend(handBackend, () => matrices, { radius: 0.25 });
     const layout = {boneCount:2,translationValueCount:6,rotationValueCount:8,worldMatrixValueCount:32};
     const buffers = direct ? backend.acquireStepBuffers(layout) : native.acquireStepBuffers(layout);
     buffers.inputWorldMatricesColumnMajor.set(matrix(-1),0);

@@ -6,7 +6,7 @@ import { actorKeyLight, hybridToonColor, parseHybridSlots } from './hybridToon.j
 import { endfieldColor } from './endfieldToon.js';
 import { strinovaColor } from './strinovaToon.js';
 import { azurPromiliaColor } from './azurPromiliaToon.js';
-import { actorStyleMode } from './actorStyleSlots.js';
+import { actorStyleMode } from '../../src/mmdVrShowcase/mmdRuntime/actorStyleSlots.js';
 import { createActorStylePasses } from './actorStylePasses.js';
 import { mmdStylePigment } from './mmdStylePigment.js';
 import { maskName, prepareSkinTransmission } from './skinTransmission.js';
@@ -76,20 +76,18 @@ function syncCutoutCoverage(material) {
 }
 
 /**
- * One facade per fixture renderer. Use geometryAwareAlpha: true on the loader
- * (its WebGL outlines normally enable this scan). Load with loadOptions, then
- * attach that exact model once. After pose evaluation, call prepare(scene)
- * once per frame before the fixture's own draw (not once per model or eye).
- * Pass { balancedModelColor: true, ambientIntensity } to test the stage's
- * default toon grade; pass the same ambient scalar as the WebGL reference.
+ * One facade per WebGPU room or standalone renderer. Load with loadOptions,
+ * then attach that exact model once. After pose evaluation, call prepare(scene)
+ * once per frame before drawing all eyes.
  * hybridSlots optionally maps cloth/leather/metal to disjoint, zero-based PMX
  * indices. Unlisted slots retain the requested grade (loader baseline if off).
  *
- * The fixture owns the renderer, light and loaded model, including its materials
+ * The caller owns the renderer, light and loaded model, including its materials
  * and textures. In finally, detach(model) before the usual model disposal, and
  * dispose the adapter on teardown. Init/attach errors propagate to that owner.
  * Detach releases TSL compute/shadow helpers; it does not undo material and
- * outline replacement. Discard a failed/retired model rather than reattaching it.
+ * outline replacement. Reload discarded models before drawing them again.
+ * @param {{balancedModelColor?: boolean, ambientIntensity?: number, hybridSlots?: Partial<Record<import('../../src/mmdVrShowcase/mmdRuntime/actorStyleSlots').HybridStyleRole, readonly number[]>>, endfield?: boolean, stageEdits?: boolean, reuseStylePasses?: boolean}} [grade]
  */
 export async function createActorMaterialAdapter(renderer, light, { balancedModelColor = false, ambientIntensity = 0.55, hybridSlots, endfield = false, stageEdits = false, reuseStylePasses = false } = {}) {
   const defaultSlots = parseHybridSlots(hybridSlots, endfield);
@@ -176,6 +174,7 @@ export async function createActorMaterialAdapter(renderer, light, { balancedMode
   }
   return {
     loadOptions: pipeline.createModelLoadOptions(),
+    /** @param {import('@yohawing/three-mmd-loader/webgpu').MmdTslPipelineAttachOptions} [options] */
     attach(model, options, detailMaps) {
       // Validate against authored slots before the fork replaces materials and
       // appends outline slots. The stage discovers these separately per actor.
@@ -256,6 +255,7 @@ export async function createActorMaterialAdapter(renderer, light, { balancedMode
       });
     },
     setFaceCastersEnabled(model,on) {const a=actors.get(model);if(a&&!a.shadowFailed){a.cast=!!on;a.shadow?.setEnabled(a.mode==='endfield'&&a.cast);}},
+    /** @param {() => void} [afterMaterialSync] */
     prepare(scene,afterMaterialSync) {
       const ready=pipeline.prepareRender(scene);
       afterMaterialSync?.();

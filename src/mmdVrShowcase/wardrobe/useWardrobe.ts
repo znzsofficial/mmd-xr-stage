@@ -35,7 +35,10 @@ export function useWardrobe(props:WardrobeProps){
   const choose=(p:Piece)=>setChoice({kind:p.kind,key:p.key});
   const edit=(p:Piece,change:Parameters<typeof editWardrobe>[3])=>{if(model){choose(p);if(editWardrobe(props,model,p.key,change))refresh();}};
   const toggle=(p:Piece)=>{const {mat,weight}=values(p);if(mat)edit(p,{visible:!mat.visible});else if(p.kind==='morph')edit(p,{weight:weight===null?1:null});};
-  const available=!!model,undo=!!model&&hasWardrobeUndo(model),modified=!!model?.slots.some(s=>{const v=model.skin.status(s.key);return v.active||v.pending;})||
+  const available=!!model,undo=!!model&&hasWardrobeUndo(model),modified=!!model?.slots.some(s=>{
+    const {active,pending,selected}=model.skin.status(s.key);
+    return active||pending||selected;
+  })||
     undo&&all.some(p=>p.kind==='morph'?model!.weight(p.key)!==null:materials?.some(m=>m.name===p.key&&(!m.visible||m.opacity!==1)));
   return {l,model,types,labels,kind,items,index,piece,values,...values(piece),available,undo,modified,
     title:l('衣柜','Wardrobe'),back:props.backLabel??l('返回角色','Back to actor'),

@@ -2,7 +2,7 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef } from 'react';
 import { type Group, Ray, Vector3 } from 'three';
 import { useBackpack } from '../backpack/store';
-import { xrActionFrame, xrPoseSampler } from '../pose/xrPoseSample';
+import { xrPoseSampler } from '../pose/xrPoseSample';
 import { FloorInputContext } from '../xr/floorInput';
 import { bindStockingPointer } from './stockingPointer';
 import { stockingGripSampler } from './stockingGrip';
@@ -12,14 +12,24 @@ import { pickStockingSurface, readStockingFitOwner, subscribeStockingFit } from 
 
 type Capture = { setPointerCapture(id: number): void; releasePointerCapture(id: number): void; hasPointerCapture?(id: number): boolean };
 type XRPointer = ThreeEvent<PointerEvent> & { pointerState?: { inputSource?: XRInputSource } };
-type Press = { pull: ReturnType<typeof stockingPull> } & (
-  { kind: 'pointer'; id: number; capture: Capture; source?: XRInputSource; emulated: boolean } |
-  { kind: 'near'; source: XRInputSource; action: 'select' | 'squeeze' }
-);
+type RayAction = {
+  source: XRInputSource;
+  startFrame: XRFrame;
+  ray: Ray;
+  emulated: boolean;
+  release?: Ray | null;
+  ended: boolean;
+};
+type Pull = ReturnType<typeof stockingPull>;
+type PointerPress = { kind: 'pointer'; id: number; capture: Capture; rayAction?: RayAction; pull: Pull };
+type Press = PointerPress | { kind: 'near'; source: XRInputSource; action: 'select' | 'squeeze'; pull: Pull };
 const rayOnly = { allow: ['ray'] };
+const xrStarts = ['selectstart', 'squeezestart'] as const;
+const xrEnds = ['select', 'selectend', 'squeeze', 'squeezeend'] as const;
 
 export function StockingInput({ actor }: { actor: StockingActor }) {
   const { camera, gl } = useThree(), press = useRef<Press | null>(null);
+  const rayActions = useRef(new Map<XRInputSource, RayAction>());
   const floorInput = useContext(FloorInputContext);
   const target = useRef<Group>(null), center = useMemo(() => new Vector3(), []);
   const live = useBackpack(s => s.live[actor.assetId]);
@@ -34,7 +44,9 @@ export function StockingInput({ actor }: { actor: StockingActor }) {
     grip(source, gl.xr.getSession(), frame, gl.xr.getReferenceSpace(), gl.xr.getCamera().parent);
   const cancel = useCallback((id?: number) => {
     const p = press.current;
-    if (!p || (id !== undefined && (p.kind !== 'pointer' || id !== p.id))) return;
+    if (id !== undefined && (p?.kind !== 'pointer' || id !== p.id)) return;
+    rayActions.current.clear();
+    if (!p) return;
     press.current = null;
     if (p.kind === 'pointer') {
       try { p.capture.releasePointerCapture(p.id); } catch { /* capture already retired */ }
@@ -49,28 +61,27 @@ export function StockingInput({ actor }: { actor: StockingActor }) {
     if (!hit) setStockingCue(actor, uncertain ? 'uncertain' : 'miss');
     return hit;
   };
-  const begin = (id: number, ray: Ray, capture: Capture, source?: XRInputSource, emulated = false) => {
+  const begin = (id: number, ray: Ray, capture: Capture, rayAction?: RayAction) => {
     if (press.current || !valid()) return;
     const grab = acquire(ray);
     if (!grab) return;
     try { capture.setPointerCapture(id); if (capture.hasPointerCapture?.(id) === false) return; } catch { return; }
-    press.current = { kind: 'pointer', id, capture, source, emulated, pull: stockingPull(ray, grab, height, pick) };
+    const p: PointerPress = { kind: 'pointer', id, capture, rayAction, pull: stockingPull(ray, grab, height, pick) };
+    press.current = p;
     setStockingCue(actor, grab.side);
+    return p;
   };
   const finish = (p: Press, position: Ray | Vector3) => {
     const tear = valid() && p.pull(position);
     cancel();
     if (tear) recordStockingTear(actor, tear); else setStockingCue(actor, 'short');
   };
-  const release = (id: number, ray: Ray, source?: XRInputSource) => {
+  const release = (id: number, ray: Ray) => {
     const p = press.current;
-    if (p?.kind === 'pointer' && p.id === id && p.source === source) finish(p, ray);
+    if (p?.kind === 'pointer' && p.id === id && !p.rayAction) finish(p, ray);
   };
-  const nearStart = (event: XRInputSourceEvent) => {
-    const source = event.inputSource;
-    const action = source.hand ? 'select' : 'squeeze';
-    if (event.type !== `${action}start` || source.targetRayMode !== 'tracked-pointer' || press.current || !valid()) return;
-    const point = readGrip(source, event.frame);
+  const nearStart = (source: XRInputSource, frame: XRFrame, action: 'select' | 'squeeze') => {
+    const point = readGrip(source, frame);
     if (!point) return;
     // Reach from the binocular view through the tracked grip. The ordinary
     // displayed-surface query still checks the actor's clothing and scenery.
@@ -83,20 +94,49 @@ export function StockingInput({ actor }: { actor: StockingActor }) {
     const reach = source.hand ? .055 : .105;
     const grab = acquire(nearRay, distance + reach);
     if (!grab || grab.point.distanceToSquared(point) > reach * reach) return;
+    rayActions.current.clear();
     press.current = { kind: 'near', source, action, pull: stockingPull(nearRay, grab, height, pick, point) };
     setStockingCue(actor, grab.side);
   };
-  const nearEnd = (event: XRInputSourceEvent) => {
-    const p = press.current;
-    if (p?.kind !== 'near' || p.source !== event.inputSource) return;
-    // A canceled WebXR action emits only *end, without select or squeeze.
-    if (event.type === p.action) {
-      const point = readGrip(p.source, event.frame);
-      if (point) finish(p, point); else cancel();
-    } else if (event.type === `${p.action}end`) cancel();
+  const startXR = ({ inputSource: source, frame, type }: XRInputSourceEvent) => {
+    if (source.targetRayMode !== 'tracked-pointer' || press.current || !valid()) return;
+    const primary = type === 'selectstart', nearAction = source.hand ? 'select' : 'squeeze';
+    if (primary) rayActions.current.delete(source);
+    if (type === `${nearAction}start`) nearStart(source, frame, nearAction);
+    if (!primary || press.current) return;
+    const sample = read(source, frame);
+    if (sample) rayActions.current.set(source, {
+      source, startFrame: frame, ray: sample.ray.clone(), emulated: sample.emulated, ended: false,
+    });
   };
-  const handlers = useRef({ begin, release, valid, nearStart, nearEnd });
-  useLayoutEffect(() => { handlers.current = { begin, release, valid, nearStart, nearEnd }; });
+  const finishRay = (p: PointerPress) => {
+    const ray = p.rayAction?.release;
+    if (ray) finish(p, ray); else cancel(p.id);
+  };
+  const endXR = ({ inputSource: source, frame, type }: XRInputSourceEvent) => {
+    const p = press.current;
+    if (p?.kind === 'near' && p.source === source) {
+      if (type === p.action) {
+        const point = readGrip(source, frame);
+        if (point) finish(p, point); else cancel();
+      } else if (type === `${p.action}end`) cancel();
+      return;
+    }
+    const action = rayActions.current.get(source);
+    if (!action || action.ended) return;
+    // The pointer library forwards selectend even on cancellation. Sample the
+    // successful select while its real XRFrame is active, before any replay.
+    if (type === 'select') {
+      const sample = read(source, frame);
+      action.release = sample && (action.emulated || !sample.emulated) ? sample.ray.clone() : null;
+    } else if (type === 'selectend') {
+      action.ended = true;
+      if (!action.release) rayActions.current.delete(source);
+      if (p?.kind === 'pointer' && p.rayAction === action) finishRay(p);
+    }
+  };
+  const handlers = useRef({ begin, release, valid, startXR, endXR });
+  useLayoutEffect(() => { handlers.current = { begin, release, valid, startXR, endXR }; });
 
   useLayoutEffect(() => {
     const canvas = gl.domElement, session = gl.xr.getSession();
@@ -108,7 +148,10 @@ export function StockingInput({ actor }: { actor: StockingActor }) {
     const pageVisibility = () => { if (document.hidden) interrupt(); };
     const xrVisibility = () => { if (session?.visibilityState !== 'visible') interrupt(); };
     const inputs = (e: XRInputSourcesChangeEvent) => {
-      if (press.current?.source && e.removed.includes(press.current.source)) interrupt();
+      for (const source of e.removed) rayActions.current.delete(source);
+      const p = press.current;
+      const owner = p?.kind === 'near' ? p.source : p?.rayAction?.source;
+      if (owner && e.removed.includes(owner)) interrupt();
     };
     const fit = subscribeStockingFit(() => { if (!handlers.current.valid()) interrupt(); });
     const off = useStockings.subscribe(s => { if (s.armed !== actor) cancel(); });
@@ -119,11 +162,10 @@ export function StockingInput({ actor }: { actor: StockingActor }) {
       if (reason === 'viewer-pose-lost') cancel();
       if (reason === 'visibility-lost') interrupt();
     });
-    const nearStart = (event: XRInputSourceEvent) => handlers.current.nearStart(event);
-    const nearEnd = (event: XRInputSourceEvent) => handlers.current.nearEnd(event);
-    session?.addEventListener('selectstart', nearStart, true);
-    session?.addEventListener('squeezestart', nearStart, true);
-    for (const event of ['select', 'selectend', 'squeeze', 'squeezeend'] as const) session?.addEventListener(event, nearEnd, true);
+    const start = (event: XRInputSourceEvent) => handlers.current.startXR(event);
+    const end = (event: XRInputSourceEvent) => handlers.current.endXR(event);
+    for (const event of xrStarts) session?.addEventListener(event, start, true);
+    for (const event of xrEnds) session?.addEventListener(event, end, true);
     if (!floorInput) {
       window.addEventListener('blur', interrupt); document.addEventListener('visibilitychange', pageVisibility);
       session?.addEventListener('visibilitychange', xrVisibility);
@@ -131,9 +173,8 @@ export function StockingInput({ actor }: { actor: StockingActor }) {
     session?.addEventListener('inputsourceschange', inputs); session?.addEventListener('end', interrupt);
     return () => {
       offFloor?.(); off(); fit(); unbind?.(); cancel();
-      session?.removeEventListener('selectstart', nearStart, true);
-      session?.removeEventListener('squeezestart', nearStart, true);
-      for (const event of ['select', 'selectend', 'squeeze', 'squeezeend'] as const) session?.removeEventListener(event, nearEnd, true);
+      for (const event of xrStarts) session?.removeEventListener(event, start, true);
+      for (const event of xrEnds) session?.removeEventListener(event, end, true);
       window.removeEventListener('blur', interrupt); document.removeEventListener('visibilitychange', pageVisibility);
       session?.removeEventListener('inputsourceschange', inputs); session?.removeEventListener('end', interrupt); session?.removeEventListener('visibilitychange', xrVisibility);
     };
@@ -143,19 +184,14 @@ export function StockingInput({ actor }: { actor: StockingActor }) {
     const p = press.current;
     if (p?.kind === 'near') {
       if (!readGrip(p.source, frame)) cancel();
-    } else if (p?.source) {
-      const sample = read(p.source, frame);
-      if (!sample || (!p.emulated && sample.emulated)) { cancel(); disarmStockingTear(actor); }
+    } else if (p?.rayAction) {
+      const { source, emulated } = p.rayAction, sample = read(source, frame);
+      if (!sample || (!emulated && sample.emulated)) { cancel(); disarmStockingTear(actor); }
     }
   });
   if (!live || !gl.xr.isPresenting) return null;
   const bounds = live.bounds;
   const [x, y, z] = live.position, reach = Math.max(height, ...(bounds?.size ?? []));
-  const frameOf = (e: XRPointer, source: XRInputSource) => {
-    const session = gl.xr.getSession();
-    if (session) return xrActionFrame(gl, session, source, (e.nativeEvent as unknown as Partial<XRInputSourceEvent>).frame);
-  };
-  const sourceOf = (e: XRPointer) => e.pointerState?.inputSource ?? (e.nativeEvent as unknown as Partial<XRInputSourceEvent>).inputSource;
   return <group ref={target} name="wardrobe:stocking-input" position={bounds?.center ?? [x, y + height/2, z]} pointerEventsType={rayOnly} pointerEventsOrder={.5}
     raycast={(caster, hits) => {
       const node = target.current;
@@ -174,14 +210,18 @@ export function StockingInput({ actor }: { actor: StockingActor }) {
       hits.push({ distance: depth, point: caster.ray.at(depth, new Vector3()), normal: caster.ray.direction.clone().negate(), object: node });
     }}
     onPointerDown={(e: XRPointer) => {
-      e.stopPropagation(); const source = sourceOf(e);
-      if (e.button !== 0 || press.current || source?.targetRayMode !== 'tracked-pointer') return;
-      const sample = read(source, frameOf(e, source));
-      if (sample) begin(e.pointerId, sample.ray, e.target as unknown as Capture, source, sample.emulated);
-    }} onPointerUp={(e: XRPointer) => {
-      e.stopPropagation(); const p = press.current, source = sourceOf(e);
-      if (e.button !== 0 || !source || p?.kind !== 'pointer' || p.source !== source || e.pointerId !== p.id) return;
-      const sample = read(source, frameOf(e, source));
-      if (!sample || (!p.emulated && sample.emulated)) cancel(p.id); else release(p.id, sample.ray, source);
-    }} onPointerCancel={e => cancel(e.pointerId)} onLostPointerCapture={e => cancel(e.pointerId)} onClick={e => e.stopPropagation()}/>;
+      e.stopPropagation();
+      const native = e.nativeEvent as unknown as Partial<XRInputSourceEvent>;
+      const source = e.pointerState?.inputSource ?? native.inputSource;
+      if (e.button !== 0 || press.current || !source) return;
+      const action = rayActions.current.get(source);
+      if (!action || action.startFrame !== native.frame) return;
+      const p = begin(e.pointerId, action.ray, e.target as unknown as Capture, action);
+      // Both native events can arrive before the pointer replays this down.
+      if (action.ended) {
+        rayActions.current.delete(source);
+        if (p) finishRay(p);
+      }
+    }} onPointerUp={e => e.stopPropagation()}
+    onPointerCancel={e => cancel(e.pointerId)} onLostPointerCapture={e => cancel(e.pointerId)} onClick={e => e.stopPropagation()}/>;
 }

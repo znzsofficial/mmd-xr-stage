@@ -1,7 +1,7 @@
 import { useLayoutEffect } from 'react';
 import { useMmdVrStore } from '../mmdVrStore';
-import { hasToyStation, shelfToys, TOYS } from './propCatalog';
-import * as views from './propViews';
+import { hasToyStation, shelfToys } from './propCatalog';
+import { PROP_VIEWS } from './propViews';
 import { useStagePlay } from './stagePlay';
 import { FlyingKite } from './kite/FlyingKite';
 
@@ -13,7 +13,7 @@ export function StoryStations(){
     return ()=>{off();reset();};
   },[]);
   return <><FlyingKite/>{shelfToys.map(toy=>{
-    const item=TOYS[toy], Station=views[item.view].Station;
+    const { Station }=PROP_VIEWS[toy];
     return Station&&hasToyStation(toy,room) ? <Station key={toy}/> : null;
   })}</>;
 }

@@ -6,7 +6,9 @@ import { useMmdVrStore } from '../mmdVrStore';
 import { useStagePlay, type Hand } from '../play/stagePlay';
 import { usePoseSession } from '../pose/poseSession';
 import { defaultPelvicCalibration, type ContactMotion, type PelvicCalibration, type PelvicContact, type PelvicXYZ } from './contract';
-import { canStartAtOpening, exteriorExposureBlock, PELVIC_LIMITS as limits, type PelvicActive, type PelvicDoseTarget, type PelvicMode, type PelvicPatch, type PelvicProfile, type PelvicSample, type PelvicSupport } from './stateTypes';
+import { canStartAtOpening, DEFAULT_REPLAY_RATE, exteriorExposureBlock, PELVIC_LIMITS as limits,
+  type PelvicActive, type PelvicContainer, type PelvicDoseTarget, type PelvicMode,
+  type PelvicPatch, type PelvicProfile, type PelvicSample, type PelvicSupport } from './stateTypes';
 import {createRailRecorder,createRailReplay} from './railTechnique';
 import {recordInternalDose} from '../bodyState/reproduction/store';
 
@@ -15,8 +17,9 @@ export * from './stateTypes';
 type StrokeOrder={id:number;token:number;target:PelvicDoseTarget;phase:'waiting'|'dispatched';deadline:number;driveDeadline:number;lastEnd:number};
 type Receipt='delivered'|'deliveredOutside'|'cancelled'|'missed'|'expired';
 type State = { byAsset:Record<string,PelvicProfile>; active:PelvicActive|null; sample:PelvicSample|null; parkedSample:PelvicSample|null; support:Record<string,PelvicSupport>;
-  strokeOrder:StrokeOrder|null;strokeReceipt:Receipt|null };
-export const usePelvic = create<State>(()=>({byAsset:{},active:null,sample:null,parkedSample:null,support:{},strokeOrder:null,strokeReceipt:null}));
+  strokeOrder:StrokeOrder|null;strokeReceipt:Receipt|null; ledgerRevision:number };
+export const usePelvic = create<State>(()=>({byAsset:{},active:null,sample:null,parkedSample:null,support:{},
+  strokeOrder:null,strokeReceipt:null,ledgerRevision:0}));
 const state=usePelvic.getState;
 const outside=limits.position[0];
 let sequence=0;
@@ -43,6 +46,14 @@ function calibrate(c:PelvicCalibration,p:Partial<PelvicCalibration>):PelvicCalib
       ?{origin:copyXYZ(p.manual.origin),unitsPerMeter:clamp(p.manual.unitsPerMeter,limits.unitsPerMeter)}:c.manual,
   };
 }
+function sameCalibration(a:PelvicCalibration,b:PelvicCalibration){
+  if(a===b)return true;
+  const x=a.manual,y=b.manual;
+  const sameManual=x===y||x!==null&&y!==null&&x.unitsPerMeter===y.unitsPerMeter&&
+    x.origin.every((n,i)=>n===y.origin[i]);
+  return sameManual&&a.offsetM.every((n,i)=>n===b.offsetM[i])&&
+    a.pitchDeg===b.pitchDeg&&a.yawDeg===b.yawDeg&&a.radiusM===b.radiusM&&a.lengthM===b.lengthM;
+}
 function newProfile():PelvicProfile {
   return {calibration:calibrate(defaultPelvicCalibration,defaultPelvicCalibration),clothingClear:false,showAdapter:false,container:'vaginal',
     fluid:{vaginal:0,fantasyUterine:0},capacity:{vaginal:4,fantasyUterine:16},overflow:0,drained:0,speedHz:.5,stroke:.7};
@@ -52,7 +63,12 @@ function ready(assetId:string){
   return stage.overlayOpen&&!stage.physicsBusy&&!stage.physicsFatal&&!stage.assetLoad.running&&!bag.draft&&!bag.busy&&bag.live[assetId]?.visible;
 }
 function selected(assetId:string){return useBackpack.getState().selected===assetId&&ready(assetId);}
-function writeProfile(assetId:string,p:PelvicProfile){usePelvic.setState(s=>({byAsset:{...s.byAsset,[assetId]:p}}));}
+function profileUpdate(s:State,assetId:string,p:PelvicProfile){
+  // A switch away and back, even between React renders, retires an armed ledger gesture.
+  const sameTarget=s.byAsset[assetId]?.container===p.container;
+  return {byAsset:{...s.byAsset,[assetId]:p},ledgerRevision:s.ledgerRevision+Number(!sameTarget)};
+}
+function writeProfile(assetId:string,p:PelvicProfile){usePelvic.setState(s=>profileUpdate(s,assetId,p));}
 function omit<T>(map:Record<string,T>,id:string){const next={...map};delete next[id];return next;}
 export function setActorResponse(assetId:string,runtimeId:string,choice:string|null|undefined){
   const {byAsset,support}=state(),p=byAsset[assetId];
@@ -77,9 +93,7 @@ export function setPelvicAdapter(assetId:string,runtimeId:string,on:boolean){
   const {byAsset,support}=state(),p=byAsset[assetId],s=support[assetId];
   if(!selected(assetId)||!p||useBackpack.getState().live[assetId]?.runtimeId!==runtimeId||
     (on&&(!s||s.runtimeId!==runtimeId||s.kind==='missing')))return false;
-  const c=p.calibration,d=defaultPelvicCalibration;
-  const unused=!p.entryLocked&&!p.clothingClear&&!p.clothed&&!c.manual&&c.offsetM.every(n=>n===0)&&
-    c.pitchDeg===d.pitchDeg&&c.yawDeg===d.yawDeg&&c.radiusM===d.radiusM&&c.lengthM===d.lengthM;
+  const unused=!p.entryLocked&&!p.clothingClear&&!p.clothed&&sameCalibration(p.calibration,defaultPelvicCalibration);
   const lookup=s?.surfaceFit==='pending'||s?.surfaceFit==='ready';
   const request=on&&!p.showAdapter&&!p.surfaceEntry&&lookup&&unused&&!operating(assetId);
   const surfaceEntry=request?'pending':!on&&p.surfaceEntry==='pending'?undefined:p.surfaceEntry;
@@ -106,24 +120,35 @@ export function usePelvicBoneEntry(assetId:string){
   if(active?.assetId===assetId)park(active);
   writeProfile(assetId,{...p,surfaceEntry:undefined,entryLocked:true,clothingClear:false,clothed:false});return true;
 }
-export function patchPelvic(assetId:string,patch:PelvicPatch){
+export function patchPelvic(assetId:string,{calibration:edit,resetCalibration,...patch}:PelvicPatch){
   const p=state().byAsset[assetId];if(!selected(assetId)||!p)return false;
-  const clothed=patch.clothingClear||patch.calibration?false:patch.clothed??!!p.clothed;
-  const clothingClear=patch.calibration||clothed?false:patch.clothingClear??p.clothingClear;
-  const geometryChanged=!!patch.calibration||p.clothingClear!==clothingClear||!!p.clothed!==clothed;
-  const active=state().active;
-  if(geometryChanged&&active?.assetId===assetId)park(active);
-  const targetChanged=!!patch.container&&patch.container!==p.container&&active?.assetId===assetId;
-  if(targetChanged)doseCount=0;
-  const locks=!!patch.calibration||patch.clothingClear===true||patch.clothed===true;
-  const next:PelvicProfile={...p,calibration:patch.calibration?calibrate(p.calibration,patch.calibration):p.calibration,
-    ...(locks?{entryLocked:true}:{}),...(patch.calibration?.manual||locks&&p.surfaceEntry==='pending'?{surfaceEntry:undefined}:{}),
+  const c=p.calibration,calibrationPatch=resetCalibration?{...defaultPelvicCalibration,manual:c.manual}:edit;
+  const calibrated=calibrationPatch?calibrate(c,calibrationPatch):c;
+  const calibrationChanged=!sameCalibration(c,calibrated);
+  const resetFit=resetCalibration||calibrationChanged;
+  if(edit&&!resetFit&&!Object.keys(patch).length)return true;
+
+  const clothed=patch.clothingClear||resetFit?false:patch.clothed??p.clothed;
+  const clothingClear=resetFit||clothed?false:patch.clothingClear??p.clothingClear;
+  const geometryChanged=resetFit||p.clothingClear!==clothingClear||!!p.clothed!==!!clothed;
+  const locks=resetFit||patch.clothingClear===true||patch.clothed===true;
+  const clearSurface=resetFit&&!!calibrationPatch?.manual||locks&&p.surfaceEntry==='pending';
+  const next:PelvicProfile={...p,calibration:calibrationChanged?calibrated:c,
+    ...(locks?{entryLocked:true}:{}),...(clearSurface?{surfaceEntry:undefined}:{}),
     clothingClear,clothed,rimMode:patch.rimMode??p.rimMode,
     standAppearance:patch.standAppearance==='partner'||patch.standAppearance==='stand'?patch.standAppearance:p.standAppearance,
     container:patch.container==='vaginal'||patch.container==='fantasyUterine'?patch.container:p.container,
     speedHz:limited(patch.speedHz,p.speedHz,limits.speedHz),stroke:limited(patch.stroke,p.stroke,limits.stroke),
-    replayRate:limited(patch.replayRate,p.replayRate??1,limits.replayRate),replayLoop:patch.replayLoop??p.replayLoop};
-  usePelvic.setState(s=>({byAsset:{...s.byAsset,[assetId]:next},...(targetChanged?{strokeOrder:null,strokeReceipt:s.strokeOrder?'cancelled' as const:null}:{})}));
+    replayRate:patch.replayRate===undefined?p.replayRate:limited(patch.replayRate,p.replayRate??DEFAULT_REPLAY_RATE,limits.replayRate),
+    replayLoop:patch.replayLoop??p.replayLoop};
+  const active=state().active;
+  if(geometryChanged&&active?.assetId===assetId)park(active);
+  const changedActiveTarget=active?.assetId===assetId&&next.container!==p.container;
+  if(changedActiveTarget)doseCount=0;
+  usePelvic.setState(s=>({
+    ...profileUpdate(s,assetId,next),
+    ...(changedActiveTarget&&!geometryChanged?{strokeOrder:null,strokeReceipt:s.strokeOrder?'cancelled' as const:null}:{}),
+  }));
   return true;
 }
 export function publishPelvicSupport(assetId:string,support:PelvicSupport){
@@ -227,7 +252,7 @@ export function stopPelvic(assetId:string){
 }
 function freeze(a:PelvicActive,profile?:PelvicProfile){
   resetDrive();usePelvic.setState(s=>({active:{...a,position,token:++sequence,running:false,awaitingWorld:false,take:undefined},sample:null,parkedSample:null,strokeOrder:null,strokeReceipt:s.strokeOrder?'cancelled':null,
-    byAsset:profile?{...s.byAsset,[a.assetId]:profile}:s.byAsset}));
+    ...(profile&&profileUpdate(s,a.assetId,profile))}));
 }
 export function endPelvic(token:number){
   const a=state().active;if(a?.token!==token)return false;
@@ -265,7 +290,7 @@ export function advancePelvic(token:number,dtSeconds:number){
   if(seed){seed=false;return position;}
   const dt=Math.min(.05,dtSeconds);
   if(replay){
-    const p=state().byAsset[a.assetId];position=replay.next(dtSeconds,p.replayRate??1,!!p.replayLoop);
+    const p=state().byAsset[a.assetId];position=replay.next(dtSeconds,p.replayRate??DEFAULT_REPLAY_RATE,!!p.replayLoop);
   }else if(a.mode==='standManual'){
     const delta=a.position-position;
     position=Math.abs(delta)<=dt*2?a.position:position+Math.sign(delta)*dt*2;
@@ -359,9 +384,13 @@ export function requestStrokeDose(assetId:string,token:number,target:PelvicDoseT
     !p||!canStartAtOpening(p,support[assetId])||strokeOrder||doseCount)return false;
   if(target==='external'&&(!sample?.exteriorOrderReady||exteriorExposureBlock(p,support[assetId])))return false;
   const ttl=1/p.speedHz+.12;
-  usePelvic.setState({strokeOrder:{id:++sequence,token,target,phase:target!=='external'&&lastInside?'dispatched':'waiting',deadline:performance.now()+1000*ttl,
-    driveDeadline:driveSeconds+ttl,lastEnd:forwardEnds},strokeReceipt:null,
-    byAsset:target==='external'||p.container===target?byAsset:{...byAsset,[assetId]:{...p,container:target}}});return true;
+  usePelvic.setState(s=>({
+    strokeOrder:{id:++sequence,token,target,phase:target!=='external'&&lastInside?'dispatched':'waiting',
+      deadline:performance.now()+1000*ttl,driveDeadline:driveSeconds+ttl,lastEnd:forwardEnds},
+    strokeReceipt:null,
+    ...(target!=='external'&&p.container!==target?profileUpdate(s,assetId,{...p,container:target}):{}),
+  }));
+  return true;
 }
 export function cancelStrokeDose(id:number){if(state().strokeOrder?.id!==id)return false;settleOrder('cancelled');return true;}
 function cancelPendingDoses(){doseCount=0;settleOrder('cancelled');}
@@ -420,21 +449,31 @@ export function consumePelvicDose(token:number,outlet:DoseOutlet,gripStart=false
   const p=state().byAsset[a.assetId],k=p.container,amount=Math.min(limits.dose,p.capacity[k]-p.fluid[k]);
   const next={...p,fluid:{...p.fluid,[k]:p.fluid[k]+amount},overflow:p.overflow+(limits.dose-amount)};
   if(amount>0)recordInternalDose(a.assetId,amount,k);
-  usePelvic.setState(s=>({byAsset:{...s.byAsset,[a.assetId]:next},...(s.strokeOrder?{strokeOrder:null,strokeReceipt:'delivered' as const}:{})}));return 'internal';
+  usePelvic.setState(s=>({
+    ...profileUpdate(s,a.assetId,next),...(s.strokeOrder?{strokeOrder:null,strokeReceipt:'delivered' as const}:{}),
+  }));
+  return 'internal';
 }
-export function setPelvicCapacity(assetId:string,capacity:number){
-  const p=state().byAsset[assetId];if(!selected(assetId)||!p||!Number.isFinite(capacity))return false;
-  const k=p.container,max=clamp(capacity,limits.capacity),kept=Math.min(p.fluid[k],max);
-  writeProfile(assetId,{...p,fluid:{...p.fluid,[k]:kept},capacity:{...p.capacity,[k]:max},overflow:p.overflow+(p.fluid[k]-kept)});return true;
+function editableLedger(assetId:string,target:PelvicContainer){
+  const p=state().byAsset[assetId];
+  return p&&selected(assetId)&&typeof p.fluid[target]==='number'?p:null;
 }
-export function drainPelvic(assetId:string,units:number=limits.dose){
-  const p=state().byAsset[assetId];if(!selected(assetId)||!p||!Number.isFinite(units)||units<=0)return false;
-  const k=p.container,amount=Math.min(p.fluid[k],units);if(!amount)return false;
-  writeProfile(assetId,{...p,fluid:{...p.fluid,[k]:p.fluid[k]-amount},drained:p.drained+amount});return true;
+export function setPelvicCapacity(assetId:string,target:PelvicContainer,capacity:number){
+  const p=editableLedger(assetId,target);if(!p||!Number.isFinite(capacity))return false;
+  const previous=p.fluid[target],max=clamp(capacity,limits.capacity),kept=Math.min(previous,max);
+  writeProfile(assetId,{...p,fluid:{...p.fluid,[target]:kept},capacity:{...p.capacity,[target]:max},
+    overflow:p.overflow+(previous-kept)});
+  return true;
 }
-export function clearPelvicFluid(assetId:string){
-  const p=state().byAsset[assetId];if(!selected(assetId)||!p)return false;
-  writeProfile(assetId,{...p,fluid:{...p.fluid,[p.container]:0}});return true;
+export function drainPelvic(assetId:string,target:PelvicContainer,units:number=limits.dose){
+  const p=editableLedger(assetId,target);if(!p||!Number.isFinite(units)||units<=0)return false;
+  const amount=Math.min(p.fluid[target],units);if(!amount)return false;
+  writeProfile(assetId,{...p,fluid:{...p.fluid,[target]:p.fluid[target]-amount},drained:p.drained+amount});
+  return true;
+}
+export function clearPelvicFluid(assetId:string,target:PelvicContainer){
+  const p=editableLedger(assetId,target);if(!p)return false;
+  writeProfile(assetId,{...p,fluid:{...p.fluid,[target]:0}});return true;
 }
 
 useStagePlay.subscribe((s,p)=>{

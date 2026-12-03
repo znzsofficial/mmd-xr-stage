@@ -1,6 +1,6 @@
-import { Group, Matrix4, Vector3 } from 'three';
+import { Group, Matrix4, Vector3, type WebGLRenderer } from 'three';
 import { expect, it } from 'vitest';
-import { xrPoseSampler } from './xrPoseSample';
+import { xrActionFrame, xrPoseSampler } from './xrPoseSample';
 
 it('uses grip and aim in the XR origin frame, and reports inferred or lost grip even with a valid ray', () => {
   const origin=new Group(); origin.position.set(2,.2,-1); origin.rotation.y=Math.PI/2;
@@ -14,4 +14,15 @@ it('uses grip and aim in the XR origin frame, and reports inferred or lost grip 
   expect(read()!.ray.direction.distanceTo(new Vector3(-1,0,0))).toBeLessThan(1e-6);
   grip.emulatedPosition=true; expect(read()?.emulated).toBe(true);
   grip=null; expect(read()).toBeNull();
+});
+
+it('replaces an expired pointer action frame but never a tracking miss or a retired session', () => {
+  const session = {} as XRSession, source = {} as XRInputSource;
+  const current = {session} as XRFrame;
+  const gl = {xr:{getReferenceSpace:()=>({}),getFrame:()=>current}} as unknown as WebGLRenderer;
+  const expired = {session,getPose(){throw new DOMException('Expired XR frame','InvalidStateError');}} as unknown as XRFrame;
+  const miss = {session,getPose:()=>null} as unknown as XRFrame;
+  expect(xrActionFrame(gl,session,source,expired)).toBe(current);
+  expect(xrActionFrame(gl,session,source,miss)).toBe(miss);
+  expect(xrActionFrame(gl,session,source,{...miss,session:{}} as XRFrame)).toBeUndefined();
 });

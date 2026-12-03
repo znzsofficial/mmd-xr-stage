@@ -7,6 +7,7 @@ import { expect, it, vi } from 'vitest';
 import { useBackpack } from '../../backpack/store';
 import { useMmdVrStore } from '../../mmdVrStore';
 import { useHudWorldInput } from '../../hud/hudWorldInput';
+import { visibleAssetOccludes } from './sceneActionOcclusion';
 import { useSceneAction } from './useSceneAction';
 
 async function withSwitch(mode: 'xr'|'screen', verify: (input: () => ReturnType<typeof useSceneAction>, action: ReturnType<typeof vi.fn>) => Promise<void>) {
@@ -64,4 +65,26 @@ it('accepts screen primary clicks but leaves orbit drags, secondary clicks and o
     const oldClick=input().bindings.onClick!;await act(async()=>useBackpack.setState({busy:true}));
     oldClick(ray(1));expect(input().enabled).toBe(false);expect(action).toHaveBeenCalledOnce();
   });
+});
+
+it('uses only visible asset bounds before the control face, with each control’s own end tolerance',()=>{
+  const {live}=useBackpack.getState();
+  const from=new Vector3(),face=new Vector3(0,0,1);
+  function prop(z:number,visible=true){
+    useBackpack.setState({live:{prop:{runtimeId:'prop',position:[0,0,z],visible,
+      bounds:{center:[0,0,z],size:[.2,.2,.1]}}}});
+  }
+  try{
+    prop(.5,false);
+    expect(visibleAssetOccludes(from,face,.01)).toBe(false);
+    prop(1.1);
+    expect(visibleAssetOccludes(from,face,.01)).toBe(false);
+    prop(1.038); // Front face is at .988, 12 mm short of the control.
+    expect(visibleAssetOccludes(from,face,.015)).toBe(false);
+    expect(visibleAssetOccludes(from,face,.01)).toBe(true);
+    prop(0);
+    expect(visibleAssetOccludes(from,face,.015)).toBe(true);
+  }finally{
+    useBackpack.setState({live});
+  }
 });

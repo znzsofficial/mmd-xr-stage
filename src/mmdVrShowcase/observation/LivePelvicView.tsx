@@ -2,9 +2,10 @@ import {useState} from 'react';
 import {useLanguageStore} from '../../languageStore';
 import {useBackpack} from '../backpack/store';
 import {chanceFor,eggsFor,forceOvulation,MAX_EGGS,setConceptionChance,useConception} from '../bodyState/reproduction/store';
-import type {DiagramActor} from './ActorDiagram';
 import {useHudWorldInput} from '../hud/hudWorldInput';
 import {useMmdVrStore} from '../mmdVrStore';
+import type {PelvicActor} from '../pelvic/actorSamples';
+import {canEditPelvicControls} from '../pelvic/controlOwner';
 import {PrivateButton,PrivateLine} from '../pelvic/HudPrivateControls';
 import {HudField,ScreenField} from '../pelvic/WorkbenchField';
 import {atlasAngles,setAtlasView,useAtlasView} from '../pelvic/atlas/view';
@@ -24,18 +25,19 @@ const words={
     rim:'Hymen',off:'Off',elastic:'Elastic',remember:'Remember first',recorded:'First entry recorded',awaiting:'Awaiting first entry',ovulate:'Force ovulation',loading:'Drawing…',uterine:'Uterine amount',vaginal:'Vaginal amount'},
 };
 export type LiveMonitorNavigation={lens?:{part:ObservationAtlasPart;select:(part:ObservationAtlasPart)=>void}};
-type Props=DiagramActor&LiveMonitorNavigation&{blocked:boolean};
+type Props=PelvicActor&LiveMonitorNavigation&{blocked:boolean};
 
 function useMonitor({assetId:id,runtimeId,lens,blocked}:Props,source:'screen'|'xr'){
   const [localPart,chooseLocal]=useState<ObservationAtlasPart>('uterus'),view=useAtlasView(id);
-  const part=lens?.part??localPart,choose=lens?.select??chooseLocal,t=useLanguageStore(s=>words[s.language==='zh'?'zh':'en']);
-  const epoch=useMmdVrStore(s=>s.entryEpoch),scenery=useMmdVrStore(s=>s.prefs.scenery);
-  const canEdit=()=>{
-    const stage=useMmdVrStore.getState(),bag=useBackpack.getState();
-    return !blocked&&!document.hidden&&stage.overlayOpen&&stage.presentation===source&&stage.entryEpoch===epoch&&stage.prefs.scenery===scenery&&
-      !stage.physicsBusy&&!stage.physicsFatal&&!stage.assetLoad.running&&!(source==='xr'&&useHudWorldInput.getState().blocked)&&
-      bag.selected===id&&bag.live[id]?.visible&&bag.live[id].runtimeId===runtimeId&&!bag.busy&&!bag.draft;
-  };
+  const part=lens?.part??localPart,choose=lens?.select??chooseLocal;
+  const t=useLanguageStore(s=>words[s.language]);
+  const entryEpoch=useMmdVrStore(s=>s.entryEpoch),scenery=useMmdVrStore(s=>s.prefs.scenery);
+  const owner={assetId:id,runtimeId,source,entryEpoch,scenery};
+  function canEdit(){
+    if(blocked||document.hidden)return false;
+    const inputBlocked=source==='xr'&&useHudWorldInput.getState().blocked;
+    return canEditPelvicControls(owner,useMmdVrStore.getState(),useBackpack.getState(),inputBlocked);
+  }
   const eggs=useConception(s=>eggsFor(id,s)),chance=useConception(s=>chanceFor(id,s)),chanceLabel=useLanguageStore(s=>s.t('actorChance'));
   const rim=usePelvic(s=>s.byAsset[id]?.rimMode??'off'),memory=usePelvic(s=>s.byAsset[id]?.rimMemory);
   const balance=usePelvic(s=>{
@@ -44,33 +46,66 @@ function useMonitor({assetId:id,runtimeId,lens,blocked}:Props,source:'screen'|'x
   });
   const record=useConceptionReadout(id,part,view.motion,false);
   const replay=useEggReplay(id,runtimeId,record?.replayable);
-  return {part,choose,t,record:part==='egg'&&!eggs.length?null:record,replay,balance,blocked,heading:t[part],degrees:view.degrees,turn:(k:typeof angles[number])=>setAtlasView(id,{degrees:atlasAngles[k]}),
-    eggs,eggId:view.eggId,count:`${eggs.length} / ${MAX_EGGS}`,selectEgg:(eggId:number)=>setAtlasView(id,{eggId}),
-    ovulate:()=>{if(canEdit()&&forceOvulation(id,runtimeId)){
-      const added=eggsFor(id).at(-1);if(added)setAtlasView(id,{eggId:added.id});
-    }},chance:{kind:'field' as const,label:chanceLabel,value:chance,unit:'%',range:[0,100] as const,step:5,disabled:false,
-      change:(n:number)=>{if(canEdit())setConceptionChance(id,runtimeId,n);}},
-    rim,rimNote:rim==='remember'?(memory?t.recorded:t.awaiting):'',setRim:(mode:typeof rims[number])=>{
+  return {
+    part,choose,t,replay,balance,blocked,heading:t[part],degrees:view.degrees,
+    record:part==='egg'&&!eggs.length?null:record,
+    turn:(angle:typeof angles[number])=>setAtlasView(id,{degrees:atlasAngles[angle]}),
+    eggs,eggId:view.eggId,count:`${eggs.length} / ${MAX_EGGS}`,
+    selectEgg:(eggId:number)=>setAtlasView(id,{eggId}),
+    ovulate:()=>{
+      if(!canEdit()||!forceOvulation(id,runtimeId))return;
+      const added=eggsFor(id).at(-1);
+      if(added)setAtlasView(id,{eggId:added.id});
+    },
+    chance:{kind:'field' as const,label:chanceLabel,value:chance,unit:'%',range:[0,100] as const,step:5,disabled:false,
+      change:(n:number)=>{if(canEdit())setConceptionChance(id,runtimeId,n);},
+    },
+    rim,rimNote:rim==='remember'?(memory?t.recorded:t.awaiting):'',
+    setRim:(mode:typeof rims[number])=>{
       if(canEdit()&&mode!==rim&&enablePelvic(id,true))patchPelvic(id,{rimMode:mode});
-    }};
+    },
+  };
 }
 
 export function LivePelvicScreenView(props:Props){
   const m=useMonitor(props,'screen'),{t,part}=m;
-  const choices=<div className="pelvic-keys live-pelvic-parts" role="group" aria-label={t.title}>{parts.map(k=><button type="button" key={k} className="pelvic-key" aria-pressed={k===part} onClick={()=>m.choose(k)}>{t[k]}</button>)}</div>;
+  const egg=part==='egg';
   return <section className="live-pelvic-view" aria-label={t.title} data-part={part}>
-    {choices}
-    <div className="live-pelvic-heading"><h4><span>{m.heading}</span><small>{part==='egg'?m.count:m.balance}</small></h4>
-      {part==='egg'&&<button className="pelvic-key live-ovulate" type="button" disabled={m.blocked||m.eggs.length>=MAX_EGGS} onClick={m.ovulate}>{t.ovulate}</button>}</div>
-    <div className="live-monitor-body"><ObservationDiagram key={part} assetId={props.assetId} runtimeId={props.runtimeId} part={part} replay={part==='egg'?m.replay.player:undefined} loading={t.loading}/>
-    {part==='vulva'&&<div className="live-pelvic-rim" role="group" aria-label={t.rim}><div><span>{t.rim}</span> <small>{m.rimNote}</small></div><div className="pelvic-keys">{rims.map(k=><button type="button" key={k} className="pelvic-key" aria-pressed={k===m.rim} disabled={m.blocked} onClick={()=>m.setRim(k)}>{t[k]}</button>)}</div></div>}
-    <div className="pelvic-keys live-pelvic-angles" role="group" aria-label={t.angle}>{angles.map(k=><button type="button" key={k} className="pelvic-key" aria-pressed={m.degrees===atlasAngles[k]} onClick={()=>m.turn(k)}>{t[k]}</button>)}</div>
-    <div className="live-monitor-detail">
-    {part==='egg'&&<div className="live-pelvic-eggs"><div className="pelvic-keys live-egg-choices" role="group" aria-label={t.egg}>
-      {m.eggs.map(egg=><button type="button" key={egg.id} className="pelvic-key" aria-pressed={egg.id===m.eggId} onClick={()=>m.selectEgg(egg.id)}>{`${t.egg} ${egg.id}`}</button>)}</div>
-      <ScreenField row={m.chance} blocked={m.blocked}/></div>}
-    {m.record&&<ScreenConceptionReadout rows={m.record.rows}/>}
-    {part==='egg'&&<EggReplayKey replay={m.replay}/>}</div></div>
+    <div className="pelvic-keys live-pelvic-parts" role="group" aria-label={t.title}>
+      {parts.map(k=><button type="button" key={k} className="pelvic-key"
+        aria-pressed={k===part} onClick={()=>m.choose(k)}>{t[k]}</button>)}
+    </div>
+    <div className="live-pelvic-heading">
+      <h4><span>{m.heading}</span><small>{egg?m.count:m.balance}</small></h4>
+      {egg&&<button className="pelvic-key live-ovulate" type="button" disabled={m.blocked||m.eggs.length>=MAX_EGGS}
+        onClick={m.ovulate}>{t.ovulate}</button>}
+    </div>
+    <div className="live-monitor-body">
+      <ObservationDiagram key={part} assetId={props.assetId} runtimeId={props.runtimeId}
+        part={part} replay={egg?m.replay.player:undefined} loading={t.loading}/>
+      {part==='vulva'&&<div className="live-pelvic-rim" role="group" aria-label={t.rim}>
+        <div><span>{t.rim}</span> <small>{m.rimNote}</small></div>
+        <div className="pelvic-keys">
+          {rims.map(k=><button type="button" key={k} className="pelvic-key"
+            aria-pressed={k===m.rim} disabled={m.blocked} onClick={()=>m.setRim(k)}>{t[k]}</button>)}
+        </div>
+      </div>}
+      <div className="pelvic-keys live-pelvic-angles" role="group" aria-label={t.angle}>
+        {angles.map(k=><button type="button" key={k} className="pelvic-key"
+          aria-pressed={m.degrees===atlasAngles[k]} onClick={()=>m.turn(k)}>{t[k]}</button>)}
+      </div>
+      <div className="live-monitor-detail">
+        {egg&&<div className="live-pelvic-eggs">
+          <div className="pelvic-keys live-egg-choices" role="group" aria-label={t.egg}>
+            {m.eggs.map(e=><button type="button" key={e.id} className="pelvic-key"
+              aria-pressed={e.id===m.eggId} onClick={()=>m.selectEgg(e.id)}>{t.egg} {e.id}</button>)}
+          </div>
+          <ScreenField row={m.chance} blocked={m.blocked}/>
+        </div>}
+        {m.record&&<ScreenConceptionReadout rows={m.record.rows}/>}
+        {egg&&<EggReplayKey replay={m.replay}/>}
+      </div>
+    </div>
   </section>;
 }
 
@@ -79,12 +114,15 @@ export function LivePelvicScreenView(props:Props){
 export const livePaneHeight=1.77;
 export function LivePelvicHudView({widthM:w,...props}:Props&{widthM:number}){
   const m=useMonitor(props,'xr'),{t,part}=m,cols=(n:number,i:number)=>(i-(n-1)/2)*w/n;
-  const egg=part==='egg',vulva=part==='vulva',pictureW=egg?.82:w;
+  const egg=part==='egg',vulva=part==='vulva',pictureW=egg ? .82 : w;
   return <group name="observation:live-pane">
     {parts.map((k,i)=><PrivateButton key={k} position={[cols(4,i),-.069,0]} size={[w/4-.014,.137]} label={t[k]} active={k===part} variant="lens" onPress={()=>m.choose(k)}/>)}
     <PrivateLine position={[egg?-w*.29:0,-.218,0]} width={egg?w*.42:w} text={m.heading} value={egg?m.count:m.balance} title/>
     {egg&&<PrivateButton position={[w*.226,-.221,0]} size={[w*.548,.135]} label={t.ovulate} onPress={m.ovulate} disabled={m.blocked||m.eggs.length>=MAX_EGGS}/>}
-    <group position-y={-(egg?.30:.275)-pictureW*.41}><ObservationDiagram key={part} assetId={props.assetId} runtimeId={props.runtimeId} part={part} replay={egg?m.replay.player:undefined} widthM={pictureW} loading={t.loading}/></group>
+    <group position-y={-(egg ? .30 : .275)-pictureW*.41}>
+      <ObservationDiagram key={part} assetId={props.assetId} runtimeId={props.runtimeId}
+        part={part} replay={egg?m.replay.player:undefined} widthM={pictureW} loading={t.loading}/>
+    </group>
     {vulva&&<><PrivateLine position={[0,-1.196,0]} width={w} text={t.rim} value={m.rimNote}/>
       {rims.map((k,i)=><PrivateButton key={k} position={[cols(3,i),-1.327,0]} size={[w/3-.018,.135]} label={t[k]} active={k===m.rim} disabled={m.blocked} variant="lens" onPress={()=>m.setRim(k)}/>)}</>}
     {angles.map((k,i)=><PrivateButton key={k} position={[cols(3,i),vulva?-1.489:egg?-1.063:-1.212,0]} size={[w/3-.018,.135]} label={t[k]} active={m.degrees===atlasAngles[k]} variant="lens" onPress={()=>m.turn(k)}/>)}

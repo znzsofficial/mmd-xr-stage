@@ -10,6 +10,7 @@ import { Songhouse } from './qinhuai/Songhouse';
 import { WeddingCourt } from './wedding/WeddingCourt';
 import {LanternSuite,MoonSpa} from './retreat/RetreatRooms';
 import {GlassPlanet} from './planet/GlassPlanet';
+import {PLANET_SUN} from './planet/planetLight';
 import {VelvetStudio} from './velvet/VelvetStudio';
 import {MedievalChamber} from './chamber/MedievalChamber';
 import {ArcadeHall} from './arcade/ArcadeHall';
@@ -28,7 +29,7 @@ export const roomSets:Record<SceneryId,RoomSetDefinition>={
   seasideTerminus:{...shoreDaylight,view:SeasideTerminus,sky:'harbour',sun:[shoreX*4,shoreY*4,shoreZ*4],hemiGround:'#ccd4ca',hemi:.86},
   arcadeHall:{...shoreDaylight,sky:'harbour',view:ArcadeHall,ambient:-.07,hemi:.34,hemiGround:'#a49ca0',
     stageLight:{...shoreDaylight.stageLight,sun:.90}},
-  glassPlanet:{view:GlassPlanet,sky:'stars',sun:[-5,3.2,3.8],hemiSky:'#e2d8fb',hemiGround:'#b4a0bf',hemi:.54,fog:'#15192f'},
+  glassPlanet:{view:GlassPlanet,sky:'stars',sun:PLANET_SUN,hemiSky:'#e2d8fb',hemiGround:'#b4a0bf',hemi:.54,fog:'#15192f'},
   floor:{view:()=>null}, // StudioPlinth belongs to the shared StageFloor.
   liveHouse:{view:LiveHouse},
   classroom:{...shoreDaylight,sky:'harbour',view:Classroom,ambient:-.04,hemi:.46,hemiGround:'#bba990',

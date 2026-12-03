@@ -55,16 +55,32 @@ it.each(['screen','xr'] as const)('routes %s wardrobe → fresh pair → held pu
   const click=async(label:string)=>{expect(button(label)?.disabled,label).toBe(false);await act(()=>button(label)!.click());};
   const target=()=>mode==='screen'?canvas:host.querySelector<HTMLElement>('[name="wardrobe:stocking-input"]')!;
   const setCapture=()=>{const el=target();el.setPointerCapture=vi.fn();el.releasePointerCapture=vi.fn();el.hasPointerCapture=()=>true;};
-  async function pointer(type:string,id:number,dy:number){
+  function poseFrame(x:number,y:number,z:number){
+    const pose={emulatedPosition:false,transform:{position:{x,y,z},matrix:new Matrix4().makeTranslation(x,y,z).elements}};
+    return {session,getPose:()=>pose,getJointPose:()=>pose};
+  }
+  function emit(type:string,source:XRInputSource,frame:ReturnType<typeof poseFrame>){
+    session.dispatchEvent(Object.assign(new Event(type),{inputSource:source,frame}));
+  }
+  async function pointer(type:string,id:number,dy:number,{
+    frame=poseFrame(id===1?0:.25,dy,2),replay=false,canceled=false,
+  }={}){
     const e=new PointerEvent(type,{pointerId:id,pointerType:mode==='xr'?'ray':'mouse',button:0,buttons:type==='pointerup'?0:1,isPrimary:true,clientX:id===1?200:285,clientY:200-100*dy,bubbles:true,cancelable:true});
-    const x=id===1?0:.25;
-    Object.assign(e,{inputSource:sources[id-1],frame:{session,getPose:()=>({emulatedPosition:false,transform:{position:{x,y:dy,z:2},matrix:new Matrix4().makeTranslation(x,dy,2).elements}})}});
-    await act(()=>{target().dispatchEvent(e);});
+    const source=sources[id-1];
+    Object.assign(e,{inputSource:source,frame});
+    await act(()=>{
+      if(mode==='xr'&&!replay){
+        if(type==='pointerdown')emit('selectstart',source,frame);
+        if(type==='pointerup'){
+          if(!canceled)emit('select',source,frame);
+          emit('selectend',source,frame);
+        }
+      }
+      target().dispatchEvent(e);
+    });
   }
   async function native(type:string,source:XRInputSource,y:number,z=.04) {
-    const pose={emulatedPosition:false,transform:{position:{x:0,y,z}}};
-    const frame={session,getPose:()=>pose,getJointPose:()=>pose};
-    await act(()=>{session.dispatchEvent(Object.assign(new Event(type),{inputSource:source,frame}));});
+    await act(()=>emit(type,source,poseFrame(0,y,z)));
   }
   try {
     await act(()=>root.render(<Viewer/>));await click('可撕丝袜');expect(button('开始撕扯')!.disabled).toBe(true);
@@ -95,6 +111,36 @@ it.each(['screen','xr'] as const)('routes %s wardrobe → fresh pair → held pu
     await click('开始撕扯');setCapture();await pointer('pointerup',1,.09);expect(readStockingState('a').tears).toHaveLength(0);
     if (mode==='xr') {
       const [controller,hand]=sources;
+      await pointer('pointerdown',1,0);
+      await pointer('pointerup',1,.09,{canceled:true});
+      expect(readStockingState('a').tears).toHaveLength(0);
+
+      const start=poseFrame(0,0,2),end=poseFrame(0,.09,2);
+      await act(()=>{
+        emit('selectstart',controller,start);
+        emit('select',controller,end);
+        emit('selectend',controller,end);
+        // The renderer delivered neither pointer event while these frames were active.
+        start.getPose=()=>{throw new DOMException('Expired XR frame','InvalidStateError');};
+        end.getPose=start.getPose;
+      });
+      expect(readStockingState('a').tears).toHaveLength(0);
+      await pointer('pointerdown',1,0,{frame:start,replay:true});
+      await pointer('pointerup',1,.09,{frame:end,replay:true});
+      expect(readStockingState('a').tears).toHaveLength(1);
+      await pointer('pointerdown',1,0,{frame:start,replay:true});
+      expect(readStockingState('a').tears).toHaveLength(1);
+      await click('换新袜');await click('开始撕扯');setCapture();
+
+      const canceled=poseFrame(0,0,2);
+      await act(()=>{
+        emit('selectstart',controller,canceled);
+        emit('selectend',controller,poseFrame(0,.09,2));
+      });
+      await pointer('pointerdown',1,0,{frame:canceled,replay:true});
+      await pointer('pointerup',1,.09,{replay:true});
+      expect(readStockingState('a').tears).toHaveLength(0);
+
       Object.assign(hand,{hand:new Map([['index-finger-tip',{}],['thumb-tip',{}]])});
       await native('squeezestart',controller,0,1);await native('squeeze',controller,.09);await native('squeezeend',controller,.09);
       expect(readStockingState('a').tears).toHaveLength(0);

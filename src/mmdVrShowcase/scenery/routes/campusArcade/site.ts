@@ -1,6 +1,5 @@
 import { blocks, UPPER } from '../../arcade/arcadeLayout';
 import {forecourtEdge,westStreetDoor} from '../../arcade/westGallery';
-export {westStreetDoor} from '../../arcade/westGallery';
 import { POOL_ORIGIN, TIME_DECK, POOL } from '../../LidoLayout';
 
 // Shared survey for the arcade and swim club. Arcade west is +X.

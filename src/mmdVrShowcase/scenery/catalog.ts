@@ -20,10 +20,19 @@ export type SceneryId = keyof typeof SCENERY;
 export const isSceneryId=(value:unknown):value is SceneryId=>typeof value==='string'&&Object.hasOwn(SCENERY,value);
 export const sceneryIds = Object.keys(SCENERY) as SceneryId[];
 export const portalHall = 'astralCourt';
-// These remain real rooms for bookmarks, layout restoration and diagnostics.
-export const portalRooms = ['floor','liveHouse','velvetStudio','medievalChamber','lanternSuite','moonSpa'] as const satisfies readonly SceneryId[];
-export type PortalRoom = typeof portalRooms[number];
-export const isPortalRoom = (id:SceneryId):id is PortalRoom => (portalRooms as readonly SceneryId[]).includes(id);
+// Keys are the existing 3 × 2 portrait atlas cells. These rooms remain real
+// rooms for bookmarks, layout restoration and diagnostics.
+export const portalSlots = {
+  0: {room:'floor', angle:-18},
+  1: {room:'liveHouse', angle:18},
+  2: {room:'velvetStudio', angle:-43},
+  3: {room:'medievalChamber', angle:43},
+  4: {room:'lanternSuite', angle:-68},
+  5: {room:'moonSpa', angle:68},
+} as const satisfies Record<0|1|2|3|4|5,{room:SceneryId;angle:number}>;
+export type PortalRoom = (typeof portalSlots)[keyof typeof portalSlots]['room'];
+export const portalRooms:readonly PortalRoom[] = Object.values(portalSlots).map(slot=>slot.room);
+export const isPortalRoom = (id:SceneryId):id is PortalRoom => portalRooms.some(room=>room===id);
 export const mainSceneryIds:readonly SceneryId[] = [portalHall,'glassPlanet',...sceneryIds.filter(id=>id!==portalHall&&id!=='glassPlanet'&&!isPortalRoom(id))];
 export const hasSceneryPeople=(room:SceneryId)=>room==='clinic';
 

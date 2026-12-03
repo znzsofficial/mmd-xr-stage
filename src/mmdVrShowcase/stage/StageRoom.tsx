@@ -36,7 +36,9 @@ import { mountStockingRoom } from '../wardrobe/stockingSurface';
 import { ControllerContactHaptics } from '../xr/contact/controllerContactHaptics';
 import { FloorInputContext } from '../xr/floorInput';
 import { consumeRoomModelCommands } from "./roomModelCommands";
-import { createAssetLoadQueue, emptyAssetLoadProgress, type AssetLoadProgress } from "./loading/mmdAssetLoadQueue";
+import {
+  createAssetLoadQueue, emptyAssetLoadProgress, type AssetLoadFailure, type AssetLoadProgress,
+} from "./loading/mmdAssetLoadQueue";
 import { restoreStageTime, type StageSnapshot } from "./stageSnapshot";
 import { createStageActors } from "./stageActors";
 import { createFloorShadow } from './floorShadow';
@@ -104,7 +106,7 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
   const assetRetryEpoch = useMmdVrStore((s) => s.assetRetryEpoch);
   const initialAssets = useRef({ saved, slots });
   const initialLoad = useRef(true);
-  const restoreFailures = useRef<AssetLoadProgress["failures"]>([]);
+  const stageLoadFailure = useRef<AssetLoadFailure | null>(null);
   const readyToSaveRef = useRef(false);
   const retired = useRef(false);
   const sunRef = useRef<THREE.DirectionalLight>(null);
@@ -348,12 +350,13 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
         if (lifecycleGenerationRef.current !== generation) return;
         try {
           runtime.dispose();
-        } catch {
-          // ignore
+        } catch (error) {
+          console.error("[mmdVr] room model cleanup failed", error);
+        } finally {
+          actors.disposeObjects();
+          if (runtimeRef.current === runtime) runtimeRef.current = null;
+          loadQueueRef.current = null;
         }
-        actors.disposeObjects();
-        if (runtimeRef.current === runtime) runtimeRef.current = null;
-        loadQueueRef.current = null;
       });
     };
   }, [runtime]);
@@ -469,8 +472,7 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
     if (startMotion && duration > 0) { timeRef.current = 0; pendingSeekSeed.current = true; setPlaying(true); }
     setMmdVrClockTime(timeRef.current, true);
     if (!duration) setPlaying(false);
-    // A removed actor may have owned a repair ticket. Refresh the outstanding
-    // failures before deciding whether this layout may replace the last good one.
+    // An edit can retire one failed asset or motion slot. Recheck before saving.
     updateProgress(useMmdVrStore.getState().assetLoad);
     saveRoom();
   }
@@ -484,10 +486,10 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
     syncObjects();
   }
 
-  // Preserve ordinary decode failures while adding/removing a particular
-  // actor's repair ticket. A warning lets the actor render, but isn't a clean save.
+  // A texture warning allows the actor to render, but still blocks a clean save.
   function updateProgress(progress: AssetLoadProgress) {
-    const failures = [...restoreFailures.current, ...actors.repairFailures()];
+    const failures = [...(loadQueueRef.current?.failures() ?? []), ...actors.repairFailures()];
+    if (stageLoadFailure.current) failures.push(stageLoadFailure.current);
     useMmdVrStore.getState().setAssetLoad({ ...progress, failures });
     const prefix = `${labelsRef.current.loading} ${progress.completed + 1}/${progress.total}`;
     setStatusLine(progress.running ? `${prefix} · ${progress.fileName}` : failures.length ? `${labelsRef.current.failed} (${failures.length})` : null);
@@ -529,6 +531,7 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
       const tasks=actors.restoreTasks(slots,saved,isRoomStale,trace);
       loadQueueRef.current = createAssetLoadQueue(trace?.wrap(tasks)??tasks);
     }
+    const restoreQueue = loadQueueRef.current;
     setStatusLine(labelsRef.current.loading);
     queueMicrotask(() => void (async () => {
       if (isStale()) return;
@@ -540,9 +543,8 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
       };
       try {
         if (slots.length) {
-          await loadQueueRef.current!.run(report, isStale);
+          await restoreQueue.run(report, isStale);
           if (isStale()) return;
-          restoreFailures.current = progress.failures;
         }
         if (repairs.length) {
           await createAssetLoadQueue(repairs).run(report, isStale);
@@ -565,6 +567,7 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
         readyToSaveRef.current = true;
         if (initialLoad.current && runtime.duration > 0) setPlaying(saved?.playing ?? true);
         initialLoad.current = false;
+        stageLoadFailure.current = null;
         updateProgress(progress);
         saveRoom();
         trace?.ready(!useMmdVrStore.getState().assetLoad.failures.length);
@@ -573,9 +576,8 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
         const msg = err instanceof Error ? err.message : String(err);
         console.error("[mmdVr] load failed", err);
         const previous = useMmdVrStore.getState().assetLoad;
-        useMmdVrStore.getState().setAssetLoad({ ...previous, running: false, failures: [
-          ...previous.failures, { id: "stage", fileName: previous.fileName, phase: previous.phase ?? "model", message: msg },
-        ] });
+        stageLoadFailure.current = { id: "stage", fileName: previous.fileName, phase: previous.phase ?? "model", message: msg };
+        updateProgress({ ...previous, running: false });
         setStatusLine(`${labelsRef.current.failed}: ${msg}`);
         // Partially loaded models still need an evaluation pass.
         lastEvaluatedTimeRef.current = -Infinity;
@@ -649,7 +651,7 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
     const store = useMmdVrStore.getState();
     if(!store.physicsBusy&&store.physicsEnabled===appliedPhysicsEnabledRef.current)poseRoom.current?.afterPhysics();
     const physicsReseedNeeded = !store.physicsBusy &&
-      consumeRoomModelCommands(store, actors, runtime, commitActorLayout, publishEdits);
+      consumeRoomModelCommands(scenery, store, actors, runtime, commitActorLayout, publishEdits);
     // A rebuild defers mounted edits, but still acknowledges an explicit reset this frame.
     const physicsResetRequested = store.physicsResetEpoch !== lastPhysicsResetEpochRef.current;
     if (physicsResetRequested) {
@@ -777,27 +779,24 @@ export function MmdVrStageRoom({ scenery, saved, slots, motionCache, alphaTiles,
       // itself does not move this room's directional shadow camera.
       floorShadow.prepare(sunRef.current, !!eligible && tracked, inXR ? camera.layers.mask | 0b110 : camera.layers.mask);
     }
-    if(store.presentation!=='xr')return;
+    if (!inXR) return;
     physicsContactPollRef.current += delta;
     if (physicsContactPollRef.current >= 0.1) {
       physicsContactPollRef.current = 0;
       if (!store.physicsDebugEnabled) return;
-      const contactCount = store.physicsEnabled && !store.physicsBusy ? rt.getControllerContactCount() : 0;
+      const contactCount = physicsOn ? rt.getControllerContactCount() : 0;
       if (contactCount !== store.physicsContactCount) store.setPhysicsContactCount(contactCount);
-      if (store.physicsDebugEnabled) {
-        const controllerCounts: [number, number] = store.physicsEnabled && !store.physicsBusy
-          ? [rt.getControllerContactCount(0), rt.getControllerContactCount(1)]
-          : [0, 0];
-        if (controllerCounts[0] !== store.physicsControllerContactCounts[0]
-          || controllerCounts[1] !== store.physicsControllerContactCounts[1]) {
-          store.setPhysicsControllerContactCounts(controllerCounts);
-        }
+      const controllerCounts: [number, number] = physicsOn
+        ? [rt.getControllerContactCount(0), rt.getControllerContactCount(1)]
+        : [0, 0];
+      if (controllerCounts[0] !== store.physicsControllerContactCounts[0]
+        || controllerCounts[1] !== store.physicsControllerContactCounts[1]) {
+        store.setPhysicsControllerContactCounts(controllerCounts);
       }
-      if (!store.physicsDebugEnabled) return;
-      const dynamicBodyCount = store.physicsEnabled && !store.physicsBusy ? rt.getDynamicRigidBodyCount() : 0;
+      const dynamicBodyCount = physicsOn ? rt.getDynamicRigidBodyCount() : 0;
       if (dynamicBodyCount !== store.physicsDynamicBodyCount) store.setPhysicsDynamicBodyCount(dynamicBodyCount);
-      const rigidBodyCount = store.physicsEnabled && !store.physicsBusy ? rt.getRigidBodyCount() : 0;
-      const stepCount = store.physicsEnabled && !store.physicsBusy ? rt.getPhysicsStepCount() : 0;
+      const rigidBodyCount = physicsOn ? rt.getRigidBodyCount() : 0;
+      const stepCount = physicsOn ? rt.getPhysicsStepCount() : 0;
       if (rigidBodyCount !== store.physicsRigidBodyCount || stepCount !== store.physicsStepCount) {
         store.setPhysicsRuntimeStats(rigidBodyCount, stepCount);
       }

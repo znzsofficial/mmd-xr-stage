@@ -3,7 +3,7 @@ import {useMemo} from 'react';
 import {useFrame} from '@react-three/fiber';
 import {BackSide,type Texture} from 'three';
 import {noPick} from '../../sceneryPaint';
-import {sunDirection} from '../windAtlas';
+import {sunDirection} from '../planetLight';
 import {skySpace} from './skySpace';
 import {useSkyAttention} from './skyAttention';
 

@@ -1,5 +1,4 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-// @ts-expect-error Only the opt-in WebGPU host imports this renderer module.
 import {requestFloorDisplay,returnFloorRenderer,takeFloorRenderer} from '../../../scripts/webgpu-actor/floorRenderer.js';
 
 const Renderer=vi.hoisted(()=>class {
@@ -15,6 +14,11 @@ const Renderer=vi.hoisted(()=>class {
 });
 vi.mock('three/webgpu',()=>({WebGPURenderer:Renderer}));
 
+function mockRenderer(renderer: Awaited<ReturnType<typeof takeFloorRenderer>>) {
+  expect(renderer).toBeInstanceOf(Renderer);
+  return renderer as unknown as InstanceType<typeof Renderer>;
+}
+
 beforeEach(()=>vi.stubGlobal('window',new EventTarget()));
 afterEach(()=>{window.dispatchEvent(new Event('pagehide'));vi.unstubAllGlobals();});
 
@@ -22,16 +26,16 @@ it('parks only a quiescent renderer from the latest lease and discards a late or
   const old=await takeFloorRenderer(true),current=await takeFloorRenderer(true);
   await returnFloorRenderer(current,true);await returnFloorRenderer(old,true);
   expect(old.dispose).toHaveBeenCalledOnce();expect(current.dispose).not.toHaveBeenCalled();
-  expect(current._animation.stop).toHaveBeenCalledOnce();
-  expect(current._animation.setAnimationLoop).toHaveBeenCalledExactlyOnceWith(null);
+  expect(mockRenderer(current)._animation.stop).toHaveBeenCalledOnce();
+  expect(mockRenderer(current)._animation.setAnimationLoop).toHaveBeenCalledExactlyOnceWith(null);
   expect(current.xr).toMatchObject({_referenceSpace:null,_xrFrame:null,_currentAnimationLoop:null});
   expect(current.xr.setReferenceSpace).toHaveBeenCalledExactlyOnceWith(null);
-  expect(current.camera.removeFromParent).toHaveBeenCalledOnce();
+  expect(mockRenderer(current).camera.removeFromParent).toHaveBeenCalledOnce();
   const reused=await takeFloorRenderer(true);
   expect(reused).toBe(current);
   // r187 can resume the manager for an already-ended XRSession if its bind
   // promise settles after end. The renderer itself must still be discarded.
-  reused.xr.isPresenting=true;
+  mockRenderer(reused).xr.isPresenting=true;
   await returnFloorRenderer(reused,true);
   expect(reused.dispose).toHaveBeenCalledOnce();
   const fresh=await takeFloorRenderer(true);
@@ -40,7 +44,7 @@ it('parks only a quiescent renderer from the latest lease and discards a late or
 
 it('disposes a renderer when it cannot be parked safely',async()=>{
   const renderer=await takeFloorRenderer(false);
-  renderer.xr.setReferenceSpace.mockImplementation(()=>{throw Error('Cannot clear reference space');});
+  mockRenderer(renderer).xr.setReferenceSpace.mockImplementation(()=>{throw Error('Cannot clear reference space');});
   await expect(returnFloorRenderer(renderer,true)).rejects.toThrow('Cannot clear reference space');
   expect(renderer.dispose).toHaveBeenCalledOnce();
 });

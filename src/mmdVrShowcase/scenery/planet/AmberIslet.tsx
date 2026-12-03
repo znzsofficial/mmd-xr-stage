@@ -3,7 +3,8 @@ import {Float32BufferAttribute,Vector3} from 'three';
 import {noPick} from '../sceneryPaint';
 import {useBakedSurface} from '../useBakedSurface';
 import {moonShell} from './moonSurface';
-import {amberMoon,sunDirection} from './windAtlas';
+import {amberMoon} from './windAtlas';
+import {sunDirection} from './planetLight';
 import inclusions from './amber-inclusions.webp';
 
 /** A single opaque shell; fine fossil veins are a filtered surface print,

@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import type { WebGLRenderer } from "three";
-import { AttachPendingXrSession, HeadsetHudGate } from "../../xr";
+import { AttachPendingXrSession } from "../../xr";
 import { attachPendingMmdVrSessionToRenderer, endMmdVrSession, getMmdVrSessionSnapshot, markMmdVrXrFrame } from "./mmdVrSession";
 import { useMmdVrStore } from "../mmdVrStore";
 
@@ -15,14 +15,9 @@ export function AttachPendingMmdVrSession() {
   const attach = useCallback((gl: WebGLRenderer, signal: AbortSignal) =>
     attachPendingMmdVrSessionToRenderer(gl, useMmdVrStore.getState().prefs, signal), []);
   const onFail = useCallback((detail: string) => {
-    if (!isCurrent()) return;
     void endMmdVrSession(generation);
     useMmdVrStore.getState().failEnter(detail);
-  }, [generation, isCurrent]);
+  }, [generation]);
 
   return <AttachPendingXrSession attach={attach} markFrame={markMmdVrXrFrame} isCurrent={isCurrent} onFail={onFail} />;
-}
-
-export function MmdVrHeadsetHudGate({ onHideHud }: { onHideHud: (hide: boolean) => void }) {
-  return <HeadsetHudGate onHideHud={onHideHud} />;
 }

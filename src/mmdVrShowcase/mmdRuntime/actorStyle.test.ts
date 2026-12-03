@@ -1,11 +1,9 @@
 import { expect, it, vi } from 'vitest';
-// @ts-expect-error renderer-only JS lives outside the normal product graph
-import { inspectActorStyle } from '../../../scripts/webgpu-actor/actorStyleSlots.js';
-// @ts-expect-error renderer-only JS lives outside the normal product graph
-import { createActorStyle } from '../../../scripts/webgpu-actor/actorStyle.js';
-// @ts-expect-error renderer-only JS lives outside the normal product graph
+import { RepeatWrapping, Texture } from 'three';
+import { inspectActorStyle, type ActorStyleInput } from './actorStyleSlots.js';
+import type { AzurFaceInput, AzurRole } from './azurPromiliaSlots.js';
+import { createActorStyle, type ActorStyleMaps, type ActorStyleSource, type StyleMapInput } from './actorStyle';
 import { loadActorStyleMaps } from '../../../scripts/webgpu-actor/actorStyleMaps.js';
-// @ts-expect-error optional worker-side PNG reader
 import { loadStrandMasks } from '../../../scripts/webgpu-actor/strandMasks.js';
 
 it('styles named draws even on a shared atlas or without a texture; only matching diffuse families can nominate maps',()=>{
@@ -58,13 +56,16 @@ function deferred<T>() {
   return {promise,resolve,reject};
 }
 
-function setup(inputs:object[]=[{}]) {
-  const result={cloth:new Map([[2,{dispose:vi.fn()}]]),face:new Map()};
-  result.cloth.set(8,result.cloth.get(2)!);
-  const pending=deferred<typeof result>();
-  const load=vi.fn((_src:object,_inputs:object[],_signal:AbortSignal)=>pending.promise);
+const styleSource: ActorStyleSource = {file:new File([], 'actor.pmx'), resolver:{resolve:async()=>undefined}, companionFiles:[]};
+const mapInput = (i: number, ref: string): ActorStyleInput => ({i,role:'cloth',ref,width:2,height:2,wrapS:RepeatWrapping,wrapT:RepeatWrapping,flipY:true});
+
+function setup(inputs:ActorStyleInput[]=[mapInput(2,'cloth.png')]) {
+  const cloth=new Texture(); vi.spyOn(cloth,'dispose');
+  const result={cloth:new Map([[2,cloth],[8,cloth]]),face:new Map(),hair:new Map()};
+  const pending=deferred<ActorStyleMaps>();
+  const load=vi.fn((_src:ActorStyleSource,_inputs:readonly StyleMapInput[],_signal:AbortSignal)=>pending.promise);
   const adapter={prepareStyle:vi.fn(()=>true),setStyle:vi.fn(()=>true)},notify=vi.fn(), model={};
-  const style=createActorStyle(model,{}, {hasBase:true,inputs,hybridSlots:{cloth:[2,8]}},adapter,notify,load);
+  const style=createActorStyle(model,styleSource, {hasBase:true,inputs,hybridSlots:{cloth:[2,8]}},adapter,notify,load);
   return {model,notify,style,adapter,load,pending,result};
 }
 
@@ -86,12 +87,12 @@ it('uses the next frame without a decoder for base-only slots, and keeps unrecog
   style.frame();expect(style.snapshot).toMatchObject({phase:'ready',mode:'endfield',faceMaps:0,clothMaps:0});
   style.choose(false);style.frame();expect(adapter.setStyle.mock.calls).toEqual([[model,'endfield'],[model,'mmd']]);style.dispose();
   const plan=inspectActorStyle({mesh:{material:[{userData:{mmdMaterial:{materialIndex:0,faceCount:3,name:'unknown'}}}]}});
-  const unknown=createActorStyle({}, {},plan,adapter,vi.fn(),load);unknown.choose(true);expect(unknown.frame()).toBe(false);
+  const unknown=createActorStyle({}, styleSource,plan,adapter,vi.fn(),load);unknown.choose(true);expect(unknown.frame()).toBe(false);
   expect(unknown.snapshot).toMatchObject({phase:'unavailable',requested:'mmd',mode:'mmd'});unknown.dispose();
 });
 
 it('falls back to base on missing or unreadable optional maps and honors a return to MMD while loading',async()=>{
-  const missing=setup();missing.style.choose(true);missing.pending.resolve({cloth:new Map(),face:new Map()});
+  const missing=setup();missing.style.choose(true);missing.pending.resolve({cloth:new Map(),face:new Map(),hair:new Map()});
   await missing.pending.promise;missing.style.frame();
   expect(missing.style.snapshot).toMatchObject({phase:'ready',mode:'endfield',faceMaps:0,clothMaps:0});missing.style.dispose();
   const bad=setup();bad.style.choose(true);bad.style.choose(false);bad.pending.reject(Error('bad map'));
@@ -125,11 +126,13 @@ it('installs Strinova while Endfield maps are pending and ignores the stale choi
 });
 
 it('applies Azur-only slots on their live frame and keeps a late face map local to that attachment',async()=>{
-  const field={dispose:vi.fn()}, maps={cloth:new Map(),face:new Map([[3,{field}]])};
+  const field=new Texture(); vi.spyOn(field,'dispose');
+  const maps={cloth:new Map(),face:new Map([[3,{field}]]),hair:new Map()};
   const pending=deferred<typeof maps>(), model={}, load=vi.fn(()=>pending.promise);
   const adapter={prepareStyle:vi.fn(()=>true),setStyle:vi.fn(()=>true),loadStyleGeometry:vi.fn()};
-  const plan={hasBase:false,hybridSlots:{face:[]},azur:{slots:new Map([[3,'face']]),faceInputs:[{i:3,role:'azurFace'}]}};
-  const style=createActorStyle(model,{},plan,adapter,vi.fn(),load);
+  const faceInput: AzurFaceInput = {...mapInput(3,'face.png'),role:'azurFace'};
+  const plan={hasBase:false,inputs:[],hybridSlots:{face:[]},azur:{slots:new Map<number,AzurRole>([[3,'face']]),faceInputs:[faceInput]}};
+  const style=createActorStyle(model,styleSource,plan,adapter,vi.fn(),load);
   expect(style.snapshot.availableModes).toEqual(['mmd','azurPromilia']);
   style.choose('endfield');
   style.choose('azurPromilia');
@@ -150,7 +153,7 @@ it('runs the authored bake only for Endfield, retries after worker failure, and 
   const first=deferred<void>(),retry=deferred<void>();
   const geometry=vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise).mockReturnValue(null);
   const adapter={prepareStyle:vi.fn(()=>true),setStyle:vi.fn(()=>true),loadStyleGeometry:geometry};
-  const style=createActorStyle({}, {}, {hasBase:true,inputs:[],hybridSlots:{skin:[0]}},adapter,()=>{});
+  const style=createActorStyle({}, styleSource, {hasBase:true,inputs:[],hybridSlots:{skin:[0]}},adapter,()=>{});
   style.choose('strinova');style.frame();expect(geometry).not.toHaveBeenCalled();
   style.choose('endfield');expect(style.frame()).toBe(false);first.reject(Error('worker unavailable'));await first.promise.catch(()=>{});
   expect(style.snapshot).toMatchObject({phase:'failed',requested:'strinova',mode:'strinova',failedModes:[]});
@@ -167,16 +170,16 @@ it('only sends the selected package and resolved diffuse; retiring the actor ter
   const foreignDiffuse=fileAt('b/maps/set_cloth_02_D.png');
   const files=[a,diffuse,normal,fileAt('b/model.pmx'),other,foreignDiffuse,fileAt('b/maps/set_cloth_02_N.png'),
     fileAt('a/nested/model.pmx'),fileAt('a/nested/set_cloth_01_P.png')], abort=new AbortController();
-  const worker={postMessage:vi.fn(),terminate:vi.fn()}, factory=vi.fn(()=>worker);
-  const done=loadActorStyleMaps({file:a,resolver:{resolve:(ref:string)=>ref===diffuse.name?diffuse:foreignDiffuse},companionFiles:files},
-    [diffuse,foreignDiffuse].map((f,i)=>({i,role:'cloth',ref:f.name,width:2,height:2})),abort.signal,factory);
+  const worker={postMessage:vi.fn(),terminate:vi.fn()}, factory=vi.fn(()=>worker as unknown as Worker);
+  const done=loadActorStyleMaps({file:a,resolver:{resolve:async ref=>ref===diffuse.name?diffuse:foreignDiffuse},companionFiles:files},
+    [diffuse,foreignDiffuse].map((f,i)=>mapInput(i,f.name)),abort.signal,factory);
   await Promise.resolve();await Promise.resolve();
   const msg=worker.postMessage.mock.lastCall?.[0];expect(msg.files.map((v:{file:File})=>v.file)).toEqual([diffuse,normal]);
   expect(msg.inputs.map((s:{i:number})=>s.i)).toEqual([0]);
   abort.abort(); await expect(done).rejects.toMatchObject({name:'AbortError'}); expect(worker.terminate).toHaveBeenCalledOnce();
   const looseFiles=[a,diffuse,normal].map(f=>new File([f],f.name));
-  const loose=await loadActorStyleMaps({file:looseFiles[0],resolver:{resolve:()=>looseFiles[1]},companionFiles:looseFiles},
-    [{i:0,role:'cloth',ref:diffuse.name}],new AbortController().signal,factory);
+  const loose=await loadActorStyleMaps({file:looseFiles[0],resolver:{resolve:async()=>looseFiles[1]},companionFiles:looseFiles},
+    [mapInput(0,diffuse.name)],new AbortController().signal,factory);
   expect(loose.cloth.size).toBe(0);expect(factory).toHaveBeenCalledOnce();
 });
 

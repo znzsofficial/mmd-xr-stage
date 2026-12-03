@@ -29,6 +29,7 @@ import type { BodySupport } from '../bodyState/store';
 import {elapsed,type PhysicsSwitchWork} from '../diagnostics/physicsSwitchWork';
 import { createLocalTextureResolver } from "./localTextureResolver";
 import { createRoomBaseTextures } from './roomBaseTextures';
+import { attemptCleanup, cleanupError, releaseAll } from './cleanup';
 export { createLocalTextureResolver } from "./localTextureResolver";
 import { createBulletPhysicsBackend, type ColliderShapeFactory, type MmdPhysicsQuality } from "./mmdPhysics";
 import {
@@ -155,6 +156,7 @@ export type MmdRuntimeHandle = {
 };
 
 type RuntimeEntryWithPhysics = ActorDisplayEntry & {
+  retired?: boolean;
   webGlStyle?: ReturnType<typeof createWebGlActorStyle>;
   manualMorphs?: ReturnType<typeof packMorphOverrides>;
   manualRestBound?: boolean;
@@ -265,12 +267,9 @@ function syncEntryWorldMatrix(entry: RuntimeEntry, physicsStep = false) {
 }
 
 function disposeEntryPhysics(entry: RuntimeEntryWithPhysics) {
-  try {
-    entry.physicsBackend?.dispose?.();
-  } catch {
-    // ignore
-  }
+  const backend = entry.physicsBackend;
   entry.physicsBackend = null;
+  backend?.dispose?.();
 }
 
 export class MmdRuntimeRebuildError extends AggregateError {
@@ -357,7 +356,7 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
   } : actorBackend?.styles;
   const byteLeases = new Set<ModelByteLease>(); // includes loads not published to entries yet
   function releaseBytes(lease?: ModelByteLease) {
-    if (lease) { lease.release(); byteLeases.delete(lease); }
+    if (lease && byteLeases.delete(lease)) lease.release();
   }
   let selectedId: string | null = null;
   let physicsWanted = false;
@@ -429,13 +428,28 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
     }
   }
 
-  function endPose(id:string){
-    const entry=entries.get(id);if(!entry?.editor)return;
-    const editor=entry.editor;entry.editor=undefined;
-    clearPoseForRebind(entry);restoreDraws(entry.model.mesh);
-    try{editor.restore();if(entry.physicsBackend&&!entry.appliedAnimation){restoreBindPose(entry);bindStaticMmdPhysicsRuntime(entry.model);}}
-    finally{presentDraws(entry.model.mesh);}
-    lastPhysicsSeconds.delete(id);
+  function closePose(entry: RuntimeEntryWithPhysics) {
+    const editor = entry.editor;
+    if (!editor) return;
+    entry.editor = undefined;
+    lastPhysicsSeconds.delete(entry.id);
+    releaseAll('Failed to restore MMD pose', [
+      () => clearPoseForRebind(entry),
+      () => restoreDraws(entry.model.mesh),
+      () => {
+        editor.restore();
+        if (entry.physicsBackend && !entry.appliedAnimation) {
+          restoreBindPose(entry);
+          bindStaticMmdPhysicsRuntime(entry.model);
+        }
+      },
+      () => presentDraws(entry.model.mesh),
+    ]);
+  }
+
+  function endPose(id: string) {
+    const entry = entries.get(id);
+    if (entry) closePose(entry);
   }
 
   function commitMotion(entry: RuntimeEntryWithPhysics, slot: MmdMotionSlot, file: File | null, animation: ThreeMmdAnimation | null, work?: import('../diagnostics/roomRestoreTiming').RestoreMotionWork) {
@@ -465,25 +479,50 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
     recomputeGlobal();
   }
 
-  function removeEntry(id: string) {
-    const entry = entries.get(id);
-    if (!entry) return;
+  function disposeEntry(entry: RuntimeEntryWithPhysics) {
+    if (entry.retired) return;
+    entry.retired = true;
     styledEntries.delete(entry);
-    releaseBytes(entry.modelBytes);
-    endPose(id);scene.remove(entry.model.root);
-    releaseRemovedPose(entry);
-    disposeEntryPhysics(entry);
-    try {
-      entry.webGlStyle?.dispose();
-      entry.actorBinding?.dispose();
-    }
-    finally {
+    const { id } = entry;
+    const mounted = entries.get(id) === entry;
+    if (mounted) {
+      // Disposal can emit scene, material and style events. Retire the ID
+      // before they can look up this actor or start its removal again.
       entries.delete(id);
       lastPhysicsSeconds.delete(id);
       if (selectedId === id) selectedId = entries.keys().next().value ?? null;
       recomputeGlobal();
-      disposeModelObject(entry);
-      if (entry.webGlStyle) notifyStyles();
+    }
+    releaseAll('Failed to release MMD actor', [
+      () => releaseBytes(entry.modelBytes),
+      () => closePose(entry),
+      () => entry.model.root.removeFromParent(),
+      () => releaseRemovedPose(entry),
+      () => disposeEntryPhysics(entry),
+      () => entry.webGlStyle?.dispose(),
+      () => entry.actorBinding?.dispose(),
+      () => disposeModelObject(entry),
+      () => { if (mounted && entry.webGlStyle) notifyStyles(); },
+    ]);
+  }
+
+  function removeAllEntries() {
+    releaseAll('Failed to release MMD actors', Array.from(entries.values(), entry => () => disposeEntry(entry)));
+  }
+
+  function clearAll() {
+    membershipGeneration++;
+    clearGeneration++;
+    try {
+      releaseAll('Failed to clear MMD runtime', [
+        ...Array.from(byteLeases, lease => () => releaseBytes(lease)),
+        removeAllEntries,
+      ]);
+    } finally {
+      lastPhysicsSeconds.clear();
+      selectedId = null;
+      duration = 0;
+      hasCameraTrack = false;
     }
   }
 
@@ -498,17 +537,26 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
   ) {
     const lease = (options.modelBytePool ?? mountedModelBytePool).acquire(modelFile);
     if (lease) byteLeases.add(lease);
-    const timing = actorBackend?.beginModelLoad?.(work);
-    try { return await assembleEntry(modelFile, companionFiles, withPhysics, transform, preferredId, isStale, timing?.work ?? work, lease, timing); }
-    catch (error) { timing?.cancel(); releaseBytes(lease); throw error; }
+    let timing: ModelLoadTiming | undefined;
+    try {
+      timing = actorBackend?.beginModelLoad?.(work);
+      return await assembleEntry(modelFile, companionFiles, withPhysics, transform, preferredId, isStale, timing?.work ?? work, lease, timing);
+    } catch (error) {
+      const errors = [error];
+      attemptCleanup(errors, [() => timing?.cancel(), () => releaseBytes(lease)]);
+      throw cleanupError(errors, 'Failed to load and release MMD actor');
+    }
   }
 
   async function assembleEntry(
     modelFile: File, companionFiles: readonly File[], withPhysics: boolean, transform: MmdModelTransform,
     preferredId: string | undefined, isStale: () => boolean, work: MmdAddModelOptions['work'], modelBytes?: ModelByteLease, timing?: ModelLoadTiming,
   ) {
+    let entry: RuntimeEntryWithPhysics | undefined;
     const stale = () => disposed || isStale();
-    const assertCurrent = () => { if (stale()) throw new DOMException("Stage changed", "AbortError"); };
+    const assertCurrent = () => {
+      if (entry?.retired || stale()) throw new DOMException("Stage changed", "AbortError");
+    };
     assertCurrent();
     const textureResolver = createLocalTextureResolver(modelFile, companionFiles);
     const baseTextureLoad = baseTextures.forLoad(textureResolver);
@@ -604,25 +652,21 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
           dynamicSelfCollision: physicsDynamicSelfCollision,
         });
     const physicsBackend = physicsDisplay ? await createWorld(physicsDisplay) : null;
-    if (stale()) {
-      physicsBackend?.dispose?.();
-      assertCurrent();
-    }
     const runtimeOptions = physicsBackend
       ? externalRuntimeOptions(physicsBackend)
       : { physics: "none" as const };
 
-    const loader = new ThreeMmdLoader({
-      textureResolver: baseTextureLoad.resolver,
-      ...(actorBackend ? {geometryAwareAlpha:true} : {}),
-      localPngAlphaTiles: options.alphaTiles?.forLoad(stale),
-      performance: work ? placementLoaderProfile(work) : undefined,
-      runtime: runtimeOptions,
-      ...(withPhysics ? { runtimeFactory: () => new DefaultMmdRuntime(runtimeOptions) } : {}),
-    });
-    let model, bindPose, milkOutlet, materialNames;
+    let model: ThreeMmdModel | undefined;
     try {
       assertCurrent();
+      const loader = new ThreeMmdLoader({
+        textureResolver: baseTextureLoad.resolver,
+        ...(actorBackend ? {geometryAwareAlpha:true} : {}),
+        localPngAlphaTiles: options.alphaTiles?.forLoad(stale),
+        performance: work ? placementLoaderProfile(work) : undefined,
+        runtime: runtimeOptions,
+        ...(withPhysics ? { runtimeFactory: () => new DefaultMmdRuntime(runtimeOptions) } : {}),
+      });
       const started = work ? performance.now() : 0;
       const source = modelBytes ? await modelBytes.read() : modelFile;
       assertCurrent();
@@ -636,8 +680,8 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
         }
       }
       assertCurrent();
-      bindPose = captureBindPose(model.mesh);
-      milkOutlet = actorBackend?.prepareMilkOutlets
+      const bindPose = captureBindPose(model.mesh);
+      const milkOutlet = actorBackend?.prepareMilkOutlets
         ? await actorBackend.prepareMilkOutlets(model,stale,source instanceof Uint8Array?source:undefined)
         : await prepareMilkOutlets(model,stale);
       assertCurrent();
@@ -650,72 +694,61 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
       configureActorPalms(model.mesh,palmsRequested());
       // Use the authored slot names. The renderer can append outline groups
       // and replace the dense mesh attributes during this synchronous attach.
-      materialNames = extractMaterialNames(model);
+      const materialNames = extractMaterialNames(model);
       actorBinding = actorBackend?.attach(model,{file:modelFile,resolver:textureResolver,companionFiles,pmxBytes:source instanceof Uint8Array?source:undefined},timing);
       if (withPhysics) bindStaticMmdPhysicsRuntime(model);
       colliderRoot = model.root;
       prepareModel?.(model.root);
-    } catch (error) {
-      try { actorBinding?.dispose(); }
-      finally {
-        try { if (model) disposeLoadedModelObject(model); }
-        finally { physicsBackend?.dispose?.(); }
-      }
-      throw error;
-    }
+      if (!actorBinding) enableModelShadows(model);
+      enforceModelCastOnlyShadows(model.root, {receiveOnly: !!actorBinding});
 
-    if (!actorBinding) enableModelShadows(model);
-    enforceModelCastOnlyShadows(model.root, {receiveOnly: !!actorBinding});
+      const morphNames = extractMorphNames(model);
+      const materialVisible: Record<string, boolean> = {};
+      for (const name of materialNames) materialVisible[name] = true;
 
-    const morphNames = extractMorphNames(model);
-    const materialVisible: Record<string, boolean> = {};
-    for (const name of materialNames) materialVisible[name] = true;
+      const missingTextures = model.diagnostics.textures
+        .filter((item) => item.code === "TEXTURE_RESOLVE_FAILED")
+        .map((item) => item.path)
+        .filter(Boolean);
+      const textureWarnings = model.diagnostics.textures
+        .map((item) => `${item.code}: ${item.path}`)
+        .filter(Boolean);
+      const uniqueTextureFiles = new Set(companionFiles.filter((file) => /\.(png|jpe?g|bmp|dds|gif|tga|webp|sph|spa)$/i.test(file.name)));
 
-    const missingTextures = model.diagnostics.textures
-      .filter((item) => item.code === "TEXTURE_RESOLVE_FAILED")
-      .map((item) => item.path)
-      .filter(Boolean);
-    const textureWarnings = model.diagnostics.textures
-      .map((item) => `${item.code}: ${item.path}`)
-      .filter(Boolean);
-    const uniqueTextureFiles = new Set(companionFiles.filter((file) => /\.(png|jpe?g|bmp|dds|gif|tga|webp|sph|spa)$/i.test(file.name)));
-
-    let id = preferredId && !entries.has(preferredId) ? preferredId : `mmd-model-${nextModelSeq++}`;
-    if (preferredId && entries.has(preferredId)) id = `mmd-model-${nextModelSeq++}`;
-    const entry: RuntimeEntryWithPhysics = {
-      id,
-      name: modelFile.name,
-      model,
-      motionEpoch: { body: 0, face: 0, camera: 0 },
-      bodyAnimation: null,
-      faceAnimation: null,
-      cameraAnimation: null,
-      appliedAnimation: null,
-      bodyMotionName: null,
-      faceMotionName: null,
-      cameraMotionName: null,
-      bodyMotionFile: null,
-      faceMotionFile: null,
-      cameraMotionFile: null,
-      visible: true,
-      morphNames,
-      materialNames,
-      morphWeights: {},
-      morphFavorites: [],
-      materialVisible,
-      materialOverrides: createDefaultMaterialOverrides(materialNames),
-      transform: cloneTransform(transform),
-      hasCameraTrack: false,
-      duration: 0,
-      modelFile,
-      modelBytes,
-      companionFiles: companionFiles.length ? [...companionFiles] : [modelFile],
-      physicsBackend,
-      actorBinding,
-      physicsDisplay,
-      bindPose, milkOutlet, createWorld, displayHands,
-    };
-    try {
+      const id = preferredId && !entries.has(preferredId) ? preferredId : `mmd-model-${nextModelSeq++}`;
+      entry = {
+        id,
+        name: modelFile.name,
+        model,
+        motionEpoch: { body: 0, face: 0, camera: 0 },
+        bodyAnimation: null,
+        faceAnimation: null,
+        cameraAnimation: null,
+        appliedAnimation: null,
+        bodyMotionName: null,
+        faceMotionName: null,
+        cameraMotionName: null,
+        bodyMotionFile: null,
+        faceMotionFile: null,
+        cameraMotionFile: null,
+        visible: true,
+        morphNames,
+        materialNames,
+        morphWeights: {},
+        morphFavorites: [],
+        materialVisible,
+        materialOverrides: createDefaultMaterialOverrides(materialNames),
+        transform: cloneTransform(transform),
+        hasCameraTrack: false,
+        duration: 0,
+        modelFile,
+        modelBytes,
+        companionFiles: companionFiles.length ? [...companionFiles] : [modelFile],
+        physicsBackend,
+        actorBinding,
+        physicsDisplay,
+        bindPose, milkOutlet, createWorld, displayHands,
+      };
       // Capture the shared authored texture before wardrobe can replace it.
       // The normal WebGL model/GPU preparation and Bullet world stay in use.
       if (webGlStyleKey) entry.webGlStyle = createWebGlActorStyle(model,
@@ -737,35 +770,38 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
         await options.prepareGpu(model.root, stale, work);
       }
       assertCurrent();
-    } catch (error) {
-      disposeEntryPhysics(entry);
-      try {
-        entry.webGlStyle?.dispose();
-        actorBinding?.dispose();
-      }
-      finally { disposeModelObject(entry); }
-      throw error;
-    }
-    scene.add(model.root);
-    entries.set(id, entry);
-    refreshMaterialTextures(entry);
-    if (entry.webGlStyle) notifyStyles();
+      scene.add(model.root);
+      assertCurrent();
+      entries.set(id, entry);
+      refreshMaterialTextures(entry);
+      if (entry.webGlStyle) notifyStyles();
+      assertCurrent();
 
-    return {
-      entry,
-      report: {
-        textureCount: uniqueTextureFiles.size,
-        missingTextures: [...new Set(missingTextures)],
-        textureWarnings: [...new Set(textureWarnings)],
-        modelId: id,
-        morphNames,
-        materialNames,
-      } satisfies MmdLoadReport,
-    };
+      return {
+        entry,
+        report: {
+          textureCount: uniqueTextureFiles.size,
+          missingTextures: [...new Set(missingTextures)],
+          textureWarnings: [...new Set(textureWarnings)],
+          modelId: id,
+          morphNames,
+          materialNames,
+        } satisfies MmdLoadReport,
+      };
+    } catch (error) {
+      const errors = [error];
+      const failedEntry = entry;
+      if (failedEntry) attemptCleanup(errors, [() => disposeEntry(failedEntry)]);
+      else attemptCleanup(errors, [
+        () => physicsBackend?.dispose?.(),
+        () => actorBinding?.dispose(),
+        () => { if (model) disposeLoadedModelObject(model); },
+      ]);
+      throw cleanupError(errors, 'Failed to assemble and release MMD actor');
+    }
   }
 
   async function rebuildAllModels(withPhysics: boolean, beforeRestore?: () => void,work?:PhysicsSwitchWork) {
-    for(const id of entries.keys())endPose(id);
     const generation = membershipGeneration;
     const stale = () => disposed || generation !== membershipGeneration;
     const assertCurrent = () => { if (stale()) throw new DOMException('Stage changed', 'AbortError'); };
@@ -797,6 +833,7 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
     async function restoreSnapshots(physics: boolean) {
       for (const snap of snapshots) {
         const { entry } = await createEntry(snap.modelFile, snap.companionFiles, physics, snap.transform, snap.id, stale);
+        if (entry.retired) throw new DOMException('Stage changed', 'AbortError');
         entry.bodyAnimation = snap.bodyAnimation;
         entry.faceAnimation = snap.faceAnimation;
         entry.cameraAnimation = snap.cameraAnimation;
@@ -827,6 +864,7 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
 
     let touchedModels = false;
     try {
+      for (const entry of entries.values()) closePose(entry);
       if (options.reusePhysicsModels !== false) {
         // Prepare all worlds/evaluators off-scene. No GPU resources or live
         // rigs change while another actor or a WASM module is still loading.
@@ -840,7 +878,11 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
               const backend = await entry.createWorld(display,work);
               const at=work?performance.now():0;
               try { batch.push({entry, display, backend, runtime: new DefaultMmdRuntime(externalRuntimeOptions(backend))}); }
-              catch (error) { backend.dispose?.(); throw error; }
+              catch (error) {
+                const errors = [error];
+                attemptCleanup(errors, [() => backend.dispose?.()]);
+                throw cleanupError(errors, 'Failed to prepare MMD physics evaluator');
+              }
               finally {elapsed(work,'evaluatorMs',at);}
             } else {
               const read=work?performance.now():0;
@@ -868,37 +910,50 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
               const animation = entry.appliedAnimation?.animation ?? (backend ? STATIC_BINDING_ANIMATION : null);
               if (animation) runtime.setAnimation(animation, entry.model.mesh);
               const old = entry.model.exchangeRuntime(runtime);
+              const previousBackend = entry.physicsBackend;
               entry.manualRestBound = false;
-              disposeEntryPhysics(entry);
-              entry.physicsBackend = backend; entry.physicsDisplay = display;
+              entry.physicsBackend = backend;
+              entry.physicsDisplay = display;
               item.installed = true;
-              releaseEvaluator(old);
+              releaseAll('Failed to release previous MMD evaluator', [
+                () => previousBackend?.dispose?.(),
+                () => releaseEvaluator(old),
+              ]);
             }
           } finally { elapsed(work,'bindAndSwapMs',start); }
           lastPhysicsSeconds.clear();
           return;
-        } finally {
-          for (const item of batch) if (!item.installed) { releaseEvaluator(item.runtime); item.backend?.dispose?.(); }
+        } catch (error) {
+          const errors = [error];
+          for (const item of batch) if (!item.installed) {
+            attemptCleanup(errors, [() => item.backend?.dispose?.(), () => releaseEvaluator(item.runtime)]);
+          }
+          throw cleanupError(errors, 'Failed to rebuild and release MMD evaluators');
         }
       }
       touchedModels = true;
-      for (const id of [...entries.keys()]) removeEntry(id);
+      removeAllEntries();
       lastPhysicsSeconds.clear();
       await restoreSnapshots(withPhysics);
     } catch (error) {
       beforeRestore?.();
       if (!touchedModels || stale()) throw error;
-      for (const id of [...entries.keys()]) removeEntry(id);
+      const errors = [error];
+      attemptCleanup(errors, [removeAllEntries]);
       lastPhysicsSeconds.clear();
       try {
         const at=work?performance.now():0;await restoreSnapshots(previousPhysics).finally(()=>elapsed(work,'rollbackMs',at));
       } catch (restoreError) {
-        if (stale()) throw restoreError;
-        for (const id of [...entries.keys()]) removeEntry(id);
+        if (stale()) throw cleanupError([...errors, restoreError], 'MMD restoration was interrupted');
+        const restoreErrors = [restoreError];
+        attemptCleanup(restoreErrors, [removeAllEntries]);
         lastPhysicsSeconds.clear();
-        throw new MmdRuntimeRebuildError(error, restoreError);
+        throw new MmdRuntimeRebuildError(
+          cleanupError(errors, 'Failed to rebuild and release MMD actors'),
+          cleanupError(restoreErrors, 'Failed to restore and release MMD actors'),
+        );
       }
-      throw error;
+      throw cleanupError(errors, 'Failed to rebuild and release MMD actors');
     }
   }
 
@@ -949,15 +1004,7 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
         transform: cloneTransform(entry.transform),
       }));
     },
-    clearAll() {
-      membershipGeneration++;
-      clearGeneration++;
-      for (const lease of byteLeases) releaseBytes(lease);
-      for (const id of [...entries.keys()]) removeEntry(id);
-      selectedId = null;
-      duration = 0;
-      hasCameraTrack = false;
-    },
+    clearAll,
     async addModel(modelFile, companionFiles = [], options = {}) {
       membershipGeneration++;
       const generation = clearGeneration;
@@ -977,6 +1024,7 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
         () => generation !== clearGeneration || options.isStale?.() === true,
         options.work,
       );
+      if (entry.retired) throw new DOMException("Stage changed", "AbortError");
       membershipGeneration++;
       selectedId = entry.id;
       recomputeGlobal();
@@ -984,7 +1032,8 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
     },
     removeModel(id) {
       membershipGeneration++;
-      removeEntry(id);
+      const entry = entries.get(id);
+      if (entry) disposeEntry(entry);
     },
     selectModel(id) {
       if (id && !entries.has(id)) return;
@@ -1309,14 +1358,11 @@ export function createMmdRuntimeHandle(scene: THREE.Scene, options: MmdRuntimeOp
     },
     dispose() {
       disposed = true;
-      for (const lease of byteLeases) releaseBytes(lease);
-      for (const id of [...entries.keys()]) removeEntry(id);
-      styleListeners.clear();
-      lastPhysicsSeconds.clear();
-      selectedId = null;
-      duration = 0;
-      hasCameraTrack = false;
-      physicsWanted = false;
+      try { clearAll(); }
+      finally {
+        styleListeners.clear();
+        physicsWanted = false;
+      }
     },
   };
 }

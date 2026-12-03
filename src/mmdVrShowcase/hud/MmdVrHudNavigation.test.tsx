@@ -7,6 +7,9 @@ import { MmdVrControlBar } from "./MmdVrHud";
 import { useMmdVrStore } from "../mmdVrStore";
 import { useLanguageStore, type TranslationKey } from "../../languageStore";
 import {beginMmdVrAssetSession,endMmdVrAssetSession} from '../backpack/sessionAssets';
+import { useBackpack } from "../backpack/store";
+import { beginBodyPreview, useBodyState } from "../bodyState/store";
+import { inspectWorldAsset } from "./hudWorldInput";
 
 const harness = vi.hoisted(() => ({ camera: {} as unknown, buttonEvent: null as null | ((state: string) => void) }));
 vi.mock("@react-three/fiber", () => ({ useThree: (selector: (s: {camera: unknown}) => unknown) => selector(harness), useFrame: vi.fn() }));
@@ -94,5 +97,79 @@ it("opens on personal adjustments, keeps physics details contextual, and retains
     endMmdVrAssetSession();
     useMmdVrStore.setState(state);
     vi.restoreAllMocks(); vi.unstubAllGlobals();
+  }
+});
+
+it("recalls the watch menu after a backpack command without clearing its error or a new preview", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  harness.camera = new THREE.PerspectiveCamera();
+  const bagBefore = useBackpack.getState(), bodyBefore = useBodyState.getState();
+  const file = new File([], "actor.pmx");
+  useBackpack.setState({
+    entries: [{ id: "a", kind: "model", file, path: file.name }],
+    live: { a: { runtimeId: "actor", visible: true, position: [0, 0, 0] } },
+    selected: "a", busy: false, draft: null, error: null,
+  });
+  const host = document.createElement("div"), root = createRoot(host);
+  const place = () => {
+    const bag = useBackpack.getState();
+    bag.beginPlace("a");
+    bag.confirmPlace("a", 0, 0, 0);
+  };
+  const recall = () => act(async () => harness.buttonEvent?.("pressed"));
+  try {
+    await act(() => root.render(<MmdVrControlBar onExit={vi.fn()} onDragChange={vi.fn()} busy={false} />));
+    await act(place);
+    const failed = useBackpack.getState().command!;
+    await recall();
+    await act(() => useBackpack.getState().finishCommand(failed, "Source could not load"));
+    expect(useBackpack.getState()).toMatchObject({ selected: "a", busy: false, error: "Source could not load" });
+
+    await act(place);
+    const next = useBackpack.getState().command!;
+    await recall();
+    await act(() => {
+      useBackpack.getState().finishCommand(next);
+      expect(beginBodyPreview("a", true)).toBe(true);
+    });
+    expect(useBackpack.getState().selected).toBe("a");
+    expect(useBodyState.getState().draft?.assetId).toBe("a");
+  } finally {
+    await act(() => root.unmount());
+    useBackpack.setState(bagBefore);
+    useBodyState.setState(bodyBefore);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps a detail command on the inspected runtime when the stage list shrinks", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  harness.camera = new THREE.PerspectiveCamera();
+  const stage = useMmdVrStore.getState(), t = useLanguageStore.getState().t;
+  const model = { id: "a", name: "actor.pmx", visible: true, scale: 1, rotationY: 0 };
+  const object = { ...model, id: "b", name: "object.glb" };
+  stage.setModels([model]);
+  stage.setObjects([object]);
+  const host = document.createElement("div"), root = createRoot(host);
+  const button = (key: TranslationKey) => [...host.querySelectorAll<HTMLElement>("mesh")]
+    .find((node) => node.getAttribute("name") === `hud:${t(key)}`);
+  try {
+    await act(() => root.render(<MmdVrControlBar onExit={vi.fn()} onDragChange={vi.fn()} busy={false} />));
+    await act(() => inspectWorldAsset(object.id));
+    await act(() => stage.setModels([{ ...model, id: "other" }, model]));
+    await act(() => button("settingsMmdVrRotateRight")!.click());
+    expect(stage.takeModelTransformRequests()).toEqual([{ id: object.id, rotationY: 15 }]);
+    await act(() => stage.setObjects([]));
+    expect(button("settingsMmdVrRotateRight")).toBeUndefined();
+  } finally {
+    await act(() => root.unmount());
+    useMmdVrStore.setState(stage);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   }
 });

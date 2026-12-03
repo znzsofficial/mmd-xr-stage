@@ -7,7 +7,8 @@ import * as T from 'three';
 import {makeOutletFixture} from '/src/mmdVrShowcase/bodyState/lactation/outletFixture.test-support';
 import {createMilkOutlets} from '/src/mmdVrShowcase/bodyState/lactation/outlets';
 import {mountRoomMilk} from '/src/mmdVrShowcase/bodyState/lactation/roomMilk';
-import {beginBodyPreview,cancelBodyPreview,drainBodySide,patchBodyPreview,useBodyState} from '/src/mmdVrShowcase/bodyState/store';
+import {openMilkPanel,pressMilk,releaseMilk} from '/src/mmdVrShowcase/bodyState/lactation/interaction';
+import {beginBodyPreview,commitBodyPreview,patchBodyPreview,setActorMilk,useBodyState} from '/src/mmdVrShowcase/bodyState/store';
 import {useMmdVrStore} from '/src/mmdVrShowcase/mmdVrStore';
 import {syncBackpackFiles,useBackpack} from '/src/mmdVrShowcase/backpack/store';
 
@@ -25,7 +26,15 @@ try{
   useBackpack.setState({live:{[assetId]:{runtimeId:id,visible:true,position:[0,0,0]}},selected:assetId});useMmdVrStore.getState().openOverlay('screen');
   const room=mountRoomMilk(scene,gl,{getModelRoot:r=>r===id?model.root:null,sampleMilkOutlet:(r,...args)=>r===id&&sample(...args)},()=>false);
   const frame=(dt=1/90)=>{model.root.updateMatrixWorld(true);room.advance(dt);};
-  const preview=()=>{beginBodyPreview(assetId,true);patchBodyPreview(assetId,{lactating:true,left:.04,right:.5});};
+  const panel={assetId,runtimeId:id},closePanel=openMilkPanel(panel),stock=()=>useBodyState.getState().byAsset[assetId];
+  function fill(){
+    check(beginBodyPreview(assetId,true),'could not prepare stock');
+    patchBodyPreview(assetId,{lactating:true,left:.006,right:.02});commitBodyPreview(assetId);frame();
+  }
+  function press(side){
+    const hold=pressMilk(panel,side,()=>true);check(hold,'press not accepted');frame();releaseMilk(hold);
+  }
+  const clear=()=>setActorMilk(panel,{lactating:false});
   const mesh=()=>scene.getObjectByName('body:milk-droplets');
   function read(camera){gl.setRenderTarget(target);gl.render(scene,camera);gl.readRenderTargetPixels(target,0,0,W,H,buffer);gl.setRenderTarget(null);return buffer.slice();}
   // Compare the composed model with/without JUST the droplet pass: a moving
@@ -42,28 +51,28 @@ try{
     Math.abs((expected.x*.5+.5)*W-measure.x)<8&&Math.abs((expected.y*.5+.5)*H-measure.y)<16,`bead missed projected outlet: ${JSON.stringify(measure)}`);}
   const point=new T.Vector3(),normal=new T.Vector3(),result={};
   // Warm the two materials before timed steps (initial GPU compile can stall).
-  preview();frame();check(drainBodySide(assetId,'left')?.visible,'warm-up outlet');read(camera);cancelBodyPreview(assetId);
-  preview();frame();const receipt=drainBodySide(assetId,'left');check(receipt?.visible&&receipt.before===.04&&receipt.after===0,'low-volume event');
-  check(useBodyState.getState().draft.value.right===.5&&mesh().count===1,'side or amount');
+  fill();press('left');check(mesh()?.visible,'warm-up outlet');read(camera);clear();
+  fill();press('left');check(mesh()?.visible&&stock().left===0,'low-volume event');
+  check(stock().right===.02&&mesh().count===1,'side or amount');
   check(sample('left',point,normal),'left outlet missing');result.screen=changed(camera);verifyAt(camera,result.screen,point);
   check(result.screen.rgb.every(v=>v>140),'bead not milk-white');
   result.leftEye=changed(stereo.cameraL);result.rightEye=changed(stereo.cameraR);
   verifyAt(stereo.cameraL,result.leftEye,point);verifyAt(stereo.cameraR,result.rightEye,point);
   // Fresh pulse for the movement sequence (pixel readback is intentionally
   // synchronous; a slow machine should not replay an old pulse after a stall).
-  cancelBodyPreview(assetId);preview();frame();drainBodySide(assetId,'left');bones[0].position.set(.024,.017,0);
+  clear();fill();press('left');bones[0].position.set(.024,.017,0);
   model.root.rotation.y=.22;model.root.scale.setScalar(1.02);frame(.10);check(sample('left',point,normal),'moving outlet missing');
   result.following=changed(camera);verifyAt(camera,result.following,point);
   frame(.11);const released=changed(camera);model.root.position.x+=.14;frame(.1);result.airborne=changed(camera);
   // Outward release velocity and perspective can move the silhouette by a
   // few pixels. Re-attaching to the translated model moves it by >150 here.
   check(Math.abs(released.x-result.airborne.x)<8&&released.y-result.airborne.y>15,'airborne pixels: '+JSON.stringify({released,airborne:result.airborne}));
-  cancelBodyPreview(assetId);check(!mesh().visible,'discard left visible residue');
+  clear();check(!mesh().visible,'disabled actor left visible residue');
   model.root.position.set(0,0,0);model.root.rotation.y=0;model.root.scale.setScalar(1);bones[0].position.set(0,0,0);cloth.visible=true;
-  preview();frame();check(drainBodySide(assetId,'left')?.visible===false&&!mesh().visible,'covered left side admitted');
-  cloth.visible=false;frame();check(!mesh().visible,'replayed covered-side event');check(drainBodySide(assetId,'right')?.visible,'right outlet missing');
+  fill();press('left');check(stock().left===0&&!mesh().visible,'covered left side admitted');
+  cloth.visible=false;frame();check(!mesh().visible,'replayed covered-side event');press('right');check(mesh().visible,'right outlet missing');
   check(sample('right',point,normal),'right sample missing');result.right=changed(camera);verifyAt(camera,result.right,point);
   gl.render(scene,camera);check(gl.getContext().getError()===0,'WebGL error');status.textContent='PASS '+JSON.stringify(result);
-  room.dispose();target.dispose();gl.dispose();
+  closePanel();room.dispose();target.dispose();gl.dispose();
 }catch(e){status.textContent='FAIL '+e.stack;console.error(e);}
 </script>

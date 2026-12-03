@@ -1,6 +1,6 @@
 import type { ContextType, ReactElement } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { startGameFloor } from '../../../scripts/webgpu-actor/stage-host.jsx';
+import { startGameFloor } from './webgpu/stage-host';
 import { hasRetiringImmersiveSession } from '../../xr/immersiveSessionRetirement';
 import { useBackpack } from '../backpack/store';
 import { useLastPerformanceReport } from '../diagnostics/performanceReport';
@@ -14,7 +14,7 @@ const f=vi.hoisted(()=>({renderer:vi.fn(),render:vi.fn(),advance:vi.fn()}));
 vi.mock('../../../scripts/webgpu-actor/floorRenderer.js',()=>({takeFloorRenderer:f.renderer,returnFloorRenderer:vi.fn(),
   bindFloorSession:(xr:{getSession?:()=>unknown},session:unknown)=>{xr.getSession=()=>session;},requestFloorDisplay:vi.fn(),stopFloorAnimation:vi.fn()}));
 vi.mock('../../../scripts/webgpu-actor/r187ProjectionOutput.js',()=>({bindR187ProjectionOutput:()=>()=>{},readR187SceneSamples:()=>null}));
-vi.mock('../../../scripts/webgpu-actor/stageActorBackend.js',()=>({createStageActorBackend:async()=>({status:{actors:[]},beginFrame:vi.fn(),dispose:vi.fn()})}));
+vi.mock('./webgpu/stageActorBackend',()=>({createStageActorBackend:async()=>({status:{actors:[]},beginFrame:vi.fn(),dispose:vi.fn()})}));
 vi.mock('../../xr/createAppXrStore',()=>({createAppXrStore:()=>({setHand:vi.fn(),setWebXRManager:vi.fn(),destroy:vi.fn()})}));
 vi.mock('@react-three/fiber',async original=>({...await original<typeof import('@react-three/fiber')>(),advance:f.advance,extend:vi.fn(),
   createRoot:()=>({configure:vi.fn(),render:f.render}),unmountComponentAtNode:(_:unknown,done:()=>void)=>done()}));

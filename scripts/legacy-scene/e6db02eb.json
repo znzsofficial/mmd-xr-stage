@@ -1,0 +1,22 @@
+{
+  "revision": "c2f4749fa18e0d8170b78ec7c1611c4c46494032",
+  "dist": {
+    "files": 677,
+    "sha256": "9b5c7412c4d650ab366f20586d03906608c340d8a161314a9024e6440b311cb4"
+  },
+  "assets": {
+    "assets/PlanetPhysics-fuMFz3_C.js": "ce53b74ccd6ab5f6e3dd9b60fbf7e3f64fc761b85daa16025ab1cfb6fe62a394",
+    "assets/actorStyleMaps-Bh1CxAMK.js": "93fdd660b1025745bc394dfbc043d14e07ed6b1f6ba109a7342ed8d0aa8005fa",
+    "assets/actorStyleMaps.worker-CoXiTtua.js": "4d248bf27127a6626e8f111a92db208dd33bcb974b5d5cd26950a2726f9c4db9",
+    "assets/emulate-9bk2oFmQ.js": "6fc60db83ec3c00513f89edbbfdeeed2d742479f850ada7e3210607c68b62254",
+    "assets/endfieldClothMaps-Ck1x-OjT.js": "a7652443c7b27e2f1d7409353588b05aac96492c0077020cf6751c73fb19b04b",
+    "assets/endfieldGeometry.worker-CCl9bZEE.js": "45fedf58b91f6105e2e7d4092ec7c521b2f1fcaced4e1c4612bfc3418c4c92e2",
+    "assets/index-levi45DC.js": "41f489e0168e48f73c0a54ef46ae9a69afdf6c732b5fad256a7b57a2acadff0e",
+    "assets/organ.worker-BScSipjD.js": "d371b0e1a995aaff318a99b5aa64f056d131ad360f401c7538c8570504785cd1",
+    "assets/rapier-DoNb4lV7.js": "1cd0c674c550cf2e01de9022127ebe5ea11d08a9901452b0ed5f1a07359a3494",
+    "assets/roomAlphaTile.worker-CsJEkCAJ.js": "961def3e26b379d3c6fc8dbd7ef9fcc55a7ccd882c8d209c65aa73ff9a4f6253",
+    "assets/stage-host-nFcuoLK5.js": "732b37e506237f90f45783e5fef663d256b6ceef36dbbff5f8b26606bb3eae08",
+    "assets/zip.js-DX6d36Ol.js": "b190deb6444b145d1176168bd118cf2c3712c45841bd9253f061c26577ddbcae",
+    "labs/cloth/assets/index-hIIoLDnH.js": "84b5b091f2f8278ea2d54498ae422bb21d3d85033e72ba6706505e8fa780c87b"
+  }
+}

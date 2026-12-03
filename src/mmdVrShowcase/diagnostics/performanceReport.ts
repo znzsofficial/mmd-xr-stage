@@ -4,6 +4,9 @@ import {supportsWebgpuRoom} from '../xr/floorBackend';
 import { getMmdVrClock } from '../stage/mmdVrClock';
 import type { RenderDiagnostics, RenderRequest } from "./renderDiagnostics";
 import type { BackpackPlacementTiming } from "../backpack/store";
+import type { samplePlanetMovement } from '../movement/planetDiagnostics';
+import type { samplePlayerStance } from '../movement/stanceDiagnostics';
+import type { Toy } from '../play/stagePlay';
 import type { SceneryId } from '../scenery/catalog';
 import type { RoomRestoreEvent } from './roomRestoreTiming';
 import type {PhysicsSwitchWork} from './physicsSwitchWork';
@@ -12,8 +15,23 @@ import type {ModelMemoryTrace} from './modelMemory';
 
 export type XrBackend = 'webgl' | 'webgpu';
 type EyeSize = {eye:XREye;width:number;height:number};
-type SceneSample = { models: number; objects: number; physics: boolean; scenery?: string; liveHouse: boolean; shadows: boolean; playing: boolean; actorStyle?:string; clothMode?:string; actorPalmClothRequested?:boolean; heldToy?: import('../play/stagePlay').Toy | null; planetMovement?:ReturnType<typeof import('../movement/planetDiagnostics').samplePlanetMovement>;figureWork?:FigureWork;rodState?:'parked'|'running'|'inside' };
-type MovementSample = { playerStance?:ReturnType<typeof import('../movement/stanceDiagnostics').samplePlayerStance> };
+type SceneSample = {
+  models: number;
+  objects: number;
+  physics: boolean;
+  scenery?: string;
+  liveHouse: boolean;
+  shadows: boolean;
+  playing: boolean;
+  actorStyle?: string;
+  clothMode?: string;
+  actorPalmClothRequested?: boolean;
+  heldToy?: Toy | null;
+  planetMovement?: ReturnType<typeof samplePlanetMovement>;
+  figureWork?: FigureWork;
+  rodState?: 'parked' | 'running' | 'inside';
+};
+type MovementSample = { playerStance?: ReturnType<typeof samplePlayerStance> };
 // A sparse GPU observation of the window-ending XR frame, not a window mean.
 type PassSample = {gpuFrameTimeMs?:number; gpuPasses?: {status:'unsupported'|'unavailable'|'pending'|'missed'|'read';
   clothSteps:number|null; clothMs:number|null; threeComputeMs:number|null; stereoSceneMs:number|null; stereoOutputMs:number|null}};
@@ -149,13 +167,19 @@ export const useLastPerformanceReport = create<{ report: Report | null }>(() => 
 // Only the qualification page offers the two backends in one tab. Keep at most
 // one completed run per backend for a single export; never cross page loads.
 const pair:Partial<Record<XrBackend,Report>>={};
+const attempts = { webgl: Symbol(), webgpu: Symbol() };
+export const currentPerformanceAttempt = (backend: XrBackend) => attempts[backend];
+
 /** A requested but failed take must not silently export an older take as its
  * half of a new comparison (e.g. an empty floor in place of a dancing actor). */
 export function beginPerformanceAttempt(backend:XrBackend) {
+  const attempt = attempts[backend] = Symbol();
   delete pair[backend];
   if(useLastPerformanceReport.getState().report?.backend===backend)useLastPerformanceReport.setState({report:null});
+  return attempt;
 }
-export function publishPerformanceReport(report:Report) {
+export function publishPerformanceReport(report: Report, attempt: symbol) {
+  if (attempts[report.backend] !== attempt) return;
   if(report.scenes.length===1 && supportsWebgpuRoom(report.scenes[0]))pair[report.backend]=report;
   else delete pair[report.backend];
   useLastPerformanceReport.setState({report});

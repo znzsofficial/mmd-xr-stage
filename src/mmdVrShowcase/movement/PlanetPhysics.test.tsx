@@ -39,18 +39,37 @@ it('builds 3 → 3 → 3 → 3 prop trimeshes on mount, actor move, identical ro
   const actor=(x:number)=>initialBag.publishLive({a:{runtimeId:'actor:1',position:[x,9,0],visible:true,bounds:{center:[x,10,0],size:[.5,2,.4]}}});
   actor(-5);
   const build=vi.spyOn(Rapier.ColliderDesc,'trimesh');
+  const walkOne=vi.spyOn(one,'traverseVisible'),walkTwo=vi.spyOn(two,'traverseVisible');
   const boxesBuilt=()=>build.mock.calls.filter(([,idx])=>idx.length===box.index!.count).length;
   await mount();const counts=[boxesBuilt()],unchanged=ray(5)!.collider;
   expect(ray(-5)?.timeOfImpact).toBeCloseTo(2);expect(ray(8)).toBeTruthy();expect(ray(10)).toBeTruthy();
-  await act(()=>actor(-4));counts.push(boxesBuilt());expect(ray(-5)).toBeNull();expect(ray(-4)?.timeOfImpact).toBeCloseTo(2);
+  const pad=createPlanetPad();
+  try{
+    pad.update(scene);
+    expect(pad.column(-5,0,9).blocked).toBe(true);
+    walkOne.mockClear();walkTwo.mockClear();
+    await act(()=>actor(-4));counts.push(boxesBuilt());expect(ray(-5)).toBeNull();expect(ray(-4)?.timeOfImpact).toBeCloseTo(2);
+    pad.update(scene);
+    expect(pad.column(-5,0,9).blocked).toBe(false);
+    expect(pad.column(-4,0,9).blocked).toBe(true);
+    expect(walkOne).not.toHaveBeenCalled();expect(walkTwo).not.toHaveBeenCalled();
+  }finally{pad.dispose();}
   await act(()=>actor(-4));counts.push(boxesBuilt());
+  walkOne.mockClear();
   two.visible=false;await publish();counts.push(boxesBuilt());expect(ray(8)).toBeNull();expect(ray(10)).toBeNull();
+  expect(walkOne).not.toHaveBeenCalled();
   expect(counts).toEqual([3,3,3,3]);expect(ray(5)?.collider).toBe(unchanged);
 
   two.visible=true;await publish();expect(boxesBuilt()).toBe(5);
   copies.setMatrixAt(1,new Matrix4().makeTranslation(3,0,0));await publish();
   expect(ray(10)).toBeNull();expect(ray(11)).toBeTruthy();
   copies.count=1;await publish();expect(ray(11)).toBeNull();expect(ray(8)).toBeTruthy();
+
+  walkOne.mockClear();walkTwo.mockClear();
+  two.position.x=9;await act(()=>actor(-3));
+  expect(walkOne).not.toHaveBeenCalled();expect(walkTwo).toHaveBeenCalledOnce();
+  expect(ray(-4)).toBeNull();expect(ray(-3)?.timeOfImpact).toBeCloseTo(2);
+  expect(ray(8)).toBeNull();expect(ray(9)).toBeTruthy();
   expect(ray(5)?.collider).toBe(unchanged);
 });
 

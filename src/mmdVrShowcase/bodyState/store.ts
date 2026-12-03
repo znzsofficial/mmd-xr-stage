@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { useBackpack } from '../backpack/store';
 import { refillMilk, DEFAULT_BODY_PROFILE, normalizeBody, type BodyProfile } from './data';
-import {clearMilkEffects,offerMilkDrain} from './lactation/events';
+import {clearMilkEffects} from './lactation/events';
 import type {MilkPanel, Side} from './lactation/interaction';
 
 export type BodySupport = { morphs:readonly string[]; bones:boolean; sides:{left:boolean;right:boolean}; clothing:'authored-only' };
@@ -36,17 +36,6 @@ export function patchBodyPreview(assetId:string, patch:Partial<BodyProfile>) {
   if(patch.lactating===false && useBodyState.getState().draft?.assetId===assetId)clearMilkEffects(assetId);
   edit(assetId,p=>normalizeBody({...p,...patch}));
 }
-export function drainBodySide(assetId:string, side:'left'|'right', amount=.25) {
-  const draft=useBodyState.getState().draft,bag=useBackpack.getState(),live=bag.live[assetId];
-  if(!(amount>0)||!Number.isFinite(amount)||(side!=='left'&&side!=='right')||draft?.assetId!==assetId||!draft.value.lactating||
-    bag.selected!==assetId||!live?.visible||bag.busy||bag.draft)return null;
-  const before=draft.value[side],after=Math.max(0,before-amount);
-  if(before===after)return null;
-  useBodyState.setState({draft:{assetId,value:{...draft.value,[side]:after}}});
-  const visible=offerMilkDrain({kind:'drain',assetId,runtimeId:live.runtimeId,side,amount:before-after});
-  return {before,after,visible};
-}
-
 function interactionOwnsActor({assetId,runtimeId}:Inspection){
   const bag=useBackpack.getState(),live=bag.live[assetId];
   return bag.selected===assetId&&live?.runtimeId===runtimeId&&live.visible&&!bag.draft&&!bag.busy&&
@@ -76,6 +65,13 @@ export function debitActorMilk(actor:MilkPanel,sides:readonly Side[],amount:numb
 export function commitBodyPreview(assetId:string) {
   const {draft,byAsset}=useBodyState.getState();
   if(draft?.assetId===assetId)useBodyState.setState({byAsset:{...byAsset,[assetId]:draft.value},draft:null});
+}
+/** Undo a committed edit in place, preserving values owned by subsequent stage updates. */
+export function restoreBodyProfile(assetId:string,previous:Partial<BodyProfile>){
+  const {byAsset,draft}=useBodyState.getState();if(draft)return;
+  const value=normalizeBody({...(byAsset[assetId]??DEFAULT_BODY_PROFILE),...previous});
+  if(previous.lactating===false)clearMilkEffects(assetId);
+  useBodyState.setState({byAsset:{...byAsset,[assetId]:value}});
 }
 export function cancelBodyPreview(assetId:string) {
   if(useBodyState.getState().draft?.assetId===assetId){clearMilkEffects(assetId);useBodyState.setState({draft:null});}

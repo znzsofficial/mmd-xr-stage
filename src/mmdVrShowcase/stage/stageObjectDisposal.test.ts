@@ -64,8 +64,13 @@ it('reclaims each imported primitive and palette on put-away and room exit witho
   await load(); await load();
   const [a, b] = [...actors.objects.entries()];
   const removed = watch(a[1].group, true), neighbour = watch(b[1].group, true);
+  const error = Error('one resource failed to clean up');
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const line = a[1].group.getObjectByName('Rail') as THREE.Line;
+  line.geometry.addEventListener('dispose', () => { throw error; });
   actors.putAway(a[0]);
   expect(scene.children).toEqual([b[1].group]);
+  expect(report).toHaveBeenCalledWith('[mmdVr] stage object cleanup failed', error);
   removed(1); neighbour(0);
   actors.disposeObjects();
   removed(1); neighbour(1);

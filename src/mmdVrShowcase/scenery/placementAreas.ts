@@ -1,4 +1,5 @@
 import type { SceneryId } from './catalog';
+import { chapelPlacementVisible } from './ChapelLayout';
 import { chapelPlace, classroomPlace, courtPlace, liveHousePlace, plinthPlace, poolPlace } from './flatPlacement';
 import { clinicNavigation } from './clinic/clinicNavigation';
 import { PICK_DECKS, songhouseClear, songhouseHeight, songhousePlacementVisible } from './qinhuai/songhouseLayout';
@@ -38,7 +39,7 @@ const rules: Record<SceneryId, PlacementRule> = {
   classroom: flat(classroomPlace,classroomDoorSight),
   pool: flat(poolPlace,poolGateSight),
   astralCourt: { ...flat(courtPlace,portalPlacementSight), decks: [ground(108)] },
-  chapel: flat(chapelPlace),
+  chapel: flat(chapelPlace,chapelPlacementVisible),
   clinic: flat(clinicNavigation.place, (from,x,_y,z) => clinicNavigation.visible(from,x,z)),
   weddingCourt: flat((x,z) => weddingClear(x,z,true), (from,x,y,z) => weddingVisible(from,x,z,y)),
   lanternSuite: retreat('lanternSuite'),

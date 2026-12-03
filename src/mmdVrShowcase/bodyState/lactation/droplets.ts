@@ -30,8 +30,8 @@ export function createMilkDroplets(scene:Scene, sample:SampleOutlet) {
     const length=normal.length();if(!Number.isFinite(length)||length<1e-6)return false;
     normal.multiplyScalar(1/length);return true;
   }
-  const size=(d:Drop)=>d.radius*(.70+.30*Math.min(1,Math.max(0,d.age)/hang));
-  const stretch=(d:Drop)=>d.age<=hang?1+.38*Math.max(0,d.age)/hang:1.38-.45*Math.min(1,(d.age-hang)/.055);
+  const size=(d:Drop)=>d.radius*(.70+.30*Math.min(1,d.age/hang));
+  const stretch=(d:Drop)=>d.age<=hang?1+.38*d.age/hang:1.38-.45*Math.min(1,(d.age-hang)/.055);
   function attach(d:Drop,p:Outlet){
     // Tip touches the outlet even as the pendant grows. The belly sags along
     // the surface tangent, with enough clearance to work on a reclined actor.
@@ -43,7 +43,6 @@ export function createMilkDroplets(scene:Scene, sample:SampleOutlet) {
   function draw(){
     let count=0;
     for(const d of active){
-      if(d.age<0)continue;
       const r=size(d)*Math.min(1,(hang+fall-d.age)/.075);
       rotation.copy(d.pendant).slerp(vertical,Math.min(1,Math.max(0,(d.age-hang)/.085)));
       matrix.compose(d.center,rotation,scale.set(r,r*stretch(d),r));
@@ -57,21 +56,17 @@ export function createMilkDroplets(scene:Scene, sample:SampleOutlet) {
   }
   return {
     get active(){return active.length>0;},
-    emit(side:Side,amount:number,singleBead=false){
+    emit(side:Side,amount:number){
       if(!(amount>0)||!Number.isFinite(amount)||!sides.includes(side))return false;
       if(!read(side)){clear(side);return false;}
-      const volume=Math.min(1,amount),count=singleBead?1:Math.min(3,Math.ceil(volume/.10));
-      if(active.length+count>capacity)return false; // Reject this event whole, never enqueue it.
-      // Held beats form one legible pendant now. Never schedule sibling beads
-      // for after release; the queued bead train is only the legacy button.
+      if(active.length>=capacity)return false;
       // Scale the pendant to the displayed actor's measured outlet spacing.
       // A large actor viewed from further away otherwise gets subpixel beads.
       const span=ports[side].size.span,visualScale=span&&Number.isFinite(span)?span/.17:1;
-      const radius=Math.max(.0032,(singleBead ? .0145 : .0073)*Math.cbrt(volume/(count*.10)))*visualScale;
-      for(let i=0;i<count;i++){
-        const d=free.pop()??{side,age:0,radius,launch:0,center:new Vector3(),velocity:new Vector3(),pendant:new Quaternion()};
-        d.side=side;d.radius=radius;d.launch=(singleBead?.12:.042)*visualScale;d.age=-i*hang;attach(d,ports[side]);active.push(d);
-      }
+      const radius=Math.max(.0032,.0145*Math.cbrt(Math.min(1,amount)/.10))*visualScale;
+      const d=free.pop()??{side,age:0,radius,launch:0,center:new Vector3(),velocity:new Vector3(),pendant:new Quaternion()};
+      d.side=side;d.radius=radius;d.launch=.12*visualScale;d.age=0;
+      attach(d,ports[side]);active.push(d);
       draw();return true;
     },
     advance(dt:number){
@@ -85,7 +80,6 @@ export function createMilkDroplets(scene:Scene, sample:SampleOutlet) {
           const d=active[i];if(d.side!==side)continue;
           const prev=d.age;d.age+=dt;
           if(!valid||d.age>=hang+fall){free.push(d);active.splice(i,1);continue;}
-          if(d.age<0)continue;
           if(prev<hang){const now=d.age;d.age=Math.min(now,hang);attach(d,ports[side]);d.age=now;}
           const airborne=d.age-Math.max(prev,hang);
           if(airborne>0){d.center.addScaledVector(d.velocity,airborne);d.center.y-=.5*gravity*airborne*airborne;d.velocity.y-=gravity*airborne;}

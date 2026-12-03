@@ -23,7 +23,7 @@ export interface RoomActorBinding {
 
 export interface RoomActorStatus {
   mode: 'gpu' | 'bullet' | 'none' | 'mixed';
-  actors: readonly {id:string;visible:boolean;mode:'gpu'|'bullet'|'none';style:ActorStyleState['mode']}[];
+  actors: readonly {id:string | undefined;visible:boolean;mode:'gpu'|'bullet'|'none';style:ActorStyleState['mode']}[];
   nodes: number;
   clothSteps: number;
   /** Model rigid bodies before/after selection, before any XR/prop slots. */
@@ -50,6 +50,7 @@ export interface ActorStyleState {
   hairMasks:number;
   clothMaps:number;
   faceMaps:number;
+  azurFaceMaps?:number;
   slots:Readonly<Record<string,number>>;
 }
 
@@ -63,6 +64,8 @@ export interface RoomActorStyles {
  * A failure before attach has no binding to dispose, so the loader cancels it. */
 export interface ModelLoadTiming {
   work: PlacementWork;
+  report: {startMs?:number;attachWallMs?:number;loaderWallMs?:number;loadTexturesWallMs?:number|null};
+  mark(): void;
   cancel(): void;
 }
 
@@ -80,7 +83,6 @@ export interface RoomActorBackend {
   beginFrame(frame: XRFrame | null, space: XRReferenceSpace | null, reseed: boolean): void;
   prepareRender(poseUpdated:boolean): void;
   readonly status: Readonly<RoomActorStatus>;
-  getStatus(): Readonly<RoomActorStatus>;
   setClothEnabled(enabled: boolean): void;
   dispose(): void;
 }

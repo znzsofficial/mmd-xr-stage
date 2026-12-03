@@ -1,10 +1,10 @@
-import solveCode from './cloth.wgsl?raw';
+import solveCode from '../../src/mmdVrShowcase/mmdRuntime/gpuCloth/cloth.wgsl?raw';
 import renderCode from './surface.wgsl?raw';
-import collisionCode from './contact.wgsl?raw';
+import collisionCode from '../../src/mmdVrShowcase/mmdRuntime/gpuCloth/contact.wgsl?raw';
 import faceCode from './faceContact.wgsl?raw';
 import {makeFaceSamples} from './faceSamples.js';
-import {makeHandSamples} from './handSamples.js';
-import {gpuResources,makeClothKernel,prepareClothPipelines} from './clothKernel.js';
+import {makeHandSamples} from '../../src/mmdVrShowcase/mmdRuntime/gpuCloth/handSamples.js';
+import {gpuResources,makeClothKernel,prepareClothPipelines} from '../../src/mmdVrShowcase/mmdRuntime/gpuCloth/clothKernel.js';
 import {makeSign} from './sign.js';
 
 export async function openDevice(){

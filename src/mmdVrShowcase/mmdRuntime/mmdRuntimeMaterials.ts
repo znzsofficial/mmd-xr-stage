@@ -1,6 +1,7 @@
 import type { ThreeMmdModel } from "@yohawing/three-mmd-loader";
 import * as THREE from "three";
 import { attachMmdMaterialEnhance, syncMmdMaterialEnhance, type MmdMaterialEnhanceState } from "./mmdMaterialEnhance";
+import { releaseAll } from './cleanup';
 export { configureDraws as applyMaterialVisibility } from '../wardrobe/draws';
 
 export type MaterialOverride = {
@@ -80,10 +81,11 @@ async function loadTextureFromFile(file: File, key: typeof mapKeys[number]) {
 
 function release(maps: EnhancementTextures | undefined) {
   if (!maps) return;
-  for (const key of mapKeys) {
-    maps[key]?.dispose();
+  releaseAll('Failed to release enhancement maps', mapKeys.map(key => () => {
+    const map = maps[key];
     maps[key] = null;
-  }
+    map?.dispose();
+  }));
 }
 
 function cancelPending(material: THREE.Material) {
@@ -94,10 +96,13 @@ function cancelPending(material: THREE.Material) {
 
 export function disposeEnhancementTextures(material: THREE.Material) {
   const userData = material.userData as Record<string, unknown>;
-  cancelPending(material);
+  const maps = userData.mmdEnhanceTextures as EnhancementTextures | undefined;
   committedFiles.delete(material);
-  release(userData.mmdEnhanceTextures as EnhancementTextures | undefined);
   delete userData.mmdEnhanceTextures;
+  releaseAll('Failed to retire material enhancement maps', [
+    () => cancelPending(material),
+    () => release(maps),
+  ]);
 }
 
 const singleMaterialCache = new WeakMap<THREE.Material, THREE.Material[]>();
@@ -115,9 +120,9 @@ export function getMeshMaterials(mesh: { material: THREE.Material | THREE.Materi
 
 export function disposeEntryEnhancementTextures(entry: MaterialPipelineEntry) {
   const materials = getMeshMaterials(entry.model.mesh);
-  materials.forEach((material) => {
+  releaseAll('Failed to retire MMD enhancement maps', Array.from(materials, material => () => {
     if (material) disposeEnhancementTextures(material);
-  });
+  }));
 }
 
 function syncEnhancementTextures(material: THREE.Material, override: MaterialOverride, name: string) {
@@ -158,83 +163,6 @@ function syncEnhancementTextures(material: THREE.Material, override: MaterialOve
   return request.done;
 }
 
-function convertMaterialForWebGpu(source: THREE.Material): THREE.Material {
-  if (source.userData?.mmdWebGpuStripped && source.type === "MeshStandardMaterial") {
-    return source;
-  }
-
-  const src = source as THREE.MeshToonMaterial & {
-    map?: THREE.Texture | null;
-    color?: THREE.Color;
-    emissive?: THREE.Color;
-    opacity?: number;
-    transparent?: boolean;
-    side?: THREE.Side;
-    alphaTest?: number;
-    depthWrite?: boolean;
-    colorWrite?: boolean;
-    name?: string;
-    visible?: boolean;
-  };
-
-  // MMD MeshToon + onBeforeCompile ignores scene lights. On WebGPU we rebuild a
-  // MeshStandardMaterial so directional/ambient lights work with real normals.
-  const next = new THREE.MeshStandardMaterial({
-    name: src.name,
-    color: src.color?.clone?.() ?? new THREE.Color(0xffffff),
-    map: src.map ?? null,
-    emissive: new THREE.Color(0x000000),
-    emissiveIntensity: 0,
-    roughness: 0.72,
-    metalness: 0.05,
-    opacity: src.opacity ?? 1,
-    transparent: Boolean(src.transparent || (src.opacity ?? 1) < 0.999),
-    alphaTest: src.alphaTest ?? 0,
-    side: src.side ?? THREE.FrontSide,
-    depthWrite: src.depthWrite ?? true,
-    colorWrite: src.colorWrite ?? true,
-    visible: src.visible !== false,
-  });
-  next.userData = {
-    ...src.userData,
-    mmdWebGpuStripped: true,
-    mmdMaterialFactorShader: undefined,
-    mmdSphereShader: undefined,
-    mmdEnhanceAttached: undefined,
-    mmdEnhanceShader: undefined,
-    // Prevent material-sync ambient→emissive flat fill on the non-shader path.
-    mmdMaterialFactors: { shaderApplied: true },
-  };
-  next.needsUpdate = true;
-  return next;
-}
-
-/** WebGPU NodeBuilder rejects classic onBeforeCompile materials used by MMD + enhance. */
-export function stripWebGlOnlyMaterialShaders(root: THREE.Object3D) {
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    // Empty index buffers spam WebGPU "Draw with index count of 0".
-    const geometry = mesh.geometry as THREE.BufferGeometry | undefined;
-    const index = geometry?.getIndex?.() ?? geometry?.index ?? null;
-    if (index && index.count === 0) {
-      mesh.visible = false;
-      return;
-    }
-    const position = geometry?.getAttribute?.("position") as THREE.BufferAttribute | undefined;
-    if (position && position.count === 0) {
-      mesh.visible = false;
-      return;
-    }
-
-    if (Array.isArray(mesh.material)) {
-      mesh.material = mesh.material.map((material) => (material ? convertMaterialForWebGpu(material) : material));
-    } else if (mesh.material) {
-      mesh.material = convertMaterialForWebGpu(mesh.material);
-    }
-  });
-}
-
 export type MaterialLightingContext = {
   balancedModelColor?: boolean;
   envIntensity?: number;
@@ -258,20 +186,6 @@ function applyMaterialOverrideToMaterial(
     return;
   }
   if (material.userData?.mmdTslOutlineMaterial) return;
-  // Skip WebGL-only enhance injection on WebGPU MeshStandard fallback.
-  if (material.userData?.mmdWebGpuStripped) {
-    const std = material as THREE.MeshStandardMaterial;
-    if ("roughness" in std) {
-      std.roughness = override.roughness;
-      std.metalness = override.metallic;
-      std.envMapIntensity = Math.max(0, override.envInfluence) * (ctx.envIntensity ?? 0);
-      if (std.envMap) {
-        std.envMap = null;
-        std.needsUpdate = true;
-      }
-    }
-    return;
-  }
   attachMmdMaterialEnhance(material);
   const state = (material.userData.mmdEnhanceState ??= {}) as MmdMaterialEnhanceState;
   state.modelId = modelId;

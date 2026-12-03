@@ -24,7 +24,10 @@ function probe(slot: number, localPoint: Vector3, scale: number) {
   const hidden = Float32Array.from(new Matrix4().makeTranslation(0, -1000, 0).elements);
   const hands = Array.from({ length: 12 }, (_, i) => i === slot ? Float32Array.from(collider.elements) : hidden);
   const native = createCustomBulletMmdPhysicsBackend(bullet);
-  const hand = createControllerColliderPhysicsBackend(native, () => hands, radius / scale, undefined, undefined, undefined, handContactShape);
+  const hand = createControllerColliderPhysicsBackend(native, () => hands, {
+    radius: radius / scale,
+    makeShape: handContactShape,
+  });
   const controllers = createControllerColliderPhysicsBackend(hand, () => [hidden, hidden]);
   try {
     const buffers = controllers.acquireStepBuffers!({ boneCount: 1, translationValueCount: 3, rotationValueCount: 4, worldMatrixValueCount: 16 })!;
@@ -55,8 +58,14 @@ it.each([0.2, 1, 2])("resolves palm, finger pad and a near miss in world metres 
 it.each([{scale:1, finger:false}, {scale:.2, finger:false}, {scale:.2, finger:true}])("reacquisition inside a dynamic body has no launch impulse; withdrawing restores a fast push ($scale×, finger=$finger)", ({scale, finger}) => {
   const target = Float32Array.from(new Matrix4().makeTranslation(0, -1000, 0).elements);
   const native = createCustomBulletMmdPhysicsBackend(bullet, { fixedTimeStep: 1/60 });
-  const base = createControllerColliderPhysicsBackend(createPhysicsDiagnosticsBackend(native, undefined, undefined, () => scale), () => [target],
-    (finger ? handReferenceRadius(.08) : .08) / scale, undefined, undefined, undefined, finger ? (_, r) => handContactShape(1, r) : undefined);
+  const base = createControllerColliderPhysicsBackend(
+    createPhysicsDiagnosticsBackend(native, undefined, undefined, () => scale),
+    () => [target],
+    {
+      radius: (finger ? handReferenceRadius(.08) : .08) / scale,
+      makeShape: finger ? (_, radius) => handContactShape(1, radius) : undefined,
+    },
+  );
   const buffers = base.acquireStepBuffers!({ boneCount: 1, translationValueCount: 3, rotationValueCount: 4, worldMatrixValueCount: 16 })!;
   const c: MmdPhysicsStepContext = { seconds: 0, deltaSeconds: 1/90, frame: 0, frameRate: 30,
     skeleton: {bones: [{index: 0, restTranslation: [0, 1, 0]}]}, joints: [],

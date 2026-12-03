@@ -12,7 +12,14 @@ export function actorBodies(entries:readonly BackpackEntry[],live:Record<string,
     return [{id,x:actor.position[0],z:actor.position[2],bottom:center[1]-h/2,top:center[1]+h/2,r}];
   });
 }
-export function sampleBodies(bodies:ReturnType<typeof actorBodies>,x:number,z:number,y:number,c:Column){
+export type ActorBody=ReturnType<typeof actorBodies>[number];
+export function sameActorBodies(before:readonly ActorBody[],after:readonly ActorBody[]){
+  return before.length===after.length&&before.every(({id,x,z,r,bottom,top},i)=>{
+    const body=after[i];
+    return id===body.id&&x===body.x&&z===body.z&&r===body.r&&bottom===body.bottom&&top===body.top;
+  });
+}
+export function sampleBodies(bodies:readonly ActorBody[],x:number,z:number,y:number,c:Column){
   for(const b of bodies){if((x-b.x)**2+(z-b.z)**2>(b.r+BODY_RADIUS)**2)continue;
     if(b.top<=y+.005)c.floor=Math.max(c.floor,b.top);
     else if(b.bottom>y+.005)c.ceiling=Math.min(c.ceiling,b.bottom);

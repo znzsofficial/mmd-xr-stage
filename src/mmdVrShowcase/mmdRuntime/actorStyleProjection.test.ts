@@ -1,5 +1,4 @@
 import {expect,it,vi} from 'vitest';
-// @ts-expect-error Qualification renderer JS, never part of the normal stage entry.
 import {createActorMaterialAdapter} from '../../../scripts/webgpu-actor/materialAdapter.js';
 
 const f=vi.hoisted(()=>({prepare:vi.fn(()=>true),attach:vi.fn(()=>true),draw:vi.fn(),enable:vi.fn(),dispose:vi.fn(),bake:vi.fn()}));

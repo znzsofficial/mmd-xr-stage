@@ -3,6 +3,7 @@ import { beginMmdVrSessionFromClick, endMmdVrSession, waitForMmdVrPresentation }
 import { useMmdVrStore } from "../mmdVrStore";
 import { requestMmdVrEnter } from "./requestMmdVrEnter";
 import { getXrDiagnostics, getXrSystem } from "../../xr/xrDetect";
+import { ownImmersiveSession } from "../../xr/immersiveSessionRetirement";
 import { beginMmdVrAssetSession, endMmdVrAssetSession, getMmdVrSessionAssets } from "../backpack/sessionAssets";
 import { clearBackpack, saveBackpackLayout, syncBackpackFiles, useBackpack } from "../backpack/store";
 import { enterScreen } from '../screen/enterScreen';
@@ -227,6 +228,22 @@ describe("requestMmdVrEnter", () => {
     const result = await requestMmdVrEnter({ t });
     expect(result).toBe("failed");
     expect(beginMmdVrSessionFromClick).not.toHaveBeenCalled();
+  });
+
+  it("leaves prep untouched while another backend's native session is retiring", async () => {
+    const native = Object.assign(new EventTarget(), { end: () => new Promise<void>(() => {}) });
+    const owner = ownImmersiveSession(native as unknown as XRSession, () => {});
+    const prep = useMmdVrStore.getState();
+    owner.end();
+    try {
+      await expect(requestMmdVrEnter({ t })).resolves.toBe("failed");
+      expect(beginMmdVrSessionFromClick).not.toHaveBeenCalled();
+      expect(useMmdVrStore.getState()).toBe(prep);
+    } finally {
+      native.dispatchEvent(new Event("end"));
+      await owner.retired;
+    }
+    await expect(requestMmdVrEnter({ t })).resolves.toBe("entered");
   });
 
   it("enters when secure and WebXR present", async () => {

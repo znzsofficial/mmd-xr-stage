@@ -70,12 +70,14 @@ function xrInput(frame,dt){const sources=frame.session.inputSources,visible=fram
 // paused and include projection dimensions so different runs can be matched.
 function summary(){const buckets={};for(const [mode,rows] of Object.entries(report.samples)){const vals=rows.map(r=>r[0]).sort((a,b)=>a-b),q=p=>vals[Math.floor((vals.length-1)*p)];if(vals.length)buckets[mode]={frames:vals.length,intervalMedianMs:q(.5),intervalP95Ms:q(.95),meanModelMs:rows.reduce((t,r)=>t+r[1],0)/rows.length}}return {...report,samples:undefined,buckets};}
 $('save').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(summary(),null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='babylon-classroom-'+new Date().toISOString().replace(/:/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
-function finish(){activeSession=null;last=null;xr.sessionManager.currentFrame=null;keys.clear();rig?.resetHands();buttonDown.a=buttonDown.b=false;for(const m of [...Object.values(palms),landing])m.setEnabled(false);controls();say('已退出 VR，角色保留在原位。可导出记录或再次进入。');}
+function finish(session){if(activeSession!==session)return;activeSession=null;last=null;xr.sessionManager.currentFrame=null;keys.clear();rig?.resetHands();buttonDown.a=buttonDown.b=false;for(const m of [...Object.values(palms),landing])m.setEnabled(false);controls();say('已退出 VR，角色保留在原位。可导出记录或再次进入。');}
 async function initXR(){try{if(!await navigator.xr?.isSessionSupported('immersive-vr'))return;xr=await WebXRExperienceHelper.CreateAsync(scene);xr.camera.compensateOnFirstFrame=false;xr.camera.minZ=.03;xr.camera.maxZ=80;
     // Start at the central aisle, not at the last desktop orbit position.
     xr.onInitialXRPoseSetObservable.add(camera=>{camera.position.setAll(0);camera.rotationQuaternion.set(0,0,0,1)});
     const manager=xr.sessionManager;manager.onXRSessionInit.add(session=>{activeSession=session;last=null;report={format:'babylon-classroom/1',frames:0,physics:!!rig?.rt.physics,hasActor:!!rig,refreshHz:session.frameRate??null,views:0,layer:null,samples:{playing:[],paused:[]}};rig?.resetHands();keys.clear();
-      session.addEventListener('visibilitychange',()=>{last=null;rig?.resetHands()});session.addEventListener('selectend',e=>{if(e.inputSource.handedness!=='left'||session.visibilityState!=='visible')return;const hit=groundRay(e.frame,e.inputSource);if(hit)move(hit.x,hit.z)});session.addEventListener('end',finish,{once:true});});
+      session.addEventListener('visibilitychange',()=>{if(activeSession===session){last=null;rig?.resetHands()}});
+      session.addEventListener('selectend',e=>{if(activeSession!==session||e.inputSource.handedness!=='left'||session.visibilityState!=='visible')return;const hit=groundRay(e.frame,e.inputSource);if(hit)move(hit.x,hit.z)});
+      session.addEventListener('end',()=>finish(session),{once:true});});
   }catch(e){say('屏幕观看可用，VR 初始化未完成：'+e.message)}finally{controls()}}
 $('xr').onclick=()=>task(async()=>{try{await xr.enterXRAsync('immersive-vr','local-floor');say('头显已进入。')}catch(e){if(activeSession)await activeSession.end().catch(()=>{});throw e}});
 engine.runRenderLoop(()=>{const manager=xr?.sessionManager,frame=activeSession&&manager?.inXRFrameLoop&&manager.currentFrame?.session===activeSession&&manager.currentFrame,dt=Math.min(.05,Math.max(0,engine.getDeltaTime()/1000));
@@ -89,7 +91,10 @@ window.addEventListener('resize',()=>engine.resize());controls();say('教室就�
 
 // Read-only instrumentation in probe mode; automation must still use normal
 // UI and XR input to move, touch, pause and exit.
-if(new URLSearchParams(location.search).has('probe'))window.classroomSample=()=>{
+if(new URLSearchParams(location.search).has('probe'))window.classroomSample=requestedSession=>{
   const i=rig?.model.runtimeBones.findIndex(b=>b.name==='hem')??-1;
   const xyz=i>=0?rig.model.worldTransformMatrices.subarray(i*16+12,i*16+15):null;
-  return {frame:rig?.frame,playing:rig?.playing,position:rig?.pos.asArray(),scale:rig?.scale,bones:rig?.model.runtimeBones.length,eye:eye.position.asArray(),target:eye.target.asArray(),hem:xyz?Array.from(xyz):null,report:report?summary():null};};
+  // The most recent export survives exit. Only the matching live session can
+  // contribute frames to a re-entry observation.
+  const activeFrames=activeSession && activeSession===requestedSession ? report.frames : 0;
+  return {frame:rig?.frame,playing:rig?.playing,position:rig?.pos.asArray(),scale:rig?.scale,bones:rig?.model.runtimeBones.length,eye:eye.position.asArray(),target:eye.target.asArray(),hem:xyz?Array.from(xyz):null,activeFrames,report:report?summary():null};};

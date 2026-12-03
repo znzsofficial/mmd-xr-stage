@@ -79,4 +79,27 @@ describe("compact playback controls", () => {
     await act(async () => target.click());
     expect(onExpand).toHaveBeenCalledOnce();
   });
+
+  it("keeps the first ray's press through another ray's departure and click", async () => {
+    const onExpand = vi.fn();
+    const t = useLanguageStore.getState().t;
+    await act(() => root.render(<CompactPlaybackControls onExpand={onExpand} onScenery={vi.fn()}
+      onBackpack={vi.fn()} onExit={vi.fn()} busy={false} />));
+    const target = button(t("hudMore"));
+    const emit = (type: string, pointerId: number) => act(() => {
+      target.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId }));
+    });
+    await emit("pointerdown", 1);
+    await emit("pointerover", 2);
+    await emit("pointerdown", 2);
+    await emit("pointerout", 2);
+    await emit("pointercancel", 2);
+    await emit("pointerup", 2);
+    await emit("click", 2);
+    expect(onExpand).not.toHaveBeenCalled();
+    await emit("pointerup", 1);
+    await emit("click", 2);
+    await emit("click", 1);
+    expect(onExpand).toHaveBeenCalledOnce();
+  });
 });

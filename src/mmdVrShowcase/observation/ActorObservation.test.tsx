@@ -29,12 +29,14 @@ it('shows the chosen organ’s measurements and keeps uterine labels read-only w
   try{
     await act(async()=>root.render(<ObservationScreenControls assetId="a" runtimeId="r" initialPart="vagina" onBack={onBack} backLabel="返回插入"/>));
     expect(button('阴道').getAttribute('aria-pressed')).toBe('true');expect(el.textContent).toContain('阴道精液1.5 / 4 游戏单位');expect(el.textContent).toContain('无杆位采样');
-    expect(el.textContent).toContain('当前预览');
+    expect(el.textContent).toContain('数据来源角色设定');
+    expect(el.textContent).not.toContain('当前预览');
     for(const name of ['子宫','外阴','乳房']){await act(async()=>button(name).click());
       expect(button(name).getAttribute('aria-pressed')).toBe('true');for(const preset of ['正面','斜面','侧面'])expect(button(preset).closest('details')).toBeNull();
       if(name==='子宫'){await act(async()=>button('结构标注').click());expect([...el.querySelectorAll('dt')].map(n=>n.textContent)).toEqual(['受孕率（游戏）','最近结果']);}
       if(name==='外阴'){await act(async()=>button('侧面').click());expect(el.textContent).toContain('等待有效跨越');}}
-    expect(el.textContent).toContain('25% / 75%');await act(async()=>button('返回插入').click());expect(onBack).toHaveBeenCalledOnce();
+    expect(el.textContent).toContain('当前预览');expect(el.textContent).toContain('25% / 75%');
+    await act(async()=>button('返回插入').click());expect(onBack).toHaveBeenCalledOnce();
   }finally{await act(async()=>root.unmount());}
   expect(useBodyState.getState()).toBe(body);expect(usePelvic.getState()).toBe(pelvis);
 });

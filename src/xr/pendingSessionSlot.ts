@@ -1,4 +1,5 @@
 import type { WebGLRenderer } from "three";
+import { hasRetiringImmersiveSession, ownImmersiveSession } from "./immersiveSessionRetirement";
 import { buildQuestVrSessionInit, getXrDiagnostics, getXrSystem } from "./xrDetect";
 import { waitForXrOperation } from "./waitForXrOperation";
 
@@ -14,11 +15,9 @@ export type XrAttachOptions = {
 };
 
 export type PendingSessionSlot = {
-  peek: () => XRSession | null;
   getSnapshot: () => XrSessionSnapshot;
-  subscribe: (listener: () => void) => () => void;
   beginFromClick: (init?: XRSessionInit) => Promise<XRSession>;
-  attachToRenderer: (gl: WebGLRenderer, onAttached?: () => void, options?: XrAttachOptions) => Promise<boolean>;
+  attachToRenderer: (gl: WebGLRenderer, onAttached?: (session: XRSession) => void, options?: XrAttachOptions) => Promise<boolean>;
   markFrame: (gl: WebGLRenderer, session: XRSession) => boolean;
   waitForPresentation: (signal?: AbortSignal) => Promise<XRSession>;
   end: (generation?: number) => Promise<void>;
@@ -27,9 +26,9 @@ export type PendingSessionSlot = {
 export function createPendingSessionSlot(options: { onSessionEnd?: () => void } = {}): PendingSessionSlot {
   let snapshot: XrSessionSnapshot = { generation: 0, phase: "idle", session: null };
   let boundRenderer: WebGLRenderer | null = null;
+  let sessionOwner: ReturnType<typeof ownImmersiveSession> | null = null;
   const listeners = new Set<() => void>();
   const attachChains = new WeakMap<WebGLRenderer, Promise<unknown>>();
-  const endingSessions = new WeakMap<XRSession, Promise<void>>();
 
   function publish(phase: XrStartupPhase, session = snapshot.session, generation = snapshot.generation) {
     snapshot = { generation, phase, session };
@@ -39,14 +38,6 @@ export function createPendingSessionSlot(options: { onSessionEnd?: () => void } 
   function subscribe(listener: () => void) {
     listeners.add(listener);
     return () => { listeners.delete(listener); };
-  }
-
-  function endOnce(session: XRSession): Promise<void> {
-    const existing = endingSessions.get(session);
-    if (existing) return existing;
-    const ending = Promise.resolve().then(() => session.end()).catch(() => undefined);
-    endingSessions.set(session, ending);
-    return ending;
   }
 
   function waitFor(ready: (state: XrSessionSnapshot) => boolean, signal?: AbortSignal): Promise<XRSession> {
@@ -75,15 +66,16 @@ export function createPendingSessionSlot(options: { onSessionEnd?: () => void } 
   }
 
   function beginFromClick(init?: XRSessionInit): Promise<XRSession> {
-    const previous = snapshot.session;
-    boundRenderer = null;
+    if (snapshot.phase !== "idle" || hasRetiringImmersiveSession()) {
+      return Promise.reject(new DOMException("An XR entry or session is already in progress", "InvalidStateError"));
+    }
     const generation = snapshot.generation + 1;
     publish("requesting", null, generation);
-    if (previous) void endOnce(previous);
     const xr = getXrSystem();
-    if (!xr || !getXrDiagnostics().secure) {
+    const diagnostics = getXrDiagnostics();
+    if (!xr || !diagnostics.secure) {
       publish("idle");
-      return Promise.reject(new Error(`WebXR unavailable (${getXrDiagnostics().summary})`));
+      return Promise.reject(new Error(`WebXR unavailable (${diagnostics.summary})`));
     }
     let request: Promise<XRSession>;
     try {
@@ -93,17 +85,18 @@ export function createPendingSessionSlot(options: { onSessionEnd?: () => void } 
       return Promise.reject(error);
     }
     return request.then((session) => {
-      if (generation !== snapshot.generation) {
-        void endOnce(session);
-        throw new DOMException("XR entry cancelled", "AbortError");
-      }
-      session.addEventListener("end", () => {
+      const owner = ownImmersiveSession(session, () => {
         if (snapshot.generation !== generation || snapshot.session !== session) return;
-        endingSessions.set(session, Promise.resolve());
+        sessionOwner = null;
         boundRenderer = null;
         publish("idle", null, generation + 1);
         options.onSessionEnd?.();
-      }, { once: true });
+      });
+      if (generation !== snapshot.generation) {
+        owner.end();
+        throw new DOMException("XR entry cancelled", "AbortError");
+      }
+      sessionOwner = owner;
       publish("created", session);
       return session;
     }, (error) => {
@@ -112,7 +105,11 @@ export function createPendingSessionSlot(options: { onSessionEnd?: () => void } 
     });
   }
 
-  function attachToRenderer(gl: WebGLRenderer, onAttached?: () => void, attachOptions: XrAttachOptions = {}): Promise<boolean> {
+  function attachToRenderer(
+    gl: WebGLRenderer,
+    onAttached?: (session: XRSession) => void,
+    attachOptions: XrAttachOptions = {},
+  ): Promise<boolean> {
     const generation = snapshot.generation;
     const sessionReady = waitFor((state) => state.session !== null, attachOptions.signal);
     const run = async (session: XRSession): Promise<boolean> => {
@@ -123,23 +120,20 @@ export function createPendingSessionSlot(options: { onSessionEnd?: () => void } 
         gl.xr.enabled = true;
         await gl.xr.setSession(session);
       }
-      if (!current()) {
-        void endOnce(session);
-        return false;
-      }
-      if (attachOptions.signal?.aborted) return false;
+      if (!current() || attachOptions.signal?.aborted) return false;
       if (!gl.xr.isPresenting || gl.xr.getSession() !== session) {
         throw new Error("XR renderer did not bind the requested session");
       }
       const sameRenderer = boundRenderer === gl;
       boundRenderer = gl;
       if (!sameRenderer || snapshot.phase !== "presenting") publish("bound");
-      onAttached?.();
+      onAttached?.(session);
       return true;
     };
     const next = sessionReady.then((session) => {
+      // The stored tail always settles successfully; this caller still sees its own error.
       const chain = attachChains.get(gl) ?? Promise.resolve();
-      const operation = chain.then(() => run(session), () => run(session));
+      const operation = chain.then(() => run(session));
       attachChains.set(gl, operation.catch(() => undefined));
       return operation;
     });
@@ -153,17 +147,19 @@ export function createPendingSessionSlot(options: { onSessionEnd?: () => void } 
   }
 
   function end(generation = snapshot.generation): Promise<void> {
-    if (generation !== snapshot.generation) return Promise.resolve();
-    const session = snapshot.session;
+    if (generation !== snapshot.generation || snapshot.phase === "idle") return Promise.resolve();
+    const owner = sessionOwner;
+    sessionOwner = null;
     boundRenderer = null;
-    publish("idle", null, snapshot.generation + 1);
-    return session ? endOnce(session) : Promise.resolve();
+    // Block new immersive requests before this slot becomes idle. Native end
+    // runs asynchronously so the stage can still capture its live layout.
+    owner?.end();
+    publish("idle", null, generation + 1);
+    return owner?.retired ?? Promise.resolve();
   }
 
   return {
-    peek: () => snapshot.session,
     getSnapshot: () => snapshot,
-    subscribe,
     beginFromClick,
     attachToRenderer,
     markFrame,

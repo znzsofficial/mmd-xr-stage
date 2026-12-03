@@ -1,17 +1,19 @@
 import type { MmdRuntimeHandle } from "../mmdRuntime/mmdRuntime";
 import { transformRequiresPhysicsReseed } from "./mmdVrPhysicsReseed";
 import type { useMmdVrStore } from "../mmdVrStore";
+import type { SceneryId } from "../scenery/catalog";
+import { resolvePlacementHeight } from "../scenery/placementAreas";
 import { setObjectHeadingDegrees } from "./objectHeading";
 import type { createStageActors } from "./stageActors";
 
 type CommandQueues = Pick<ReturnType<typeof useMmdVrStore.getState>,
   "takeModelRemovals" | "takeVisibilityToggles" | "takeModelTransformRequests">;
-type MountedActors = Pick<ReturnType<typeof createStageActors>, "objects" | "putAway">;
-type ModelRuntime = Pick<MmdRuntimeHandle, "listModels" | "setModelVisible" | "setModelTransform">;
+type MountedActors = Pick<ReturnType<typeof createStageActors>, "objects" | "putAway" | "listModels">;
+type ModelRuntime = Pick<MmdRuntimeHandle, "setModelVisible" | "setModelTransform">;
 
 /** The current room drains one queue at a time: publish its changes before taking the next queue. */
 export function consumeRoomModelCommands(
-  queues: CommandQueues, actors: MountedActors, runtime: ModelRuntime,
+  scenery: SceneryId, queues: CommandQueues, actors: MountedActors, runtime: ModelRuntime,
   publishRemovals: () => void, publishEdits: (modelShown: boolean) => void,
 ): boolean {
   const removals = queues.takeModelRemovals();
@@ -28,7 +30,7 @@ export function consumeRoomModelCommands(
       if (object) {
         object.group.visible = !object.group.visible;
       } else {
-        const model = runtime.listModels().find(model => model.id === id);
+        const model = actors.listModels().find(model => model.id === id);
         if (model) {
           const visible = !model.visible;
           runtime.setModelVisible(id, visible);
@@ -41,26 +43,32 @@ export function consumeRoomModelCommands(
 
   const transforms = queues.takeModelTransformRequests();
   if (!transforms.length) return false;
-  const models = runtime.listModels();
+  const models = actors.listModels();
   let physicsReseedNeeded = false;
   for (const request of transforms) {
     const object = actors.objects.get(request.id);
     if (object) {
       if (request.reset) {
-        object.group.position.set(...object.defaultPosition);
-        object.group.scale.setScalar(1);
-        object.group.rotation.y = 0;
+        const [x, supportY, z] = object.defaultPosition;
+        const y = resolvePlacementHeight(scenery, x, z, supportY);
+        if (y !== null) object.group.position.set(x, y, z);
+        object.group.scale.setScalar(request.scale ?? 1);
+        setObjectHeadingDegrees(object.group, request.rotationY ?? 0);
+      } else {
+        if (request.scale != null) object.group.scale.setScalar(request.scale);
+        if (request.rotationY != null) setObjectHeadingDegrees(object.group, request.rotationY);
       }
-      if (request.scale != null) object.group.scale.setScalar(request.scale);
-      if (request.rotationY != null) setObjectHeadingDegrees(object.group, request.rotationY);
       continue;
     }
 
+    const index = models.findIndex(model => model.id === request.id);
+    if (index < 0) continue;
     if (request.reset) {
-      const index = models.findIndex(model => model.id === request.id);
+      const x = (index - (models.length - 1) / 2) * 1.1;
+      const z = 0;
+      const y = resolvePlacementHeight(scenery, x, z);
       runtime.setModelTransform(request.id, {
-        positionX: index >= 0 ? (index - (models.length - 1) / 2) * 1.1 : 0,
-        positionY: 0, positionZ: 0,
+        ...(y === null ? {} : { positionX: x, positionY: y, positionZ: z }),
         rotationX: 0, rotationY: request.rotationY ?? 0, rotationZ: 0,
         scale: request.scale ?? 1,
       });

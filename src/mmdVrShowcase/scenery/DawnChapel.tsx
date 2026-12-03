@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, OctahedronGeometry, Path, RepeatWrapping, Shape, ShapeGeometry, SRGBColorSpace, TextureLoader, type Texture } from 'three';
-import { CHAPEL, CHAPEL_BAYS, CHAPEL_DAIS, CHAPEL_PEWS, CHAPEL_PIERS } from './ChapelLayout';
+import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, OctahedronGeometry, RepeatWrapping, ShapeGeometry, SRGBColorSpace, TextureLoader, type Texture } from 'three';
+import { CHAPEL, CHAPEL_BAYS, CHAPEL_DAIS, CHAPEL_DOOR_LEAF, CHAPEL_GABLE_SEGMENTS, CHAPEL_LANCET,
+  CHAPEL_PEWS, CHAPEL_PIERS, CHAPEL_ROSE, chapelArch as arch, chapelGable } from './ChapelLayout';
 import { Batch, type Part } from './SceneryBatch';
 import { noPick } from './sceneryPaint';
 import { span } from './detailParts';
@@ -13,14 +14,6 @@ import { ChapelGlass } from './ChapelGlass';
 
 type V = Part['p'];
 const half=CHAPEL.width/2, end=CHAPEL.length/2;
-// A pointed transverse vault rises from each engaged pier. A shallow web
-// swells between the diagonal ribs, giving the ceiling depth even without shadows.
-function arch(side:number,t:number,z:number):V {
-  const a=t*Math.PI*.415;
-  return [side*(half-half*(1-Math.cos(a))/(1-Math.cos(Math.PI*.415))),
-    CHAPEL.shoulder+(CHAPEL.crown-CHAPEL.shoulder)*Math.sin(a)/Math.sin(Math.PI*.415),z];
-}
-
 class Surface {
   private pos:number[]=[]; private uv:number[]=[]; private colors:number[]=[]; private c=new Color();
   tri(points:V[],uv:number[][],tint='#ffffff'){
@@ -34,19 +27,18 @@ class Surface {
 function chapelSurfaces(){
   const shell=new Surface(),glass=new Surface();
   for(const side of [-1,1]){
-    const Y=CHAPEL.shoulder;
+    const Y=CHAPEL.shoulder,bayHalf=CHAPEL.bay/2;
     for(const z of CHAPEL_BAYS){
-      const x=side*half,w=.86,sill=1.17,spring=3.59,top=4.61;
+      const x=side*half,{half:w,sill,spring,top,edge}=CHAPEL_LANCET;
       const wall=(a:number,b:number,h1:number,h2:number,upper:number)=>{
         const pts:V[]=[[x,h1,z+a],[x,h2,z+b],[x,upper,z+b],[x,upper,z+a]];
         shell.quad(pts[0],pts[1],pts[2],pts[3],pts.map(q=>[q[2]/2,q[1]/3]));};
-      wall(-1.5,-w,0,0,Y);wall(w,1.5,0,0,Y);wall(-w,w,0,0,sill);
+      wall(-bayHalf,-w,0,0,Y);wall(w,bayHalf,0,0,Y);wall(-w,w,0,0,sill);
       const pt=(u:number,h:number):V=>[x,h,z+u];
       const uv=(u:number,h:number)=>[.5+u/(2*w),(h-sill)/(top-sill)];
-      const edge:[number,number][]=[[-w,sill],[w,sill],[w,spring]];
-      for(let j=1;j<=16;j++){const u=w*(1-j/8);edge.push([u,spring+(top-spring)*Math.sqrt(1-Math.abs(u/w))]);}
       for(let j=2;j<edge.length-1;j++)wall(edge[j+1][0],edge[j][0],edge[j+1][1],edge[j][1],Y);
       for(let j=0;j<edge.length;j++){const a=edge[j],b=edge[(j+1)%edge.length];glass.tri([pt(0,spring),pt(...a),pt(...b)],[uv(0,spring),uv(...a),uv(...b)]);}
+      // The shallow vault web swells between the diagonal ribs.
       for(let i=0;i<12;i++){
         const u=i/12,v=(i+1)/12;
         const web=(t:number,k:number)=>{const p=arch(side,t,z+k*1.5);p[1]+=.20*Math.sin(Math.PI*t)*Math.cos(Math.PI*k/2);return p;};
@@ -56,11 +48,8 @@ function chapelSurfaces(){
   }
   // Triangulate the actual gable outlines: the rose and the garden door are
   // apertures. Geometry behind the pane is visible from either side in stereo.
-  for(const z of [-end,end]){const outline=new Shape();outline.moveTo(-half,0);
-    if(z===end){outline.lineTo(-1.42,0);outline.lineTo(-1.42,2.78);outline.absarc(0,2.78,1.42,Math.PI,0,true);outline.lineTo(1.42,0);}
-    outline.lineTo(half,0);for(let i=0;i<=32;i++){const v=arch(i<=16?1:-1,i<=16?i/16:(32-i)/16,z);outline.lineTo(v[0],v[1]);}outline.closePath();
-    if(z<0){const hole=new Path();hole.absarc(0,4.91,1.72,0,Math.PI*2,true);outline.holes.push(hole);}
-    const g=new ShapeGeometry(outline,36),idx=g.index!,p=g.getAttribute('position');
+  for(const z of [-end,end]){
+    const g=new ShapeGeometry(chapelGable(z),CHAPEL_GABLE_SEGMENTS),idx=g.index!,p=g.getAttribute('position');
     for(let i=0;i<idx.count;i+=3){const pts=[0,1,2].map(j=>{const n=idx.getX(i+j);return [p.getX(n),p.getY(n),z] as V});shell.tri(pts,pts.map(q=>[q[0]/2,q[1]/3]));}g.dispose();}
   return {masonry:shell.finish(),lancets:glass.finish()};
 }
@@ -165,7 +154,8 @@ function fittings(){
       for(let k=0;k<5;k++){const b=k*Math.PI*2/5+i;flowers.push({p:[tip[0]+.039*Math.cos(b),tip[1]+.02,tip[2]+.039*Math.sin(b)],s:[.043,.066,.034],rx:.6*Math.cos(b),rz:.6*Math.sin(b),color:i%3?'#f8efd7':'#d7bcc2'});}
     }
     // The oak leaves swing out against the reveals, framing the view out.
-    box([sign*1.53,1.48,9.68],[.13,2.96,1.36],wood);
+    const leaf=CHAPEL_DOOR_LEAF;
+    box([sign*leaf.x,leaf.y,leaf.z],[leaf.w,leaf.h,leaf.d],wood);
     for(const z of [9.10,10.24])box([sign*1.45,1.51,z],[.055,2.81,.083],edgeWood);
     for(const y of [.23,1.08,2.76])box([sign*1.45,y,9.68],[.055,.094,1.26],edgeWood);
     round([sign*1.405,1.16,10.14],[.05,.18,.05],gold);
@@ -194,7 +184,7 @@ export function DawnChapel({shadows}:{shadows:boolean}){
     <Batch parts={p.blocks} name="chapel:joinery" casts={shadows}/><Batch parts={p.rounds} name="chapel:turnings" round casts={shadows}/>
     <Batch parts={p.ribs} name="chapel:ribs" round/><Batch parts={p.flowers} name="chapel:lilies" geometry={petal}/><Batch parts={p.lights} name="chapel:candlelight" geometry={petal} lit/>
     {maps.glass&&<mesh name="chapel:side-glass" geometry={surface.lancets} raycast={noPick}><ChapelGlass map={maps.glass}/></mesh>}
-    <group position={[0,4.91,-8.93]}>
+    <group position={[0,CHAPEL_ROSE.y,-8.93]}>
       {maps.rose&&<mesh name="chapel:rose-glass" raycast={noPick}><circleGeometry args={[1.74,80]}/><ChapelGlass map={maps.rose}/></mesh>}
       {([ [1.71,.053,'#aa9577'],[1.81,.086,shadowStone],[1.94,.070,capital] ] as const).map(([r,t,color])=><mesh key={r} position-z={t} raycast={noPick}><torusGeometry args={[r,t,8,80]}/><meshStandardMaterial color={color}/></mesh>)}
     </group>

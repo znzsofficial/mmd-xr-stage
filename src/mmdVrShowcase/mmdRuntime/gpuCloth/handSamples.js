@@ -1,5 +1,5 @@
 import {Vector3} from 'three';
-import {packSamples} from './faceSamples.js';
+import {packSamples} from './packSamples.js';
 
 // Area coverage, including large triangles whose centre and all three bones
 // miss a grip. Thin layers in the same bind-space cell share a representative;

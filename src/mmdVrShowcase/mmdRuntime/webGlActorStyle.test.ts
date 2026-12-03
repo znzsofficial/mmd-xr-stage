@@ -63,6 +63,19 @@ it('reuses WebGL style keys and the prewarmed PMX uniform table until disposal',
     expect(material.onBeforeCompile).toBe(hook);
     expect(dispose).not.toHaveBeenCalled();
 
+    const root = runtime.getModelRoot(modelId)!;
+    runtime.setModelVisible(modelId, false);
+    runtime.setModelTransform(modelId, { positionX: 3 });
+    runtime.prepareActorStyles!();
+    expect(root.visible).toBe(false);
+    runtime.setModelVisible(modelId, true);
+    runtime.prepareActorStyles!();
+    expect(runtime.getModelRoot(modelId)).toBe(root);
+    expect(root.position.x).toBe(3);
+    expect(runtime.styles!.read(modelId, file)?.mode).toBe('azurPromilia');
+    expect(material.customProgramCacheKey()).toBe(styleKey);
+    expect(dispose).not.toHaveBeenCalled();
+
     const other = compile(material, otherRenderer);
     expect(other.uniforms).not.toBe(styled.uniforms);
     material.dispose();

@@ -7,7 +7,8 @@ import {noPick} from '../sceneryPaint';
 import {moonShell} from './moonSurface';
 import {groveSites,reedCentre,reedGauge as reedGaugeUp,reedRadius,reedRelief,reedSeaLevel} from './reedBiosphere';
 import {surfaceGrain} from './surfaceGrain';
-import {sunDirection,type Moon} from './windAtlas';
+import {sunDirection} from './planetLight';
+import type {Moon} from './windAtlas';
 import {ReedSkimmers} from './ReedSkimmers';
 
 const vert=`attribute float bed;attribute float canopy;varying vec3 pt,n,eye;varying float height,underTree;

@@ -82,6 +82,30 @@ it('a static PMX with an incomplete arm has a rotation-only wrist; recall follow
   model.root.position.x -= 2; pose.dispose(); compare(model, rest); model.update(1, edit); compare(model, rest); disposeMmdModel(model);
 });
 
+it.each([
+  ['RightHand','rightHand',false], ['RightElbow','rightHand',true], ['RightArm','rightHand',true],
+  ['LeftKnee','leftFoot',true], ['Neck','head',true], ['Pelvis','pelvis',false],
+] as const)('keeps a %s track shared by two bones out of independent controls', async (name,key,rotatable) => {
+  const {model,orig}=await actor(false);
+  // Distinct display/English names do not disambiguate a shared authored track.
+  at(model,'Cloth').userData.mmdBoneName=name;
+  const pose=createPoseSolver(model,orig,.71);
+  try {
+    expect(pose.keys.includes(key)).toBe(rotatable);
+    expect(pose.move(key,new Vector3(2,1,0))).toBe(false);
+    expect(pose.bend(key,.4)).toBe(false);
+    if(key==='rightHand')expect(pose.pinWrist(key,true)).toBe(false);
+    expect(pose.rotate(key,'z',.32)).toBe(rotatable);
+    expect(pose.canPreset('allFours')).toBe(false);
+    expect(pose.canMove('leftHand')).toBe(true);
+    model.update(.71,edit);
+    if(rotatable){
+      const tip=key==='head'?'Head':key==='leftFoot'?'LeftFoot':'RightHand';
+      close(pose.points()[key]!,xyz(model,tip));
+    }
+  } finally {pose.restore();disposeMmdModel(model);}
+});
+
 it('pelvis turns respect planted straight legs, then turn normally after sitting; the head and knees still swivel', async () => {
   const model = await new ThreeMmdLoader().loadModel(poseFixture().pmx), pose = createPoseSolver(model, null, 0);
   for (const side of ['left','right'] as const) {

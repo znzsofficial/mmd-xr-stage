@@ -11,7 +11,7 @@ import {makeSilkSpool,ribbonPenOutlet} from './festival/drawingToyModels';
 import {createRibbonInk} from './festival/RibbonPen';
 import {TOYS} from './propCatalog';
 import {mountScreenWristCue} from './screenWristCue';
-import {requestScreenWristUse,useStagePlay} from './stagePlay';
+import {giveScreenToy,requestScreenWristUse,useStagePlay} from './stagePlay';
 import {poseWristToy} from './wristSocket';
 
 vi.mock('../pose/PoseControls',()=>({PoseScreenControls:()=>null}));
@@ -46,7 +46,11 @@ it('draws from a selected actor’s visible winding eye and never transfers a pe
     await act(()=>{choice.value='ribbonPen';choice.dispatchEvent(new Event('change',{bubbles:true}));});
     expect(key(label)).toBeUndefined();expect(key(t('propLeft'))?.disabled).toBe(true);
     await click(t('propRight'));tick();expect(visibleStrips()).toBe(0);
+    await act(()=>play().adjust(15,1,30));
+    const fitted=play().character;
     await click(label);
+    await act(()=>giveScreenToy('a','ribbonPen','right',room));
+    expect(play().character).toBe(fitted); // same wrist leaves both the fit and the pending stroke intact
     // The button can't cache its own ray. Move the evaluated wrist BETWEEN
     // click and render. The first woven row starts at the eye of the real reel.
     bone.rotateY(.37);tick();const eye=reel.localToWorld(new Vector3(...ribbonPenOutlet.position));

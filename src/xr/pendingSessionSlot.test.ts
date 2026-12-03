@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WebGLRenderer } from "three";
+import { hasRetiringImmersiveSession } from "./immersiveSessionRetirement";
 import { createPendingSessionSlot } from "./pendingSessionSlot";
 
 function deferred<T>() {
@@ -62,7 +63,7 @@ describe("XR entry ownership", () => {
     await presentation;
     expect(presented).toHaveBeenCalledWith(session);
     expect(slot.getSnapshot().phase).toBe("presenting");
-    expect(slot.peek()).toBe(session);
+    expect(slot.getSnapshot().session).toBe(session);
   });
 
   it("serializes and deduplicates binding for StrictMode remounts", async () => {
@@ -126,6 +127,7 @@ describe("XR entry ownership", () => {
     const rejected = expect(oldAttach).rejects.toMatchObject({ name: "AbortError" });
     await slot.end();
     await rejected;
+    expect(hasRetiringImmersiveSession()).toBe(false);
     const next = sessionFixture();
     request.mockResolvedValueOnce(next);
     await slot.beginFromClick();
@@ -134,7 +136,7 @@ describe("XR entry ownership", () => {
     await creatingRejected;
     expect(old.end).toHaveBeenCalledOnce();
     expect(oldRenderer.xr.setSession).not.toHaveBeenCalled();
-    expect(slot.peek()).toBe(next);
+    expect(slot.getSnapshot().session).toBe(next);
   });
 
   it("rejects presentation when the headset ends a session before Canvas binds", async () => {
@@ -152,22 +154,43 @@ describe("XR entry ownership", () => {
     expect(session.end).not.toHaveBeenCalled();
   });
 
-  it("does not notify a new entry when an old session finishes ending", async () => {
+  it("blocks requests until the acquired session really ends, even when end() rejects", async () => {
     const old = sessionFixture();
     const next = sessionFixture();
     const ending = deferred<void>();
-    old.end.mockImplementation(() => ending.promise.then(() => old.dispatchEvent(new Event("end"))));
+    old.end.mockReturnValue(ending.promise);
     const ended = vi.fn();
     const slot = createPendingSessionSlot({ onSessionEnd: ended });
     request.mockResolvedValueOnce(old).mockResolvedValueOnce(next);
     await slot.beginFromClick();
-    const pendingEnd = slot.end();
-    await slot.beginFromClick();
-    ending.resolve();
-    await pendingEnd;
-    expect(slot.peek()).toBe(next);
-    expect(ended).not.toHaveBeenCalled();
-    expect(next.end).not.toHaveBeenCalled();
+    try {
+      const busy = { name: "InvalidStateError" };
+      await expect(slot.beginFromClick()).rejects.toMatchObject(busy);
+      const pendingEnd = slot.end();
+      expect(slot.getSnapshot().phase).toBe("idle");
+      expect(hasRetiringImmersiveSession()).toBe(true);
+      await expect(slot.beginFromClick()).rejects.toMatchObject(busy);
+      await expect(createPendingSessionSlot().beginFromClick()).rejects.toMatchObject(busy);
+      expect(request).toHaveBeenCalledOnce();
+      expect(old.end).toHaveBeenCalledOnce();
+
+      ending.reject(new Error("End request failed"));
+      await ending.promise.catch(() => {});
+      expect(hasRetiringImmersiveSession()).toBe(true);
+      old.dispatchEvent(new Event("end"));
+      await pendingEnd;
+      expect(hasRetiringImmersiveSession()).toBe(false);
+
+      await slot.beginFromClick();
+      old.dispatchEvent(new Event("end"));
+      expect(slot.getSnapshot().session).toBe(next);
+      expect(ended).not.toHaveBeenCalled();
+      expect(next.end).not.toHaveBeenCalled();
+    } finally {
+      old.dispatchEvent(new Event("end"));
+      ending.resolve();
+      await slot.end();
+    }
   });
 
   it("fails when setSession resolves without presenting the requested session", async () => {

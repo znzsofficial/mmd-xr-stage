@@ -4,7 +4,7 @@ import {useEffect,useLayoutEffect,useMemo} from 'react';
 import {Color,CustomBlending,Float32BufferAttribute,InstancedBufferAttribute,InstancedBufferGeometry,OneMinusSrcAlphaFactor,RepeatWrapping,SrcAlphaFactor,Vector3} from 'three';
 import {noPick} from '../../sceneryPaint';
 import {useBakedSurface} from '../../useBakedSurface';
-import {sunDirection} from '../windAtlas';
+import {sunDirection} from '../planetLight';
 import {sampleLongitude,skySpace} from './skySpace';
 import belts from './storm-belts.webp';
 

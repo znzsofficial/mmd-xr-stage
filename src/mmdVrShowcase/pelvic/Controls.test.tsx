@@ -211,6 +211,17 @@ it('places the automatic stand directly and holds its controls and monitor in pl
     await click('对位与测量');expect([...host.querySelectorAll('option')].map(o=>o.text)).toEqual(['入口方向','棒身位置']);
     expect(button('释放到宫腔')).toBeUndefined();await click('精液存量与容量');await click('目标：宫腔');expect(host.textContent).toContain('宫腔 · 1 / 16');
     expect(pelvic().byAsset.a.fluid).toEqual({vaginal:0,fantasyUterine:1});
+    const capacity=()=>host.querySelector<HTMLInputElement>('input[aria-label="容量"]')!;
+    const previousSlider=capacity(),empty=button('清空此处');
+    await act(()=>{
+      usePelvic.setState(s=>({byAsset:{...s.byAsset,a:{...s.byAsset.a,fluid:{vaginal:2,fantasyUterine:1}}}}));
+      empty.dispatchEvent(new Event('pointerdown',{bubbles:true}));
+      patchPelvic('a',{container:'vaginal'});patchPelvic('a',{container:'fantasyUterine'});
+    });
+    expect(capacity()).not.toBe(previousSlider);
+    expect(button('清空此处')).toBe(empty);
+    await act(()=>empty.click());expect(pelvic().byAsset.a.fluid).toEqual({vaginal:2,fantasyUterine:1});
+    await click('清空此处');expect(pelvic().byAsset.a.fluid).toEqual({vaginal:2,fantasyUterine:0});
   }finally{await act(()=>root.unmount());}
 });
 

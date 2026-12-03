@@ -1,5 +1,5 @@
 import { listMmdModels, listMmdMotions, listMmdObjects, relativePath } from "./folderFiles";
-import { createCompanionIndex } from "./assetPaths";
+import { createCompanionIndex, localGltfReference } from "./assetPaths";
 
 export type ImportIssue = { kind: "missing" | "ambiguous" | "fallback" | "invalid"; file: string; reference: string };
 export type ImportReport = { models: number; motions: number; objects: number; textures: number; issues: ImportIssue[] };
@@ -55,8 +55,10 @@ export async function inspectAssets(files: readonly File[], signal?: AbortSignal
       let references: string[];
       if (/\.gltf$/i.test(file.name)) {
         const json = JSON.parse(await file.text());
-        references = [...(json.buffers ?? []), ...(json.images ?? [])].map((entry) => entry.uri).filter((uri): uri is string => typeof uri === "string" && !/^(data:|https?:)/i.test(uri))
-          .map((uri) => { try { return decodeURIComponent(uri.split(/[?#]/)[0]); } catch { return uri; } });
+        references = [...(json.buffers ?? []), ...(json.images ?? [])]
+          .filter((entry) => typeof entry.uri === "string")
+          .map((entry) => localGltfReference(entry.uri))
+          .filter((reference): reference is string => reference !== null);
       } else references = await readModelTextureReferences(file);
       signal?.throwIfAborted();
       for (const reference of references) {

@@ -9,7 +9,7 @@ import type {LoadFloorBackend} from './mmdVrShowcase/xr/floorBackend';
 const query=new URLSearchParams(location.search);
 openStageLink(query);
 // Import only after the player chooses the WebGPU floor or follows its link.
-const loadFloorBackend:LoadFloorBackend = ()=>import('../scripts/webgpu-actor/stage-host.jsx').then(m=>m.startGameFloor);
+const loadFloorBackend:LoadFloorBackend = ()=>import('./mmdVrShowcase/xr/webgpu/stage-host').then(m=>m.startGameFloor);
 
 const stopColorSchemeSync = initializeBrowserColorScheme();
 if (import.meta.hot) import.meta.hot.dispose(stopColorSchemeSync);

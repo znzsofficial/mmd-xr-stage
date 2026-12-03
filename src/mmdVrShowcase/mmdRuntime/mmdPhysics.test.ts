@@ -34,8 +34,8 @@ describe("XR collider physics regression", () => {
     ]);
     const step = vi.fn((_context: MmdPhysicsStepContext) => ({ simulated: true }));
     const base = { name: "bullet", disabled: false, disposed: false, step, debugPhysicsContactsForRigidBodyRange: query };
-    const hand = createControllerColliderPhysicsBackend(base, () => Array.from({ length: 12 }, () => identity), 0.035);
-    const controller = createControllerColliderPhysicsBackend(hand, () => [identity, identity], 0.08);
+    const hand = createControllerColliderPhysicsBackend(base, () => Array.from({ length: 12 }, () => identity), { radius: 0.035 });
+    const controller = createControllerColliderPhysicsBackend(hand, () => [identity, identity], { radius: 0.08 });
     const input = context();
     controller.step(input);
     const output = step.mock.calls[0][0];
@@ -54,8 +54,10 @@ describe("XR collider physics regression", () => {
     const feed=createPropColliderFeed(),m=feed.getMatrices().map(x=>new Float32Array(x.elements));
     const step=vi.fn((_context:MmdPhysicsStepContext)=>({simulated:true}));
     const range=vi.fn(()=>[{rigidBodyIndexA:0,rigidBodyIndexB:29}]); // model -> first prop
-    const prop=createControllerColliderPhysicsBackend({name:'native',disabled:false,disposed:false,step,debugPhysicsContactsForRigidBodyRange:range} as MmdPhysicsBackend,
-      ()=>m,2,undefined,.5,0,propColliderShape,'prop');
+    const base = { name: 'native', disabled: false, disposed: false, step, debugPhysicsContactsForRigidBodyRange: range };
+    const prop = createControllerColliderPhysicsBackend(base, () => m, {
+      radius: 2, friction: .5, restitution: 0, makeShape: propColliderShape, family: 'prop',
+    });
     const hand=createControllerColliderPhysicsBackend(prop,()=>Array(12).fill(identity)),controller=createControllerColliderPhysicsBackend(hand,()=>[identity,identity]);
     const c=context(),rigidBodies=Array.from({length:15},(_,i)=>({...c.rigidBodies![0],index:i,collisionGroup:i,collisionMask:0}));
     controller.step({...c,rigidBodies});const all=step.mock.lastCall![0].rigidBodies!;
@@ -72,7 +74,7 @@ describe("XR collider physics regression", () => {
     const step = vi.fn((_context: MmdPhysicsStepContext) => ({ simulated: true }));
     const matrix = new Float32Array([2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 7, 8, 9, 1]);
     let radius = 0.16;
-    const backend = createControllerColliderPhysicsBackend({ name: "bullet", disabled: false, disposed: false, step }, () => [matrix], () => radius);
+    const backend = createControllerColliderPhysicsBackend({ name: "bullet", disabled: false, disposed: false, step }, () => [matrix], { radius: () => radius });
     backend.step(context());
     expect([...step.mock.calls[0][0].inputWorldMatricesColumnMajor!.slice(-16)]).toEqual([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 7, 8, 9, 1]);
     expect(step.mock.calls[0][0].rigidBodies?.[2].shape.size).toEqual([0.16, 0.16, 0.16]);

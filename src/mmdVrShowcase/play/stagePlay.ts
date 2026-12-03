@@ -5,9 +5,10 @@ import { TOYS, hasToyStation, shelfToys, type Hand, type Toy } from './propCatal
 
 export type { Hand, Toy, StoryRoom } from './propCatalog';
 export { isStoryRoom } from './propCatalog';
+export type HeldToy = { toy:Toy; hand:Hand };
 export type CharacterToy = { assetId:string; toy:Toy; hand:Hand; tilt:number; inset:number; turn:number };
 export type StandToy = { assetId:string; toy:'dildo' };
-type Owners = { held:{toy:Toy; hand:Hand}|null; character:CharacterToy|null; stand:StandToy|null };
+type Owners = { held:HeldToy|null; character:CharacterToy|null; stand:StandToy|null };
 export const ownerOf = (s:Owners) => s.held ?? s.character ?? s.stand;
 export const canUseGrip = (s:Owners,toy:Toy,hand:Hand,room:SceneryId) =>
   s.held?.toy===toy && s.held.hand===hand && (TOYS[toy].portable===true || hasToyStation(toy,room));
@@ -53,7 +54,9 @@ export const useStagePlay = create<Play>((set,get)=>{
     },
     give:(assetId,hand)=>{
       const {held,character}=get();
-      const toy=held?.toy??(character?.assetId===assetId?character.toy:null);
+      const carrier=character?.assetId===assetId?character:null;
+      if(carrier?.hand===hand)return;
+      const toy=held?.toy??carrier?.toy;
       // Its player keeps the transmitter. bindRemoteEgg assigns the separate receiver.
       if(toy && toy!=='remoteEgg')set({held:null,stand:null,character:{assetId,hand,toy,tilt:0,inset:0,turn:0}});
     },

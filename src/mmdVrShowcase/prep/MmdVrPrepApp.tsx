@@ -1,19 +1,18 @@
 import {DeviceSettings} from './DeviceSettings';
 import { PrepIcon } from "./PrepIcon";
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { useLanguageStore, type TranslationKey } from "../../languageStore";
 import { collectFilesFromDataTransfer, relativePath } from "../../mmdImport/folderFiles";
 import { getXrSystem } from "../../xr";
 import { MmdVrOverlay } from "../MmdVrOverlay";
 import { MusicPicker } from '../music/MusicPicker';
-import { useStageMusic } from '../music/stageMusic';
 import { enterScreen } from '../screen/enterScreen';
 import { clearBackpack, syncBackpackFiles, useBackpack } from "../backpack/store";
 import { requestMmdVrEnter } from "../xr/requestMmdVrEnter";
 import { useMmdVrStore } from "../mmdVrStore";
 import { SceneryLaunchPicker } from './SceneryLaunchPicker';
 import { expandAssetFiles, AssetImportError, IMPORT_LIMITS, type ArchiveEncoding, type ImportProgress } from "../../mmdImport/importArchive";
-import { bindCompanion, mergeAssetFiles } from "../../mmdImport/assetPaths";
+import { bindCompanion, isRepairOnlyFile, listCompanionBindings, mergeAssetFiles, unbindCompanion, type CompanionBinding } from "../../mmdImport/assetPaths";
 import { inspectAssets, type ImportReport } from "../../mmdImport/inspectAssets";
 import { downloadPerformanceReport, samePagePair, useLastPerformanceReport } from "../diagnostics/performanceReport";
 import {supportsWebgpuRoom,usesFloorBackend,type LoadFloorBackend} from '../xr/floorBackend';
@@ -29,9 +28,24 @@ const CATALOG_GROUPS = [
   { kind: "motion", label: "mmdVrPrepMotions" },
 ] as const;
 
+function exceedsBackpackBudget(files: readonly File[]) {
+  return files.length > IMPORT_LIMITS.entries || files.reduce((sum, file) => sum + file.size, 0) > IMPORT_LIMITS.totalBytes;
+}
+
+function withoutRetiredRepairFiles(files: readonly File[], retired: readonly CompanionBinding[]) {
+  const unused = new Set(retired.map(binding => binding.file).filter(isRepairOnlyFile));
+  if (!unused.size) return [...files];
+  const removals = new Set(retired);
+  for (const binding of listCompanionBindings(files)) {
+    if (!removals.has(binding)) unused.delete(binding.file);
+  }
+  return files.filter(file => !unused.has(file));
+}
+
 export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRenderer='webgl'}:{showOverlay?:boolean;loadFloorBackend?:LoadFloorBackend;initialFloorRenderer?:'webgpu'|'webgl'} = {}) {
   const t = useLanguageStore((state) => state.t);
   const phase = useMmdVrStore((state) => state.phase);
+  const xrOverlayOpen = useMmdVrStore(state => state.overlayOpen && state.presentation === "xr");
   const screenFailed = useMmdVrStore(state=>state.presentation==='screen'&&state.phase==='error');
   const assetLoad = useMmdVrStore((state) => state.assetLoad);
   const savedStage = useMmdVrStore((state) => state.savedStage);
@@ -45,14 +59,17 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
   const [floorRenderer,setFloorRenderer]=useState(initialFloorRenderer);
   const prefs = useMmdVrStore((state) => state.prefs);
   const floor=useFloorBackend(supportsWebgpuRoom(prefs.scenery) && floorRenderer==='webgpu'?loadFloorBackend:undefined);
+  const prepInert = showOverlay && (xrOverlayOpen || floor.phase !== null);
   const setPrefs = useMmdVrStore((state) => state.setPrefs);
 
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const repairInputRef = useRef<HTMLInputElement | null>(null);
-  const repairTargetRef = useRef<{ file: File; reference: string } | null>(null);
+  const repairTargetRef = useRef<{ model: File; reference: string; previous?: CompanionBinding } | null>(null);
   const importAbortRef = useRef<AbortController | null>(null);
   const importGenerationRef = useRef(0);
+  const xrLaunchRef = useRef<HTMLButtonElement | null>(null);
+  const screenLaunchRef = useRef<HTMLButtonElement | null>(null);
 
   const [importing, setImporting] = useState(false);
   const [importProgress, setImportProgress] = useState<ImportProgress | null>(null);
@@ -68,6 +85,7 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
   const catalog = useMemo(() => CATALOG_GROUPS.map(({ kind, label }) => ({
     label, items: entries.filter(entry => entry.kind === kind),
   })), [entries]);
+  const repairs = useMemo(() => listCompanionBindings(files), [files]);
 
   const inUse = useMemo(() => {
     const referenced = new Set<File>();
@@ -87,6 +105,15 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
     }
     return referenced;
   }, [savedStage, layouts, bindings]);
+
+  useLayoutEffect(() => {
+    if (prepInert) return;
+    const launcher = xrLaunchRef.current;
+    xrLaunchRef.current = null;
+    if (!launcher) return;
+    const target = launcher.isConnected && !launcher.disabled ? launcher : screenLaunchRef.current;
+    target?.focus({ preventScroll: true });
+  }, [prepInert]);
 
   useEffect(() => {
     const input = folderInputRef.current;
@@ -127,7 +154,7 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
 
   function ingest(nextFiles: File[]) {
     const merged = mergeAssetFiles(useBackpack.getState().files, nextFiles);
-    if (merged.files.length > IMPORT_LIMITS.entries || merged.files.reduce((sum, file) => sum + file.size, 0) > IMPORT_LIMITS.totalBytes) {
+    if (exceedsBackpackBudget(merged.files)) {
       throw new AssetImportError("limit", nextFiles[0]?.name ?? "");
     }
     if (merged.accepted.length) publishFiles(merged.files);
@@ -135,7 +162,11 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
   }
 
   function removeImportedFile(target: File) {
-    publishFiles(useBackpack.getState().files.filter((file) => file !== target));
+    const current = useBackpack.getState().files;
+    const retired = listCompanionBindings(current).filter(binding => binding.model === target || binding.file === target);
+    const next = withoutRetiredRepairFiles(current, retired).filter(file => file !== target);
+    retired.forEach(unbindCompanion);
+    publishFiles(next);
   }
 
   function onFilesChange(event: ChangeEvent<HTMLInputElement>) {
@@ -222,8 +253,8 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
   function clearImports() {
     importAbortRef.current?.abort();
     importGenerationRef.current += 1;
+    listCompanionBindings(useBackpack.getState().files).forEach(unbindCompanion);
     clearBackpack();
-    useStageMusic.getState().select(null);
     repairTargetRef.current = null;
     setCheckingAssets(false);
     setReport(null);
@@ -234,28 +265,42 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
     useMmdVrStore.setState({ savedStage: null, resumeStage: null });
   }
 
+  function chooseResource(model: File, reference: string, previous?: CompanionBinding) {
+    repairTargetRef.current = { model, reference, previous };
+    repairInputRef.current?.click();
+  }
+
+  function removeRepair(binding: CompanionBinding) {
+    const current = useBackpack.getState().files;
+    const next = withoutRetiredRepairFiles(current, [binding]);
+    unbindCompanion(binding);
+    publishFiles(next);
+  }
+
   function repairResource(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     const target = repairTargetRef.current;
     event.target.value = "";
     repairTargetRef.current = null;
     const current = useBackpack.getState().files;
-    if (!file || !target || !current.includes(target.file)) return;
-    if (
-      file.size > IMPORT_LIMITS.fileBytes ||
-      current.length >= IMPORT_LIMITS.entries ||
-      current.reduce((n, f) => n + f.size, 0) + file.size > IMPORT_LIMITS.totalBytes
-    ) {
+    if (!file || !target || !current.includes(target.model)) return;
+    const { previous } = target;
+    if (previous && !listCompanionBindings(current).includes(previous)) return;
+    const next = previous ? withoutRetiredRepairFiles(current, [previous]) : [...current];
+    if (!next.includes(file)) next.push(file);
+    if (file.size > IMPORT_LIMITS.fileBytes || exceedsBackpackBudget(next)) {
       setImportError({ key: "importTooLarge", detail: file.name });
       return;
     }
-    bindCompanion(target.file, target.reference, file);
-    publishFiles([...current, file]);
+    bindCompanion(target.model, target.reference, file, { repairOnly: !current.includes(file) });
+    setImportError(null);
+    publishFiles(next);
   }
 
   const candidate=(resume=false)=>floorRenderer==='webgpu'&&floor.enabled&&usesFloorBackend(prefs.scenery,resume,savedStage?.scenery);
-  function enterVr(resume = false) {
+  function enterVr(launcher: HTMLButtonElement, resume = false) {
     if(floor.phase||floor.retiring)return;
+    xrLaunchRef.current = launcher;
     if(candidate(resume)){floor.enter(resume);return;}
     void requestMmdVrEnter({ t, assets: [], resume });
   }
@@ -280,7 +325,7 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
   const requestedRefresh = prefs.frameRatePref === "auto" ? t("prepQualityDeviceDefault") : `${prefs.frameRatePref} Hz`;
 
   return (
-    <><div className="stage-app" inert={floor.phase!==null}>
+    <><div className="stage-app" inert={prepInert}>
       <header className="stage-header">
         <div className="stage-brand">
           <div className="stage-brand-badge" aria-hidden="true">
@@ -307,13 +352,13 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
           <h1 className="stage-intro-title" id="stage-intro-title">{t("mmdVrPrepTitle")}</h1>
           <SceneryLaunchPicker scenery={prefs.scenery} onChange={scenery => setPrefs({ scenery })} />
           <div className="stage-launch-row">
-            <button type="button" className="stage-btn stage-btn-secondary stage-btn-lg" disabled={importing || checkingAssets || viewingDisabled} onClick={enterScreen}>
+            <button ref={screenLaunchRef} type="button" className="stage-btn stage-btn-secondary stage-btn-lg" disabled={importing || checkingAssets || viewingDisabled} onClick={enterScreen}>
               <PrepIcon name="screen" /><span>{t('screenWatch')}</span>
             </button>
-            <button type="button" className="stage-btn stage-btn-primary stage-btn-lg" data-xr-backend={candidate()?'webgpu':'webgl'} disabled={entryDisabled||(candidate()&&floor.loading)} onClick={() => enterVr(false)}>
+            <button type="button" className="stage-btn stage-btn-primary stage-btn-lg" data-xr-backend={candidate()?'webgpu':'webgl'} disabled={entryDisabled||(candidate()&&floor.loading)} onClick={event => enterVr(event.currentTarget)}>
               <PrepIcon name="headset" size={21} /><span>{phase === "entering" ? t("settingsMmdVrEntering") : t("stageRestart")}</span><PrepIcon name="arrow" size={17} />
             </button>
-            {savedStage && <button type="button" className="stage-btn stage-btn-secondary stage-btn-lg stage-continue" data-xr-backend={candidate(true)?'webgpu':'webgl'} disabled={entryDisabled||(candidate(true)&&floor.loading)} aria-describedby="stage-resume-note" onClick={() => enterVr(true)}>
+            {savedStage && <button type="button" className="stage-btn stage-btn-secondary stage-btn-lg stage-continue" data-xr-backend={candidate(true)?'webgpu':'webgl'} disabled={entryDisabled||(candidate(true)&&floor.loading)} aria-describedby="stage-resume-note" onClick={event => enterVr(event.currentTarget, true)}>
               <PrepIcon name="play" /><span>{t("stageContinue")}</span>
             </button>}
           </div>
@@ -468,12 +513,11 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
                           <button
                             type="button"
                             className="stage-btn stage-btn-sm stage-btn-secondary"
+                            aria-label={`${t("importBindResource")}: ${issue.file} · ${issue.reference}`}
                             disabled={importing}
                             onClick={() => {
-                              const model = files.find((file) => relativePath(file) === issue.file);
-                              if (!model) return;
-                              repairTargetRef.current = { file: model, reference: issue.reference };
-                              repairInputRef.current?.click();
+                              const model = entries.find(entry => entry.path === issue.file)?.file;
+                              if (model) chooseResource(model, issue.reference);
                             }}
                           >
                              <PrepIcon name="link" size={15} />
@@ -511,6 +555,29 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
                 </ul>
               </details>
             ))}
+            {repairs.length > 0 && (
+              <ul className="stage-issues-list">
+                {repairs.map(binding => {
+                  const { model, reference, file } = binding;
+                  const path = relativePath(model);
+                  const target = `${path} · ${reference}`;
+                  return <li key={JSON.stringify([path, reference])} className="stage-issue-item">
+                    <div className="stage-tile-info" title={`${file.name} · ${target}`}>
+                      <div className="stage-tile-name">{file.name}</div>
+                      <div className="stage-tile-path">{target}</div>
+                    </div>
+                    <div className="stage-drop-actions">
+                      <button type="button" className="stage-btn stage-btn-sm stage-btn-secondary" aria-label={`${t("importBindResource")}: ${target}`} disabled={importing} onClick={() => chooseResource(model, reference, binding)}>
+                        <PrepIcon name="link" size={15} /><span>{t("importBindResource")}</span>
+                      </button>
+                      <button type="button" className="stage-btn-icon stage-tile-remove" aria-label={`${t("settingsMmdVrRemoveModel")}: ${file.name} (${target})`} onClick={() => removeRepair(binding)}>
+                        <PrepIcon name="trash" size={16} />
+                      </button>
+                    </div>
+                  </li>;
+                })}
+              </ul>
+            )}
           </section>
 
           <details className="stage-settings">
@@ -580,7 +647,7 @@ export function MmdVrPrepApp({showOverlay=true,loadFloorBackend,initialFloorRend
 
     </div>{showOverlay && <MmdVrOverlay xrHost={floor.phase!==null &&
       <div role="dialog" aria-modal="true" aria-label={t('settingsMmdVrShowcase')} className="xr-stage-overlay" style={stageHudVars} data-xr-host="webgpu" data-phase={floor.phase}>
-        <div className="xr-stage-hud"><button type="button" className="xr-stage-exit" onClick={floor.stop}>{t('settingsVrDesktopExit')}</button></div>
+        <div className="xr-stage-hud"><button type="button" className="xr-stage-exit" autoFocus onClick={floor.stop}>{t('settingsVrDesktopExit')}</button></div>
       </div>}/>}</>
   );
 }

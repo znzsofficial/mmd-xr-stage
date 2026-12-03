@@ -7,10 +7,24 @@ import {DEFAULT_BODY_PROFILE,type BodyProfile} from './data';
 import {action,editorControls,mainPages,pageTitle,parentPage,type Page} from './editor/controls';
 import {lactationRows} from './editor/lactationPages';
 import {shapeRows} from './editor/shapePages';
-import {beginBodyPreview,cancelBodyPreview,disableBodyState,commitBodyPreview,inspectBody,patchBodyPreview,useBodyState} from './store';
+import {beginBodyPreview,cancelBodyPreview,disableBodyState,commitBodyPreview,inspectBody,patchBodyPreview,restoreBodyProfile,useBodyState} from './store';
 
 export type BodyActor = {assetId:string;runtimeId:string};
 export type BodyEditorEntry = {initialSection?:typeof mainPages[number];backLabel?:string};
+
+function previousBodyValues(before:BodyProfile,after:BodyProfile):Partial<BodyProfile>{
+  const previous:Partial<BodyProfile>={};
+  function remember<K extends keyof BodyProfile>(key:K){
+    if(before[key]!==after[key])previous[key]=before[key];
+  }
+  for(const key of Object.keys(DEFAULT_BODY_PROFILE) as (keyof BodyProfile)[])remember(key);
+  // Undoing an on/off change restores the supply from before that mode change.
+  if(previous.lactating!==undefined){
+    previous.left=before.left;
+    previous.right=before.right;
+  }
+  return previous;
+}
 
 export function useBodyEditor({assetId,runtimeId,initialSection='chest',backLabel}:BodyActor&BodyEditorEntry) {
   const zh=useLanguageStore(s=>s.language==='zh');
@@ -18,7 +32,7 @@ export function useBodyEditor({assetId,runtimeId,initialSection='chest',backLabe
   const l=(cn:string,en:string)=>zh?cn:en;
   const [page,setPage]=useState<Page>(initialSection),[fitParent,setFitParent]=useState<Page>('more');
   const [morphPage,setMorphPage]=useState(0);
-  const [undo,setUndo]=useState<{kind:'save'|'clear';previous:BodyProfile|undefined}|null>(null);
+  const [undo,setUndo]=useState<{kind:'save'|'clear';previous:Partial<BodyProfile>|undefined}|null>(null);
   const [feedback,setFeedback]=useState<'discarded'|'restored'|null>(null);
   const saved=useBodyState(s=>s.byAsset[assetId]);
   const draft=useBodyState(s=>s.draft?.assetId===assetId?s.draft.value:null);
@@ -61,7 +75,12 @@ export function useBodyEditor({assetId,runtimeId,initialSection='chest',backLabe
     }
   };
   const ui=editorControls(l,saved,draft,go,patch);
-  const disable=()=>{if(!canEditNow()||!saved)return;disableBodyState(assetId);setUndo({kind:'clear',previous:saved});setFeedback(null);setPage('chest');};
+  const disable=()=>{
+    const current=useBodyState.getState(),previous=current.byAsset[assetId];
+    if(!canEditNow()||!previous||current.draft)return;
+    disableBodyState(assetId);
+    setUndo({kind:'clear',previous});setFeedback(null);setPage('chest');
+  };
   function rows():Row[]{
     switch(page){
       case 'more':
@@ -77,14 +96,16 @@ export function useBodyEditor({assetId,runtimeId,initialSection='chest',backLabe
   if(draft){
     footer.push(action(l('放弃改动','Discard changes'),()=>{if(canEditNow()){cancelBodyPreview(assetId);setFeedback('discarded');}}),action(l('保存到角色','Save to actor'),()=>{
       const current=useBodyState.getState();if(!canEditNow()||current.draft?.assetId!==assetId)return;
-      setUndo({kind:'save',previous:current.byAsset[assetId]});setFeedback(null);commitBodyPreview(assetId);
+      const saved=current.byAsset[assetId];
+      const previous=saved?previousBodyValues(saved,current.draft.value):undefined;
+      commitBodyPreview(assetId);
+      setUndo({kind:'save',previous});setFeedback(null);
     },{primary:true}));
   }else if(undo){
     footer.push(action(undo.kind==='clear'?l('撤销清除','Undo clear'):l('撤销保存','Undo save'),()=>{
-      if(!canEditNow())return;
+      if(!canEditNow()||useBodyState.getState().draft)return;
       if(!undo.previous)disableBodyState(assetId);
-      else if(start()){patchBodyPreview(assetId,undo.previous);commitBodyPreview(assetId);}
-      else return;
+      else if(Object.keys(undo.previous).length)restoreBodyProfile(assetId,undo.previous);
       setUndo(null);setFeedback('restored');
     },{quiet:true}));
   }

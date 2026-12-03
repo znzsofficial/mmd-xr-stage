@@ -141,7 +141,11 @@ it('mixes an off-beat touch into one motor beat on a paused skin, and drops feed
     expect(mesh.morphTargetInfluences[0]).toBeGreaterThan(.25);expect(geo.attributes.position.array).not.toEqual(raw);
     step(249);expect(positive()).toEqual([base]);step(250);step(260);
     expect(positive()).toHaveLength(2);expect(positive()[1]).toBeGreaterThan(base);
+    const removeSource=(source:unknown)=>session.dispatchEvent(Object.assign(new Event('inputsourceschange'),{removed:[source]}));
+    removeSource({handedness:'right'});step(300);
+    expect(positive()).toHaveLength(2);expect(geo.attributes.position.array).not.toEqual(raw);
     step(500);expect(positive()[2]).toBe(base); // sustained contact has no more accents
+    removeSource(hand.userData.propSource);expect(mesh.morphTargetInfluences).toEqual([.25]);expect(geo.attributes.position.array).toEqual(raw);
     step(550,false);expect(positive()).toHaveLength(3);expect(mesh.morphTargetInfluences).toEqual([.25]);expect(geo.attributes.position.array).toEqual(raw);
     step(600);session.dispatchEvent(new Event('end'));expect(mesh.morphTargetInfluences).toEqual([.25]);expect(geo.attributes.position.array).toEqual(raw);
     // Screen wrist uses the same actual geometry, independent of XR input.

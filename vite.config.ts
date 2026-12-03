@@ -2,61 +2,53 @@
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
-function singleThreeRuntime(): Plugin {
-  return {
-    name: "single-three-runtime",
-    apply: "build",
-    generateBundle(_,bundle) {
-      const ids = [...this.getModuleIds()].map(id=>id.replaceAll('\\','/'));
-      const floorModule=(raw:string)=>{
-        const id=raw.replaceAll('\\','/');return id.includes('/scripts/webgpu-actor/')||/\/three\/build\/three\.webgpu(?:\.nodes)?\.js$/.test(id);
-      };
-      const chunks=Object.values(bundle).filter(c=>c.type==='chunk');
-      {
-        const visited=new Set<string>();
-        const eager=(file:string):boolean=>{
-          const c=bundle[file];if(visited.has(file)||c?.type!=='chunk')return false;visited.add(file);
-          return c.moduleIds.some(floorModule)||c.imports.some(eager);
-        };
-        const prep=chunks.find(c=>c.isEntry&&c.facadeModuleId?.endsWith('index.html'));
-        if(!prep||eager(prep.fileName)||!chunks.some(c=>c.moduleIds.some(id=>id.replaceAll('\\','/').endsWith('/scripts/webgpu-actor/stage-host.jsx'))))
-          this.error('The optional WebGPU floor must load on demand from the real prep entry');
-      }
-      const entries = ids.filter((id) => /\/three\/build\/three\.(module\.js|cjs)$/.test(id));
-      if (entries.length !== 1) this.error(`Expected one Three.js runtime, found ${entries.length}: ${entries.join(", ")}`);
-    },
-  };
-}
+const modulePath = (id: string) => id.replaceAll('\\', '/').split('?')[0];
+const floorHostPath = '/src/mmdVrShowcase/xr/webgpu/stage-host.tsx';
 
-// An already-open prep page must be able to start XR after a Pages deployment
-// removes its old hashed chunks. Check reachability through static imports only.
-function sceneReadyWithPrep(): Plugin {
+function stageEntryGraph(): Plugin {
   return {
-    name: "scene-ready-with-prep",
+    name: "stage-entry-graph",
     apply: "build",
-    generateBundle(_options, bundle) {
-      const seen = new Set<string>();
-      function hasScene(name: string): boolean {
-        const chunk = bundle[name];
-        if (seen.has(name) || chunk?.type !== "chunk") return false;
-        seen.add(name);
-        return chunk.moduleIds.some(id => id.replaceAll("\\", "/").endsWith("/mmdVrShowcase/xr/MmdVrScene.tsx"))
-          || chunk.imports.some(hasScene);
+    generateBundle(_, bundle) {
+      const entries = [...this.getModuleIds()].map(modulePath).filter(id => /\/three\/build\/three\.(module\.js|cjs)$/.test(id));
+      if (entries.length !== 1) this.error(`Expected one Three.js runtime, found ${entries.length}: ${entries.join(", ")}`);
+
+      const chunks = Object.values(bundle).filter(chunk => chunk.type === 'chunk');
+      const prep = chunks.find(chunk => chunk.isEntry && chunk.facadeModuleId && modulePath(chunk.facadeModuleId).endsWith('/index.html'));
+      if (!prep) return this.error('Missing the product prep entry');
+      const prepTree = new Map<string, (typeof chunks)[number]>();
+      function visit(file: string) {
+        const chunk = bundle[file];
+        if (chunk?.type !== 'chunk' || prepTree.has(file)) return;
+        prepTree.set(file, chunk);
+        chunk.imports.forEach(visit);
       }
-      const prep = Object.values(bundle).find(c => c.type === "chunk" && c.isEntry && c.facadeModuleId?.endsWith("index.html"));
-      if (!prep || !hasScene(prep.fileName)) this.error("VR scene must be available before the prep page accepts files");
-      const checked=new Set<string>();
-      function eagerPlanet(name:string):boolean {
-        const chunk=bundle[name];if(checked.has(name)||chunk?.type!=='chunk')return false;checked.add(name);
-        return chunk.moduleIds.some(id=>id.replaceAll('\\','/').includes('/@dimforge/rapier3d-compat/'))||chunk.imports.some(eagerPlanet);
+      visit(prep.fileName);
+      const prepChunks = [...prepTree.values()];
+      const eager = prepChunks.flatMap(chunk => chunk.moduleIds.map(modulePath));
+      // An old tab must still be able to start default XR after a release.
+      if (!eager.some(id => id.endsWith('/mmdVrShowcase/xr/MmdVrScene.tsx'))) {
+        this.error('VR scene must be available before the prep page accepts files');
       }
-      if(prep&&eagerPlanet(prep.fileName))this.error('Planet physics must only load on entering the planetoid in XR');
+      const optional = eager.find(id => id.includes('/xr/webgpu/') || id.includes('/scripts/webgpu-actor/') ||
+        id.includes('/mmdRuntime/gpuCloth/') || /\/three\/build\/three\.(?:webgpu(?:\.nodes)?|tsl)\.js$/.test(id) ||
+        id.includes('/@dimforge/rapier3d-compat/') || /\/[^/]*pcss[^/]*(?:\/|$)/i.test(id));
+      if (optional) this.error(`Optional renderer, physics or shadow code loaded by prep: ${optional}`);
+
+      const deferred = new Set(prepChunks.flatMap(chunk => chunk.dynamicImports));
+      const floor = chunks.find(chunk => deferred.has(chunk.fileName) && chunk.moduleIds.some(id => modulePath(id).endsWith(floorHostPath)));
+      // Release tooling and the old-tab bridge recognize this hashed entry by name.
+      if (!floor || !/(?:^|\/)stage-host-[\w-]+\.js$/.test(floor.fileName)) {
+        this.error('The optional WebGPU floor must load on demand as stage-host-*.js');
+      }
+      const labModule = chunks.flatMap(chunk => chunk.moduleIds.map(modulePath)).find(id => id.includes('/experiments/'));
+      if (labModule) this.error(`Product build imports an experiment: ${labModule}`);
     },
   };
 }
 
 export default defineConfig(({mode}) => ({
-  plugins: [react(), singleThreeRuntime(), sceneReadyWithPrep()],
+  plugins: [react(), stageEntryGraph()],
   // experiments/ has standalone apps with their own React and Fiber. Scanning
   // their HTML into the product dev cache splits the Rapier/Fiber contexts.
   optimizeDeps:{entries:['index.html']},
@@ -74,7 +66,7 @@ export default defineConfig(({mode}) => ({
   },
   build: {
     // Keep the optional real-device artifact separate from the production Pages upload.
-    ...(mode==='webgpu-qualification'&&{outDir:'dist-qualification'}),
+    outDir: mode === 'webgpu-qualification' ? 'dist-qualification' : process.env.STAGE_RELEASE_OUT_DIR ?? 'dist',
     // Split by usage as on the qualified build. Grouping by vendor would
     // make WebGL players download the WebGPU renderer with the prep page.
   },

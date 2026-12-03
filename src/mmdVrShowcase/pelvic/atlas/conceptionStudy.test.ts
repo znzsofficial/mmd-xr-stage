@@ -100,7 +100,7 @@ it('still rasterizes the complete uterine plate at every angle after a successfu
   let pixels=new Uint8ClampedArray(0);
   vi.stubGlobal('OffscreenCanvas',class{getContext(){return {createImageData:(w:number,h:number)=>({data:new Uint8ClampedArray(w*h*4)}),
     putImageData:({data}:{data:Uint8ClampedArray})=>{pixels=data.slice();}};}});
-  const art=createOrganArt(),o:OrganArtOptions={x:0,y:0,width:168,height:136,yaw:0,time:0,focus:'uterus',lining:.44,shedding:0,pressure:0,zh:true,fluid:0,fantasy:false};
+  const art=createOrganArt(),o:OrganArtOptions={x:0,y:0,width:168,height:136,yaw:0,focus:'uterus',lining:.44,shedding:0,zh:true};
   try{
     const views=new Set<string>();
     for(const deg of [0,38,90]){

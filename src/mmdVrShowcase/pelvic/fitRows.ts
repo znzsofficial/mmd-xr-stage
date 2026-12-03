@@ -1,5 +1,5 @@
 import {setApertureMorph} from './apertureConfig';
-import {defaultPelvicCalibration,type PelvicCalibration} from './contract';
+import type {PelvicCalibration} from './contract';
 import {buttons,field,key,note,percentRange,type Localize,type Row} from './controlRows';
 import {patchPelvic,setPelvicAdapter,usePelvicBoneEntry,PELVIC_LIMITS as lim,type PelvicProfile,type PelvicSupport} from './store';
 
@@ -48,7 +48,7 @@ export function fitRows({assetId,runtimeId,source,l,profile,support,fit,setFit,m
     if(surface)rows.push(buttons(key(l('改用骨骼定位','Use bone position'),()=>usePelvicBoneEntry(assetId))));
     rows.push(
       buttons(key(c.manual?l('改用骨骼定位','Use bone position'):l('手动指定起点','Set origin manually'),()=>{if(c.manual)patch({manual:null});else if(support?.manualSeed){patch({manual:support.manualSeed});setFit('position');}},{disabled:!c.manual&&!support?.manualSeed})),
-      buttons(key(l('还原入口设置','Reset opening fit'),()=>patch({...defaultPelvicCalibration,manual:c.manual}))),
+       buttons(key(l('还原入口设置','Reset opening fit'),()=>patchPelvic(assetId,{resetCalibration:true}))),
       buttons(key(l('删除此角色的附件设置','Delete attachment settings'),clear,{danger:true})));
   }
   return rows;

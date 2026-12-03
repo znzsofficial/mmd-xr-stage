@@ -1,10 +1,11 @@
 import {buttons,field,key,note,type Localize,type Row} from './controlRows';
 import {MAX_TAKE_SECONDS} from './railTechnique';
-import {clearRailTechnique,patchPelvic,PELVIC_LIMITS,saveRailTechnique,startRailTechnique,type PelvicActive,type PelvicProfile} from './store';
+import {clearRailTechnique,patchPelvic,saveRailTechnique,startRailTechnique} from './store';
+import {DEFAULT_REPLAY_RATE,PELVIC_LIMITS,type PelvicActive,type PelvicProfile} from './stateTypes';
 
 export function techniquePage(assetId:string,p:PelvicProfile,take:PelvicActive['take'],l:Localize,
   controls:{manual:boolean;ready:boolean;home:boolean;jog:Row;withdraw:Row;slider:Row;back:()=>void}){
-  const {manual,ready,home,jog,withdraw,slider,back}=controls,clip=p.technique,rate=p.replayRate??1,rows:Row[]=[];
+  const {manual,ready,home,jog,withdraw,slider,back}=controls,clip=p.technique,rate=p.replayRate??DEFAULT_REPLAY_RATE,rows:Row[]=[];
   const length=clip?.seconds.toFixed(1);
   let status='';
   const clear=()=>key(l('清除手法','Clear take'),()=>clearRailTechnique(assetId),{danger:true});

@@ -13,6 +13,7 @@ import { injectStrinova } from './strinovaWebGl';
 import { linkStylePrograms, prepareOnStyleDraw } from './webGlStylePrograms';
 import type { WebGlStyleShader } from './webGlStyleShader';
 import type { ActorStyleMode } from './roomActorBackend';
+import { releaseAll } from './cleanup';
 
 type Uniforms = Record<string, { value: unknown }>;
 type DrawVariant = {
@@ -409,13 +410,17 @@ export function createWebGlActorStyle(model: ThreeMmdModel, source: ActorStyleSo
     dispose() {
       if (disposed) return;
       disposed = true;
-      cancelPreparation();
       rendererHint = undefined;
-      // The loader retires this same material immediately after our detach.
-      for (const draw of draws.values()) draw.dispose();
-      prepared.clear();
-      diffuseDraws = [];
-      style.dispose();
+      releaseAll('Failed to release WebGL actor style', [
+        cancelPreparation,
+        // The loader retires these same materials immediately after detach.
+        ...Array.from(draws.values(), draw => () => draw.dispose()),
+        () => {
+          prepared.clear();
+          diffuseDraws = [];
+          style.dispose();
+        },
+      ]);
     },
   };
 }

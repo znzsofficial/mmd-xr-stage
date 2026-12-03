@@ -4,10 +4,10 @@ import { JiangnanRiverStreet } from './riverStreet/Street';
 import { riverStreetExtension } from './riverStreet/layout';
 import {CityStreet} from '../city/CityStreet';
 import {CityGreen} from '../city/CityGreen';
-import {CITY_ORIGINS} from '../city/site';
+import {CITY_ORIGINS,isCityVenue} from '../city/site';
 
 export function StreetScenery({room,shadows}: {room: SceneryId;shadows:boolean}) {
-  const district = room==='seasideTerminus'||room==='clinic'||room==='classroom'||room==='pool'||room==='arcadeHall';
+  const district = room==='seasideTerminus'||isCityVenue(room);
   const nearbyGreen = room==='clinic'||room==='classroom' ? CITY_ORIGINS[room] : null;
   return <>
     {district && <CityStreet room={room} shadows={shadows}/>}

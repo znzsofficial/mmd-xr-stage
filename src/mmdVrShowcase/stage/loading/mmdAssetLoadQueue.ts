@@ -21,7 +21,9 @@ export type AssetLoadTask = {
   fileName: string;
   phase: AssetLoadPhase;
   requires?: string;
-  run: () => Promise<void | readonly string[]>;
+  /** The room has removed this asset or replaced this slot. Its error no longer applies. */
+  obsolete?: () => boolean;
+  run: () => Promise<void>;
 };
 
 export function emptyAssetLoadProgress(): AssetLoadProgress {
@@ -31,54 +33,51 @@ export function emptyAssetLoadProgress(): AssetLoadProgress {
 /** Successful tasks stay committed; retries execute only failed or blocked tasks. */
 export function createAssetLoadQueue(tasks: readonly AssetLoadTask[]) {
   const succeeded = new Set<string>();
-  const retryable = new Set<string>();
+  const failed = new Map<string, AssetLoadFailure>();
   let active: Promise<void> | null = null;
 
-  async function execute(publish: (progress: AssetLoadProgress) => void, isCancelled: () => boolean) {
-    const invalidated = new Set(retryable);
-    // Reloading a model changes its runtime id; its motions must be rebound too.
-    for (let changed = true; changed;) {
-      changed = false;
-      for (const task of tasks) {
-        if (task.requires && invalidated.has(task.requires) && !invalidated.has(task.id)) {
-          invalidated.add(task.id);
-          changed = true;
-        }
-      }
+  function failures() {
+    const unresolved: AssetLoadFailure[] = [];
+    for (const task of tasks) {
+      const failure = failed.get(task.id);
+      if (failure && !task.obsolete?.()) unresolved.push(failure);
     }
-    invalidated.forEach((id) => succeeded.delete(id));
-    retryable.clear();
-    const pending = tasks.filter((task) => !succeeded.has(task.id));
-    const failures: AssetLoadFailure[] = [];
+    return unresolved;
+  }
+
+  async function execute(publish: (progress: AssetLoadProgress) => void, isCancelled: () => boolean) {
+    const pending = tasks.filter(task => !succeeded.has(task.id) && !task.obsolete?.());
     let completed = 0;
     for (const task of pending) {
       if (isCancelled()) return;
       // A model failure already explains why its motions could not be applied.
-      if (task.requires && !succeeded.has(task.requires)) {
+      if (task.obsolete?.() || (task.requires && !succeeded.has(task.requires))) {
         completed += 1;
         continue;
       }
-      publish({ running: true, completed, total: pending.length, fileName: task.fileName, phase: task.phase, failures: [...failures] });
+      publish({
+        running: true, completed, total: pending.length,
+        fileName: task.fileName, phase: task.phase, failures: failures(),
+      });
       try {
-        const warnings = await task.run();
+        await task.run();
+        if (isCancelled()) return;
         succeeded.add(task.id);
-        if (warnings?.length) {
-          retryable.add(task.id);
-          failures.push({ id: task.id, fileName: task.fileName, phase: task.phase, message: warnings.join("\n") });
-        }
+        failed.delete(task.id);
       } catch (error) {
         if (isCancelled()) return;
-        failures.push({ id: task.id, fileName: task.fileName, phase: task.phase, message: error instanceof Error ? error.message : String(error) });
+        failed.set(task.id, { id: task.id, fileName: task.fileName, phase: task.phase,
+          message: error instanceof Error ? error.message : String(error) });
       }
-      if (isCancelled()) return;
       completed += 1;
     }
     if (!isCancelled()) {
-      publish({ running: false, completed, total: pending.length, fileName: "", phase: null, failures });
+      publish({ running: false, completed, total: pending.length, fileName: "", phase: null, failures: failures() });
     }
   }
 
   return {
+    failures,
     run(publish: (progress: AssetLoadProgress) => void, isCancelled: () => boolean = () => false) {
       if (active) return active;
       active = execute(publish, isCancelled).finally(() => { active = null; });

@@ -90,32 +90,30 @@ export async function createBulletPhysicsBackend(options: {
   const refreshStepOptions = () => {
     backendOptions.maxSubSteps = MAX_SUBSTEPS[options.quality?.() ?? 'medium'];
   };
+  const colliderSurface = { friction: options.controllerFriction, restitution: options.controllerRestitution };
   // Innermost appends last: [model | controllers | fingertips/palms | props].
   const propBackend = options.propColliders && options.propShape
-    ? createControllerColliderPhysicsBackend(backend, options.propColliders, () => 1 / (options.modelScale?.() ?? 1),
-        undefined, options.controllerFriction, options.controllerRestitution, options.propShape, 'prop')
+    ? createControllerColliderPhysicsBackend(backend, options.propColliders, {
+        ...colliderSurface,
+        radius: () => 1 / (options.modelScale?.() ?? 1),
+        makeShape: options.propShape,
+        family: 'prop',
+      })
     : backend;
   const colliderBackend = options.handColliders
-    ? createControllerColliderPhysicsBackend(
-        propBackend,
-        options.handColliders,
-        options.handRadius,
-        undefined,
-        options.controllerFriction,
-        options.controllerRestitution,
-        options.handShape,
-      )
+    ? createControllerColliderPhysicsBackend(propBackend, options.handColliders, {
+        ...colliderSurface,
+        radius: options.handRadius,
+        makeShape: options.handShape,
+      })
     : propBackend;
   const result=options.controllerColliders
-    ? createControllerColliderPhysicsBackend(
-        colliderBackend,
-        options.controllerColliders,
-        options.controllerRadius,
-        refreshStepOptions,
-        options.controllerFriction,
-        options.controllerRestitution,
-        undefined, 'xr', contactBounds,
-      )
+    ? createControllerColliderPhysicsBackend(colliderBackend, options.controllerColliders, {
+        ...colliderSurface,
+        radius: options.controllerRadius,
+        beforeStep: refreshStepOptions,
+        contactBounds,
+      })
     : colliderBackend;
   const chainInput = createAnchoredChainMassInput();
   const select = options.actorStep, step = result.step.bind(result);
@@ -224,16 +222,28 @@ export function createDynamicSelfCollisionPhysicsBackend(backend: MmdPhysicsBack
   return wrapper;
 }
 
+type ControllerColliderOptions = {
+  radius?: number | (() => number);
+  beforeStep?: () => void;
+  friction?: number | (() => number);
+  restitution?: number | (() => number);
+  makeShape?: ColliderShapeFactory;
+  family?: 'xr' | 'prop';
+  contactBounds?: ControllerContactBounds;
+};
+
 export function createControllerColliderPhysicsBackend(
   backend: MmdPhysicsBackend,
   getMatrices: MmdControllerColliderProvider,
-  radius: number | (() => number) = 0.08,
-  beforeStep?: () => void,
-  friction: number | (() => number) = 0.5,
-  restitution: number | (() => number) = 0,
-  makeShape: ColliderShapeFactory = (_, r) => ({ type: "sphere", size: [r, r, r] }),
-  family: 'xr'|'prop' = 'xr',
-  contactBounds?: ControllerContactBounds,
+  {
+    radius = 0.08,
+    beforeStep,
+    friction = 0.5,
+    restitution = 0,
+    makeShape = (_, r) => ({ type: "sphere", size: [r, r, r] }),
+    family = 'xr',
+    contactBounds,
+  }: ControllerColliderOptions = {},
 ): MmdControllerColliderPhysicsBackend {
   let sourceSkeleton: MmdPhysicsStepContext["skeleton"];
   let sourceRigidBodies: MmdPhysicsStepContext["rigidBodies"];

@@ -1,5 +1,5 @@
 import {Matrix4,Vector3} from 'three';
-import {CLOTH_DT,gpuResources,makeClothKernel,prepareClothPipelines} from '../../experiments/gpu-cloth/clothKernel.js';
+import {CLOTH_DT,gpuResources,makeClothKernel,prepareClothPipelines} from '../../src/mmdVrShowcase/mmdRuntime/gpuCloth/clothKernel.js';
 
 // Only the hand shader uses these palette indices. Keep the authored terms and
 // their cloth-node indices intact for the other consumers of the fitted rig.
@@ -18,10 +18,11 @@ function prepareHandPalette(mesh,handSamples){
   return {entries,handSamples:{...handSamples,terms}};
 }
 
-/** Before adapter.attach(model): fitRig(mesh), then rig.handSamples = makeHandSamples(mesh, rig).
- * The surface and this driver share that rig. Both GPUBuffer outputs are borrowed vec4[n].
+/** The surface and driver share the rig fitted before TSL attach. Both GPUBuffer outputs are borrowed vec4[n].
  * After pose evaluation call step once per frame before drawing (never once per eye).
  * Reset invalidates history; the next step reseeds in its own frame, even when dt is zero.
+ * @param {AbortSignal} [signal]
+ * @param {Pick<ReturnType<typeof import('./floorGpuTiming.js').createFloorGpuTiming>, 'clothPass'>} [gpuTiming]
  */
 export async function createClothDriver(renderer,model,rig,{points,goals},signal,gpuTiming){
   const device=renderer.backend.device,mesh=model.mesh,{bones}=mesh.skeleton;

@@ -24,10 +24,17 @@ export function makeEggSurface(mesh,position,uv,bytes,rig,clothActive){
   function mount(patch){
     if(!weights){weights=new BufferAttribute(new Float32Array(position.count),1);g.setAttribute('eggWearWeight',weights);}
     if(previous)for(const i of previous.indices)weights.setX(i,0);
-    patch.indices.forEach((i,k)=>weights.setX(i,patch.weights[k]));weights.needsUpdate=true;previous=patch;
-    for(const group of g.groups){const material=[mesh.material].flat()[group.materialIndex??0];if(!material||modified.has(material))continue;
-      let used=false;for(let j=group.start;j<group.start+group.count;j++){if(weights.getX(g.index?.getX(j)??j)>0){used=true;break;}}
-      if(!used)continue;const base=material.positionNode;layers.set(material,{base,offset});modified.add(material);setUnderlyingPosition(material,base);
+    patch.indices.forEach((i,k)=>weights.setX(i,patch.weights[k]));
+    weights.needsUpdate=true;
+    previous=patch;
+    const materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];
+    for(const slot of patch.materialSlots){
+      const material=materials[slot];
+      if(!material||modified.has(material))continue;
+      const base=material.positionNode;
+      layers.set(material,{base,offset});
+      modified.add(material);
+      setUnderlyingPosition(material,base);
     }
   }
   return {position,uv,get morphs(){return source.morphs;},sampleable:source.sampleable,apply(patch,worldDelta){if(previous!==patch)mount(patch);

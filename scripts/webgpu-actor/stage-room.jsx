@@ -1,10 +1,36 @@
 import React,{useState} from 'react';
 import {createRoot} from 'react-dom/client';
+import {useFrame} from '@react-three/fiber';
+import {DefaultXRInputSourceRayPointer,XROrigin} from '@react-three/xr';
 import {MmdVrPrepApp} from '../../src/mmdVrShowcase/prep/MmdVrPrepApp';
 import {useBackpack} from '../../src/mmdVrShowcase/backpack/store';
 import {useMmdVrStore} from '../../src/mmdVrShowcase/mmdVrStore';
+import {BackpackPlacement} from '../../src/mmdVrShowcase/backpack/BackpackPlacement';
+import {HUD_RAY} from '../../src/mmdVrShowcase/hud/hudPointer';
+import {usePlayerMovement} from '../../src/mmdVrShowcase/movement/usePlayerMovement';
+import {MmdVrStageContent} from '../../src/mmdVrShowcase/stage/MmdVrStage';
 import '../../src/styles.css';
-import {startStageHost} from './stage-host.jsx';
+import {startFloor} from '../../src/mmdVrShowcase/xr/webgpu/stage-host';
+import {stageControls} from './stage-controls.js';
+import {trackedContacts} from './stage-tracked-contacts.js';
+
+function StageRay(){
+  const aiming=useBackpack(s=>!!s.draft);
+  return <DefaultXRInputSourceRayPointer makeDefault minDistance={.2} rayModel={aiming?HUD_RAY.rayModel:false} cursorModel={false}/>;
+}
+function FloorPlayer({origin,renderer,contacts}){
+  // The regression page assigns the lower right button to its VMD transport.
+  usePlayerMovement(origin,false,{jumpOnPrimary:false});
+  useFrame((_,__,frame)=>{
+    if(origin.current && frame)contacts.sample(frame,renderer.xr.getReferenceSpace(),origin.current.matrixWorld,useMmdVrStore.getState().prefs.physicsColliderRadius);
+  },-1);
+  return <XROrigin ref={origin}/>;
+}
+function startStageHost(selection,onStatus){
+  const contacts=trackedContacts();
+  return startFloor({resume:true,onStatus,fixture:{Pointer:StageRay,controls:stageControls(selection),resetContacts:contacts.reset,
+    render:(origin,renderer,backend)=><><FloorPlayer origin={origin} renderer={renderer} contacts={contacts}/><MmdVrStageContent backend={backend}/><BackpackPlacement/></>}});
+}
 
 let current,last;
 window.stageRoomTest={get status(){return current?.status??last??{phase:'idle'};}};

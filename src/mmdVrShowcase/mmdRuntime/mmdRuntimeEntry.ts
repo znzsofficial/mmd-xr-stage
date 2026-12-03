@@ -9,6 +9,7 @@ import { disposeEntryEnhancementTextures, type MaterialOverride } from "./mmdRun
 import { getMmdAnimationDurationSeconds, mergeMotionAnimations } from "./mmdUtils";
 import {materialSlotKeys} from './materialSlotKey';
 import { releaseRoomBaseTextures } from './roomBaseTextures';
+import { releaseAll } from './cleanup';
 
 export type MmdModelTransform = {
   positionX: number;
@@ -104,15 +105,18 @@ export function extractMaterialNames(model: ThreeMmdModel) {
 }
 
 export function disposeModelObject(entry: RuntimeEntry & {wardrobe?:{dispose():void}}) {
-  try {
-    entry.wardrobe?.dispose(); // restore base maps before loader disposal
-    disposeEntryEnhancementTextures(entry);
-  } finally { disposeLoadedModelObject(entry.model); }
+  releaseAll('Failed to release MMD model resources', [
+    () => entry.wardrobe?.dispose(), // restore base maps before loader disposal
+    () => disposeEntryEnhancementTextures(entry),
+    () => disposeLoadedModelObject(entry.model),
+  ]);
 }
 
 export function disposeLoadedModelObject(model: ThreeMmdModel) {
-  try { disposeMmdModel(model, { textures: "owned" }); }
-  finally { releaseRoomBaseTextures(model); }
+  releaseAll('Failed to release loaded MMD model', [
+    () => disposeMmdModel(model, { textures: "owned" }),
+    () => releaseRoomBaseTextures(model),
+  ]);
 }
 
 function disableMmdSelfShadowUniforms(material: THREE.Material) {

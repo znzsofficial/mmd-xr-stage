@@ -1,4 +1,4 @@
-import {useEffect,useLayoutEffect,useMemo} from 'react';
+import {useEffect,useLayoutEffect,useMemo,type ReactElement} from 'react';
 import {campusPassageParts,schoolExterior} from '../CampusLayout';
 import {ROOM} from '../ClassroomLayout';
 import {arcadeParts,distantLido} from '../LidoLayout';
@@ -12,7 +12,7 @@ import {ParkTrees} from '../terminus/park/ParkTrees';
 import {useBakedSurface} from '../useBakedSurface';
 import {useCoastalPrint} from '../terminus/coastalPrints';
 import lesson from '../class-lesson.webp';
-import {CITY_ORIGINS} from './site';
+import {CITY_ORIGINS,cityVenues,type CityVenue} from './site';
 import {StreetShops} from './StreetShops';
 import {buildStreetGround,inReturnView,venueOnStreet,type StreetRoom} from './streetGround';
 import {cityStreetTrees} from './streetFurniture';
@@ -54,15 +54,17 @@ function StreetSurface({room}:{room:StreetRoom}){
 export function CityStreet({shadows,room='seasideTerminus'}:{shadows:boolean;room?:StreetRoom}){
   const outdoors=room==='seasideTerminus',origin=outdoors?{x:0,z:0}:CITY_ORIGINS[room];
   const trees=useMemo(()=>cityStreetTrees.filter(t=>inReturnView(room,t.x,t.z)),[room]);
-  const needsFront=(venue:keyof typeof CITY_ORIGINS)=>room!==venue&&venueOnStreet(room,venue);
   const clinic=CITY_ORIGINS.clinic;
+  const fronts:Record<CityVenue,ReactElement>={
+    clinic:<group key="clinic" name="city:clinic-front" position={[clinic.x,0,clinic.z]}>
+      <GardenEntrance includeWard shadows={shadows}/></group>,
+    classroom:<SchoolFront key="classroom" shadows={shadows}/>,
+    pool:<LidoFront key="pool" shadows={shadows}/>,
+    arcadeHall:<BlockFront key="arcadeHall" name="city:arcade-front" origin={CITY_ORIGINS.arcadeHall} shadows={shadows}/>,
+  };
   return <group name="city:street" position={[-origin.x,0,-origin.z]} pointerEvents="none">
     <StreetSurface room={room}/><StreetShops room={room} shadows={shadows}/>
-    {needsFront('clinic')&&<group name="city:clinic-front" position={[clinic.x,0,clinic.z]}>
-      <GardenEntrance includeWard shadows={shadows}/></group>}
-    {needsFront('classroom')&&<SchoolFront shadows={shadows}/>}
-    {needsFront('pool')&&<LidoFront shadows={shadows}/>}
-    {needsFront('arcadeHall')&&<BlockFront name="city:arcade-front" origin={CITY_ORIGINS.arcadeHall} shadows={shadows}/>}
+    {cityVenues.map(venue=>room!==venue&&venueOnStreet(room,venue)&&fronts[venue])}
     <SportsStreetLandmark room={room} shadows={shadows}/>
     {trees.length>0&&<ParkTrees trees={trees} shadows={shadows}/>}
   </group>;

@@ -94,6 +94,8 @@ module.exports = function extendStereoShim() {
     s.requestAnimationFrame = fn => {
       stats.maxPending = Math.max(stats.maxPending, ++stats.pending);
       return raf((t, f) => {
+        const observer = cfg.frameObserver;
+        observer?.beforeFrame(s);
         stats.pending--; stats.frames++; s.inFrame = true;
         const pose = f.getViewerPose(), before = stats.submissions;
         const take = cfg.take; // Optional deterministic two-hand input replay.
@@ -151,6 +153,7 @@ module.exports = function extendStereoShim() {
           if (!s.first && pose && stats.submissions > before) s.first = s.capture(true);
           if (reader && pose && stats.submissions > before) { const done=reader; reader=null; done(s.capture()); }
           if (take && pose && stats.submissions > before) take.afterDraw(s);
+          observer?.afterFrame(s);
         } finally { s.inFrame = false; }
       });
     };
