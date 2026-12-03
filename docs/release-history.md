@@ -12,6 +12,7 @@
 
 | 功能提交 | 已发布内容与验证范围 |
 |---|---|
+| `c2f4749` | [固定部署](https://e6db02eb.mmd-xr-stage.pages.dev)。升级 Vite 8.4.1、React 插件 6.3.1、zip.js 2.25.1、Rapier 0.21.0。新版成品从实际星球分块读出 Rapier 0.21.0，模拟双眼验证跑跳、落地、继续走与同页重入新世界；旧页跨部署仍能放置并在星球上行走。星球按需物理模块的构建 gzip 量约 0.84→1.66 MB，普通准备页仍不加载。1,245 项舞台＋61 项工具测试、611 个旧 URL、45 项主域资源通过；另比对主域新版 ZIP／Rapier、上版新增的 7 个 URL 与固定站入口。未测 Quest 实戴。 |
 | `a90e384` | [固定部署](https://33283e0b.mmd-xr-stage.pages.dev)。[默认 WebGL 跳过空范围演员源网格](./performance/README.md#12-月-2-日webgl-跳过没有索引的演员源网格)，海站两份原衣每个双眼帧省 48／42 次绘制准备，实际三角形数不变。两份原衣定格双眼逐像素一致，实时投影同帧原／候选／复原通过。14 项聚焦测试、604 个旧 URL、主域 5 项通过，128 个实际入口制品资源与对照包逐字节相同；追加核对主域 WebGPU 宿主、上版 7 个旧路径和固定站入口。首次 GitHub CI 安装 pnpm 时遇到 npm registry 超时，原提交[重新运行全量 CI](https://github.com/znzsofficial/mmd-xr-stage/actions/runs/46884546612/attempts/2)通过。持续慢帧收益未证实，未测 Quest。 |
 | `1d3806a` | [固定部署](https://5f1b67e1.mmd-xr-stage.pages.dev)。[续场重试](./architecture/maintenance.md#当前维护顺序)遵守同类三件上限并保留手动放好的实例；WebGPU 授权后挂起可退出，两端慢帧导出时间统一。[WebGL 首切画风](./performance/README.md#画风切换与暂停物理短对照)两组桌面对照均缩短完整出画时间，原画、换肤、同场另一演员和复切通过。1,245 项舞台＋61 项工具测试、597 个旧 URL 和主域 44 项通过；成品同页续场、反序双眼、旧页放人及星球走动通过。未测 Quest 实戴。 |
 | `b67d762` | [固定部署](https://793d7c44.mmd-xr-stage.pages.dev)。[WebGPU 大 PNG 后台准备](./performance/README.md#12-月-2-日大-png-的后台准备)减少放人时的贴图长间隔。成品两趟冷首放和同页复放均确认每次四张 2048² 底图用 bitmap 上传，单图 **1.0–1.7 ms**；定格双眼与原路径仅两像素差一级。1,228 项舞台＋60 项工具测试、589 个旧 URL、主域 44 项与追加的 Worker／7 个旧路径核验通过。冷首帧的半秒级队列等待另计，未测 Quest 实戴。 |

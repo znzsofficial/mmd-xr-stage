@@ -1,6 +1,6 @@
 # 会话交接｜2026-12-02 晚间收尾
 
-**当前正式版 [`a90e384`](https://33283e0b.mmd-xr-stage.pages.dev)。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [发布记录](./release-history.md#发布记录)。通过验收的产品改动均已发布。本机 `dist/`、`stage-release.local` 和 `local-review/release-archives/33283e0b/` 已封存同一份 664 文件制品，入口 `assets/index-B6cnay8Y.js`。下次覆盖前按[发布流程](./deployment.md#从上一版制品生成旧标签页清单)登记 `33283e0b`。
+**当前正式版 [`c2f4749`](https://e6db02eb.mmd-xr-stage.pages.dev)。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [发布记录](./release-history.md#发布记录)。前端构建、ZIP 和星球 Rapier 依赖已更新。本机 `dist/`、`stage-release.local` 和 `local-review/release-archives/e6db02eb/` 已封存同一份 677 文件制品，入口 `assets/index-levi45DC.js`。下次覆盖前按[发布流程](./deployment.md#从上一版制品生成旧标签页清单)登记 `e6db02eb`。
 
 ## 本轮已上线
 
