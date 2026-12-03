@@ -1,4 +1,4 @@
-# 会话交接｜2026-12-03 代码审查整改与播舞稳态
+# 会话交接｜2026-12-03 角色上场后的站姿帧率
 
 **当前正式版 [`c2e576d`](https://af5a1d3d.mmd-xr-stage.pages.dev)。** [正式舞台](https://mmd-xr-stage.pages.dev) · [WebGPU 海站](https://mmd-xr-stage.pages.dev/?set=seasideTerminus&xrBackend=webgpu) · [发布记录](./release-history.md#发布记录)。本机 `dist/` 和 `stage-releases.local/af5a1d3d/` 是同一份 687 文件制品，入口 `assets/index-DOe3_Zu-.js`。[旧标签页增量](../scripts/legacy-scene/af5a1d3d.json)已登记。
 
@@ -12,15 +12,17 @@
 
 ## 下次从这里接
 
-**唯一里程碑：默认 WebGL XR 放好原衣角色后，没播动作也能流畅观看。** 当前正式制品的[站姿帧率](./performance/README.md#角色放下后的站姿帧率)已量：固定机位无慢帧，同机位扫视在开物理的第二段出现 11 个慢间隔，最长连续 3 个。线程探针复测未重现。继续在已放好、未绑动作的状态下复现和分账；主测保留衣服和可互动物理，关物理用于归因。准备、摆放和首次出画等待分开计。
+**唯一里程碑：默认 WebGL XR 放好原衣角色后，没绑定动作，站定或转头观看都流畅。** [当前版桌面证据](./performance/README.md#角色放下后的站姿帧率)：固定机位 **0/5,273**；同机位扫视只有开物理第二段出现 **11/777** 个慢间隔，最长连续 3 个。演员更新、Bullet 调用和双眼绘制 CPU 同时变慢；独立线程探针 **0/2,603**，尚未定位原因。当前没有待发布的提速候选。
 
-**此前播舞试样。** [12 月 3 日复测](./performance/README.md#12-月-3-日旧路线复测) 52 趟只有 2 个孤立慢间隔；模拟岛索引是封存 `a90e384` 的小幅离线候选。没证实现场收益；包围盒、少写骨矩阵和静置休眠在实模上也未有稳定收益。等站姿量出瓶颈后再选候选。
+**恢复时先跑：**从 `stage-releases.local/af5a1d3d/dist` 用本机 `local-review/README.md` 的 `--standing --standing-turn` 命令，海站同一长椅、同一原衣和画质，量空场、开物理、关物理、复开。复现后才另加 `--bullet-thread-trace`，对照实际子步、工作量和渲染线程时间；跑不出就用贴图齐全、更重的原衣继续查站姿。准备、摆放及首次出画等待单列。
+
+**此前播舞试样。** [12 月 3 日复测](./performance/README.md#12-月-3-日旧路线复测) 52 趟只有 2 个孤立慢间隔；封存 `a90e384` 的模拟岛索引有小幅离线收益。包围盒、少写骨矩阵和静置休眠在实模上也未有稳定收益。站姿量出瓶颈后再选候选。
 
 **上线条件：**同机同档同画质、同原衣站姿的正反对照，较慢的一批帧更快，慢帧比例下降时连续卡顿也不变长。普通角色、双眼原衣和第一次拨衣保持，播舞只做防退化。桌面先用模拟双眼；Quest 3S 的实际呈现单列，当前版未实戴。
 
 **引擎取舍：**正式站沿用 Three／Bullet。没有找到能直接接入现有舞台、保持原衣和拨衣触觉且有实测收益的替换库；Babylon 教室留作独立对照。[迁移代价与证据边界](./three-tooling.md#什么时候再考虑迁移) · [其他渲染试样](./performance/README.md#12-月-3-日旧路线复测)。长袖[已发布的胸前校正](./performance/gpu-cloth-lab.md#上衣穿过长袖的显示修正)保留，正常距离所查短边来自原衣里衬。
 
-**暂缓：**[非零帧切轨跳位](./performance/model-feature-coverage.md#pmx-赋予pmd-顶点禁边和贴图路径)、[反复收回与切场内存](./performance/model-memory.md#quest-同一趟怎么比)及其他玩法。站姿慢帧若在原机位不复现，先查同样的在场状态在更重原衣或实际转头时的开销。Quest 有设备时再做[同条件短对照](./performance/next-quest-export.md#海站72-hz-两后端短对照)。
+**暂缓：**[非零帧切轨跳位](./performance/model-feature-coverage.md#pmx-赋予pmd-顶点禁边和贴图路径)、[反复收回与切场内存](./performance/model-memory.md#quest-同一趟怎么比)、播舞专项与新玩法。Quest 有设备时先做[放置后的站姿短测](./performance/next-quest-export.md#当前专项放置后的站姿短测)，再按结果安排两后端或周边细节对照。
 
 ## 正式站能做什么
 
